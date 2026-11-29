@@ -13,7 +13,7 @@
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync, createWriteStream, readdirSync, rmSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cpus } from 'node:os';
 import { Readable } from 'node:stream';
@@ -128,6 +128,7 @@ export function shardRange(plan, k, n) {
 }
 
 export async function renderShard(dir, k, n) {
+    dir = resolve(dir);     // the concat lists name files by absolute path (ffmpeg reads relative ones from the list's folder)
     const plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8'));
     const shots = shardRange(plan, k, n);
     const work = join(dir, `work-${k}`);
@@ -180,6 +181,7 @@ export async function renderShard(dir, k, n) {
 }
 
 export async function finish(dir, { upload = false, key = process.env.GEMINI_API_KEY || '' } = {}) {
+    dir = resolve(dir);
     const plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8'));
     const parts = readdirSync(dir).filter((f) => /^part-\d+\.mp4$/.test(f)).sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
     if (!parts.length) throw new Error('Няма рендирани части.');
