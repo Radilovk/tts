@@ -29,6 +29,17 @@
 //   PUT    /jobs/:id                     → update the state (the runner: progress, batches, cost)
 //   DELETE /jobs/:id                     → cancel / forget a job
 //
+// Videos (text or topic → narrated documentary with footage; made by .github/workflows/video.yml).
+// The app files a request under the hash of its key, like the night studio; the runner (OIDC,
+// as above) takes queued requests, makes the video, uploads it to /files and reports the link.
+// The workflow looks every 10 minutes; with a GH_TOKEN secret (a GitHub token allowed to run
+// workflows of Radilovk/tts) the worker starts it at once.
+//   POST   /videos                       → { topic | text, title, maxChars, voice, style }
+//   GET    /videos                       → the key's videos (the runner: everyone's)
+//   GET    /videos/:id/request           → the request (the runner)
+//   PUT    /videos/:id?o=                → state: status, progress, url, error, title (the runner)
+//   DELETE /videos/:id                   → forget a video
+//
 // Google HD free characters (the app stops Google HD before they run out):
 //   GET  /usage                          → { month, cloud: { tier: chars } } for the key in X-Rz-Key
 //   POST /usage  { tier, chars }         → add the characters of one request; returns the totals
@@ -549,13 +560,101 @@ async function jobs(req, env, id, sub) {
     return json(req, { error: 'method' }, 405);
 }
 
+// ---------- videos ----------
+// Each video is paid for by the owner's Gemini key (voice, writing, scenes): a few per day.
+const VIDEO_ACTIVE_MAX = 2;          // queued or being made at once, per key
+const VIDEO_DAY_MAX = 6;             // requested in 24 h, per key
+const VIDEO_FIELDS = ['status', 'progress', 'url', 'error', 'title', 'minutes', 'shots'];
+
+async function videoList(env, owner) {
+    const out = [];
+    let cursor;
+    do {
+        const page = await env.AUDIO.list({ prefix: owner ? `v/s/${owner}/` : 'v/s/', cursor, limit: 1000 });
+        for (const o of page.objects) {
+            const [, , own] = o.key.split('/');
+            const obj = await env.AUDIO.get(o.key);
+            if (obj) out.push({ ...(await obj.json()), owner: own });
+        }
+        cursor = page.truncated ? page.cursor : null;
+    } while (cursor);
+    return out.sort((a, b) => a.created - b.created);
+}
+
+async function videos(req, env, ctx, id, sub) {
+    if (!env.AUDIO) return json(req, { error: 'Сървърът няма хранилище (R2).' }, 503);
+    const runner = await isRunner(req);
+    const owner = runner ? (new URL(req.url).searchParams.get('o') || '').replace(/[^0-9a-f]/g, '') : await studioOwner(req);
+    if (!runner && !owner) return json(req, { error: 'Нужен е Google API ключ.' }, 403);
+    if (!id && req.method === 'GET') return json(req, { videos: await videoList(env, runner ? '' : owner) });
+    if (!id && req.method === 'POST') {
+        if (runner) return json(req, { error: 'method' }, 405);
+        let d;
+        try { d = await req.json(); } catch { return json(req, { error: 'bad json' }, 400); }
+        const topic = cleanStr(d.topic, 500), text = String(d.text || '').slice(0, 80000).trim();
+        if (!topic && text.length < 200) return json(req, { error: 'Дайте тема или текст (поне няколко изречения).' }, 400);
+        const mine = await videoList(env, owner);
+        if (mine.filter((v) => v.status === 'queued' || v.status === 'running').length >= VIDEO_ACTIVE_MAX) {
+            return json(req, { error: `Вече се правят ${VIDEO_ACTIVE_MAX} видеа — изчакайте да станат готови.` }, 429);
+        }
+        if (mine.filter((v) => v.created > Date.now() - 86400_000).length >= VIDEO_DAY_MAX) {
+            return json(req, { error: `Най-много ${VIDEO_DAY_MAX} видеа за 24 часа.` }, 429);
+        }
+        const vid = crypto.randomUUID().replace(/-/g, '').slice(0, 20);
+        const now = Date.now();
+        const request = {
+            topic, text, title: cleanStr(d.title, 200), maxChars: Math.max(0, Math.min(60000, Number(d.maxChars) || 0)),
+            voice: cleanStr(d.voice, 40), style: cleanStr(d.style, 40),
+        };
+        const state = {
+            id: vid, created: now, updated: now, status: 'queued', title: request.title || topic.slice(0, 120) || text.slice(0, 80),
+            topic: topic.slice(0, 200), chars: text.length, maxChars: request.maxChars, progress: '', url: '', error: '',
+        };
+        await env.AUDIO.put(`v/b/${owner}/${vid}`, JSON.stringify(request), { httpMetadata: { contentType: 'application/json' } });
+        await env.AUDIO.put(`v/s/${owner}/${vid}`, JSON.stringify(state), { httpMetadata: { contentType: 'application/json' } });
+        // Start the workflow now instead of at its next 10-minute look (optional token)
+        if (env.GH_TOKEN) {
+            ctx.waitUntil(fetch(`https://api.github.com/repos/${RUNNER_REPO}/actions/workflows/video.yml/dispatches`, {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${env.GH_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'razkazvach-library', 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ref: env.GH_REF || 'main', inputs: { queue: 'true' } }),
+            }).catch(() => {}));
+        }
+        return json(req, state);
+    }
+    if (!owner) return json(req, { error: 'owner' }, 400);
+    if (sub === '/request' && req.method === 'GET') {
+        if (!runner) return json(req, { error: 'forbidden' }, 403);
+        const obj = await env.AUDIO.get(`v/b/${owner}/${id}`);
+        return obj ? new Response(obj.body, { headers: { ...cors(req), 'Content-Type': 'application/json' } }) : json(req, { error: 'not found' }, 404);
+    }
+    const obj = await env.AUDIO.get(`v/s/${owner}/${id}`);
+    if (!obj) return json(req, { error: 'not found' }, 404);
+    if (!sub && req.method === 'GET') return new Response(obj.body, { headers: { ...cors(req), 'Content-Type': 'application/json' } });
+    if (!sub && req.method === 'PUT') {
+        if (!runner) return json(req, { error: 'forbidden' }, 403);
+        const st = await obj.json();
+        let d = {};
+        try { d = await req.json(); } catch { return json(req, { error: 'bad json' }, 400); }
+        for (const k of VIDEO_FIELDS) if (k in d) st[k] = typeof d[k] === 'string' ? d[k].slice(0, 2000) : d[k];
+        st.updated = Date.now();
+        await env.AUDIO.put(`v/s/${owner}/${id}`, JSON.stringify(st), { httpMetadata: { contentType: 'application/json' } });
+        return json(req, st);
+    }
+    if (!sub && req.method === 'DELETE') {
+        await env.AUDIO.delete([`v/s/${owner}/${id}`, `v/b/${owner}/${id}`]);
+        return json(req, { ok: true });
+    }
+    return json(req, { error: 'method' }, 405);
+}
+
 export default {
     async fetch(req, env, ctx) {
         if (req.method === 'OPTIONS') return new Response(null, { headers: cors(req) });
         const url = new URL(req.url);
         const path = decodeURIComponent(url.pathname);
         try {
-            if (path === '/health') return json(req, { ok: true, audio: !!env.AUDIO, trans: !!env.AUDIO, studio: !!env.AUDIO });
+            if (path === '/health') return json(req, { ok: true, audio: !!env.AUDIO, trans: !!env.AUDIO, studio: !!env.AUDIO, videos: !!env.AUDIO });
             let m = path.match(/^\/gutenberg\/(\d{1,7})\.epub$/);
             if (m && req.method === 'GET') return gutenberg(req, m[1], ctx);
             if (path === '/proxy' && req.method === 'GET') return proxy(req, ctx);
@@ -571,6 +670,8 @@ export default {
             if (path === '/usage') return usage(req, env);
             m = path.match(/^\/jobs(?:\/([0-9a-f]{20})(\/book)?)?$/);
             if (m) return jobs(req, env, m[1], m[2]);
+            m = path.match(/^\/videos(?:\/([0-9a-f]{20})(\/request)?)?$/);
+            if (m) return videos(req, env, ctx, m[1], m[2]);
             m = path.match(/^\/files(?:\/([0-9a-f]{20}))?$/);
             if (m) return files(req, env, m[1]);
             m = path.match(/^\/f\/([0-9a-f]{20})(?:\/.*)?$/);
