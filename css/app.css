@@ -489,3 +489,14 @@ label.list-item { cursor: pointer; }
 .lt-live { margin-top: 18px; min-width: 240px; }
 .import-card { max-width: 100%; padding: 0 24px; text-align: center; }
 .import-card p { line-height: 1.4; }
+
+/* Видео */
+.vd-item + .vd-item { margin-top: 8px; }
+.vd-st { font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; margin-left: 8px; }
+.vd-st.vd-done { color: var(--accent, #c8803a); }
+.vd-st.vd-failed { color: #c0503c; }
+.catalog-actions.vd-actions { display: flex; margin-top: 10px; flex-wrap: wrap; gap: 8px; }
+.catalog-actions.vd-actions .btn { flex: 1 1 auto; width: auto; min-width: 0; }
+.vd-actions .btn[data-vd="del"] { flex: 0 0 auto; }
+a.btn { text-decoration: none; color: inherit; display: inline-flex; align-items: center; justify-content: center; }
+.vd-video { width: 100%; margin-top: 10px; border-radius: var(--radius-sm); background: #000; aspect-ratio: 16 / 9; }

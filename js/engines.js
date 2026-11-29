@@ -201,7 +201,8 @@ export async function withRetry(fn, signal, tries = 3) {
         try { return await fn(); } catch (e) {
             lastErr = e;
             if (e.name === 'AbortError' || !e.retryable || i === tries - 1) throw e;
-            const wait = e.status === 429 ? 8000 * (i + 1) : Math.min(15000, 1500 * 2 ** i);
+            // a 429 that says how long to wait (per-minute quota): that long, plus a second
+            const wait = e.status === 429 ? (e.retryAfter > 0 && e.retryAfter <= 90 ? (e.retryAfter + 1) * 1000 : 8000 * (i + 1)) : Math.min(15000, 1500 * 2 ** i);
             await new Promise((r, j) => {
                 const t = setTimeout(r, wait);
                 signal?.addEventListener('abort', () => { clearTimeout(t); j(new DOMException('Cancelled', 'AbortError')); }, { once: true });

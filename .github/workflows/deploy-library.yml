@@ -55,3 +55,20 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx --yes wrangler@4 deploy
+
+      # Optional: a GitHub token allowed to run this repo's workflows (fine-grained, Actions:
+      # read and write) lets the worker start the video workflow the moment the app asks;
+      # without it the workflow finds the request at its next 10-minute look.
+      - name: Video start token (optional)
+        if: steps.creds.outputs.ok == 'true'
+        working-directory: server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          VIDEO_DISPATCH_TOKEN: ${{ secrets.VIDEO_DISPATCH_TOKEN }}
+        run: |
+          if [ -n "$VIDEO_DISPATCH_TOKEN" ]; then
+            printf '%s' "$VIDEO_DISPATCH_TOKEN" | npx --yes wrangler@4 secret put GH_TOKEN
+          else
+            echo "Без VIDEO_DISPATCH_TOKEN: видеата от приложението тръгват до 10 минути след заявката."
+          fi

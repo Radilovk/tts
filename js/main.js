@@ -14,6 +14,7 @@ import { isNative, Native, nativeFileUrl, loadNativeVoices, nativeEngines } from
 import { submitChapter, pollBatches, hasJobs, pendingChapters, batchEstimate } from './batch.js';
 import { usableFreeKey, diagLog, diagClear, bookPlanner, diag } from './player.js';
 import { initTextToFile, openTextToFile } from './longtext.js';
+import { initVideo, openVideo } from './video.js';
 import { exportPlan, exportChapters, packageFiles, safeFileName } from './export.js';
 import { buildJob, submitJob, jobStatus, cancelJob, downloadBook, studioVoice } from './studio.js';
 import { searchBooks, localizeTitles, SOURCES } from './search.js';
@@ -27,7 +28,7 @@ const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 // ==================== Settings ====================
 
 // Shown in the settings footer; bump with every release
-export const APP_VERSION = '2.22';
+export const APP_VERSION = '2.23';
 
 const SETTINGS_KEY = 'rz_settings';
 const DEFAULTS = {
@@ -45,6 +46,11 @@ function preconfiguredKey() {
     return typeof k === 'string' && k !== '__GEMINI_API_KEY__' && k.trim() ? k.trim() : '';
 }
 
+function preconfiguredFreeKey() {
+    const k = window.PRECONFIGURED_FREE_KEY;
+    return typeof k === 'string' && k !== '__GEMINI_FREE_KEY__' && k.trim() ? k.trim() : '';
+}
+
 function loadSettings() {
     let s = {};
     try { s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch {}
@@ -57,6 +63,8 @@ function loadSettings() {
     // A male voice no longer offered: the first recommended one
     if (s.geminiVoice && !GEMINI_VOICES.some(([n]) => n === s.geminiVoice)) s.geminiVoice = GEMINI_DEFAULT_VOICE;
     s = { ...DEFAULTS, ...s };
+    // The free key built into the app is used when none was typed in (a typed one wins)
+    if (!s.geminiFreeKey) s.geminiFreeKey = preconfiguredFreeKey();
     // The Gemini narrator is the main voice; the phone voice is the free fallback
     if (!s.engine) s.engine = (s.apiKey || preconfiguredKey()) ? 'gemini' : 'device';
     return s;
@@ -2284,6 +2292,7 @@ function bindEvents() {
 
     $('#btnSettings').onclick = openSettings;
     $('#btnTextToFile').onclick = openTextToFile;
+    $('#btnVideo').onclick = openVideo;
     $('#btnBack').onclick = hidePlayer;
     $('#btnBookMenu').onclick = openBookMenu;
     $('#btnChapter').onclick = openChapters;
@@ -2847,6 +2856,10 @@ async function init() {
         openSheet, closeSheet, rerenderSheet, toast, esc, fmtNum, saveBlob, safeFileName, openSettings, diag, importFile,
         settings: () => effectiveSettings(),
         usd: (v) => fmtUsd(v), geminiLabel: (st) => studioVoiceLabel(st),
+    });
+    initVideo({
+        openSheet, closeSheet, rerenderSheet, toast, esc, openSettings,
+        settings: () => effectiveSettings(), geminiLabel: (st) => studioVoiceLabel(st),
     });
     checkCloudMonth();
     document.addEventListener('visibilitychange', () => { if (!document.hidden) checkCloudMonth(); });

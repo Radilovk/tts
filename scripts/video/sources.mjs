@@ -16,12 +16,25 @@ const UA = 'Razkazvach-video/1.0 (https://github.com/Radilovk/tts)';
 const W = 1920, H = 1080;
 
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
-// Wikimedia answers 429 quickly to parallel clients: its requests go one at a time, ~1 per second
+// Wikimedia answers 429 to bursts: its requests go one at a time, ~0.4 s apart; a 429 slows
+// the pace (up to 2 s apart) for the rest of the run
 let commonsQueue = Promise.resolve();
+let commonsGap = 400;
 function commonsJson(url) {
-    const run = commonsQueue.then(() => getJson(url));
-    commonsQueue = run.catch(() => {}).then(() => sleep(1100));
+    const run = commonsQueue.then(() => getJson(url).catch((e) => { if (/429|лимит/.test(e.message)) commonsGap = Math.min(2000, commonsGap * 2); throw e; }));
+    commonsQueue = run.catch(() => {}).then(() => sleep(commonsGap));
     return run;
+}
+
+// Pixabay allows 100 requests a minute per key: at most 90 are sent in any 60 s
+const pixabayTimes = [];
+async function pixabayTurn() {
+    for (;;) {
+        const now = Date.now();
+        while (pixabayTimes.length && now - pixabayTimes[0] > 60_000) pixabayTimes.shift();
+        if (pixabayTimes.length < 90) { pixabayTimes.push(now); return; }
+        await sleep(60_000 - (now - pixabayTimes[0]) + 50);
+    }
 }
 
 async function getJson(url, headers = {}) {
@@ -37,11 +50,15 @@ async function getJson(url, headers = {}) {
 const strip = (s) => String(s || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 
 // ---- Pixabay (key) ----
+// Pixabay also hosts AI-generated pictures and clips (marked isAiGenerated): never used — every
+// shot must be real. Low-quality ones are skipped too.
+const real = (h) => !h.isAiGenerated && !h.isLowQuality && !/\b(ai[- ]generated|midjourney|stable diffusion|dall-?e)\b/i.test(h.tags || '');
 export async function pixabay(query, kind, key) {
     if (!key) return [];
+    await pixabayTurn();
     if (kind === 'video') {
         const d = await getJson(`https://pixabay.com/api/videos/?${new URLSearchParams({ key, q: query, video_type: 'film', per_page: '20', safesearch: 'true' })}`);
-        return (d.hits || []).flatMap((v) => {
+        return (d.hits || []).filter(real).flatMap((v) => {
             // smallest rendition that fills 1920×1080 (large is usually 4K)
             const r = Object.values(v.videos || {}).filter((x) => x?.url && x.width >= W && x.height >= H && x.width >= x.height)
                 .sort((a, b) => a.width * a.height - b.width * b.height)[0];
@@ -53,7 +70,7 @@ export async function pixabay(query, kind, key) {
         }).filter((c) => c.thumb);
     }
     const d = await getJson(`https://pixabay.com/api/?${new URLSearchParams({ key, q: query, image_type: 'photo', orientation: 'horizontal', min_width: String(W), per_page: '20', safesearch: 'true' })}`);
-    return (d.hits || []).map((h) => ({
+    return (d.hits || []).filter(real).map((h) => ({
         id: `pixabay-p-${h.id}`, source: 'Pixabay', kind: 'photo', url: h.largeImageURL, thumb: h.webformatURL || h.previewURL,
         width: h.imageWidth, height: h.imageHeight, author: h.user || '', page: h.pageURL || '', license: 'Pixabay Content License',
     }));
@@ -162,7 +179,7 @@ const seconds = (v) => {
 };
 export async function internetArchive(query) {
     const q = `(${query}) AND mediatype:movies AND collection:(${ARCHIVE_COLLECTIONS})`;
-    const d = await getJson(`https://archive.org/advancedsearch.php?${new URLSearchParams({ q, 'fl[]': 'identifier', rows: '8', output: 'json' })}`);
+    const d = await getJson(`https://archive.org/advancedsearch.php?${new URLSearchParams({ q, 'fl[]': 'identifier', rows: '5', output: 'json' })}`);
     const ids = (d.response?.docs || []).map((x) => x.identifier).filter(Boolean);
     const items = await Promise.all(ids.map(async (id) => {
         try {
@@ -262,22 +279,46 @@ export async function openverse(query) {
     }));
 }
 
-// Every source that fits the scene's field, for one query; a failing source is skipped (logged).
-// Space archives only for space and physics; old public-domain films not for space or maths.
+// Archives describe their films in words, not in stock-site tags: "ww1 soldiers trench" finds
+// nothing on Wikimedia Commons or Internet Archive, "world war soldiers trench" finds a dozen.
+// Stock words that mean "old" ("vintage") are dropped — an archive film is old by itself.
+function archiveQuery(q) {
+    const s = String(q).replace(/\bww\s?(?:1|i)\b|\bwwi\b|\bfirst world war\b/gi, 'world war')
+        .replace(/\bww\s?(?:2|ii)\b|\bwwii\b/gi, 'world war II')
+        .replace(/\b(vintage|old|retro|historical|archival)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+    return s || q;
+}
+
+// Every source that fits the scene, for one query; a failing source is skipped (logged).
+// Space archives only for space and physics; old public-domain film (Internet Archive, Commons
+// video) for scenes set in a past era — a timeless shot (cells, a heart, a lab) is found in stock.
+// Results are cached for the run: scenes of one film repeat their search terms a lot.
 const SPACE_FIELDS = /space|physics|astronomy/i;
-export async function searchAll(query, kind, keys, log = () => {}, field = '') {
+const cache = new Map();
+export function searchAll(query, kind, keys, log = () => {}, field = '', era = '') {
+    const k = `${kind}|${field}|${era ? 'era' : ''}|${query.toLowerCase()}`;
+    if (!cache.has(k)) cache.set(k, searchAllNow(query, kind, keys, log, field, era));
+    return cache.get(k);
+}
+async function searchAllNow(query, kind, keys, log, field, era) {
     const space = SPACE_FIELDS.test(field);
-    const archive = !/space|math/i.test(field);
+    const past = !!era && !/^any$/i.test(era);
+    const archive = past || /history|society/i.test(field);
     const jobs = kind === 'video'
         ? [['Pixabay', () => pixabay(query, 'video', keys.pixabay)], ['Pexels', () => pexels(query, 'video', keys.pexels)],
-            ['Wikimedia video', () => wikimediaVideo(query)],
-            ...(archive ? [['Internet Archive', () => internetArchive(query)]] : []),
-            ['NASA video', () => nasaVideo(query)],
+            ...(archive || !keys.pixabay ? [['Wikimedia video', () => wikimediaVideo(archiveQuery(query))]] : []),
+            ...(archive ? [['Internet Archive', () => internetArchive(archiveQuery(query))]] : []),
+            ...(space || !keys.pixabay ? [['NASA video', () => nasaVideo(query)]] : []),
             ...(space ? [['ESA/Hubble', () => esaHubble(query)], ['ESA/Webb', () => esaWebb(query)], ['ESO', () => eso(query)]] : [])]
         : [['Pixabay', () => pixabay(query, 'photo', keys.pixabay)], ['Pexels', () => pexels(query, 'photo', keys.pexels)],
-            ['Wikimedia', () => wikimedia(query)], ['NASA', () => nasa(query)], ['Openverse', () => openverse(query)]];
+            ['Wikimedia', () => wikimedia(archiveQuery(query))], ...(space ? [['NASA', () => nasa(query)]] : []), ['Openverse', () => openverse(query)]];
     const out = await Promise.all(jobs.map(async ([name, fn]) => {
         try { return await fn(); } catch (e) { log(`  ${name}: ${e.message}`); return []; }
     }));
-    return out.flat();
+    // Interleaved, one from each source in turn: the caller keeps the first dozen, and a flat
+    // list gave all of them to the first source (a test video came out 100% Pixabay — no
+    // archive film at all for a WW1 story)
+    const mixed = [];
+    for (let i = 0; out.some((l) => i < l.length); i++) for (const l of out) if (l[i]) mixed.push(l[i]);
+    return mixed;
 }

@@ -1,13 +1,21 @@
 name: Make video
 
-# Text → narrated video with fitting pictures and footage (scripts/video/make-video.mjs).
-# Two ways to start it:
+# Text → narrated documentary with real footage (scripts/video/make-video.mjs + render.mjs).
+# Three ways to start it:
 #   • Actions → "Make video" → Run workflow (topic or text);
 #   • a request file video/requests/<name>.json committed to any branch:
 #       { "topic": "…" } or { "text": "…" }, optional "title", "voice", "style",
 #       "max_chars" (prototype: e.g. 4000), "burn_subtitles" (false)
+#   • from the app (Разказвач → Видео): the request waits at the worker (/videos); this
+#     workflow looks every 10 minutes (or is started at once by the worker, see server/worker.js),
+#     makes the video, uploads it and reports the link back to the app.
+#
+# Built for speed (a 30-min film in ~10 min), on several machines at once:
+#   plan    — text, voice and footage choice in parallel → plan.json + voice.wav (one machine)
+#   render  — the shots split into parts, one machine per ~6 min of film (up to 8), each part
+#             encoded once (GitHub gives a public repo up to 20 machines at a time, free)
+#   finish  — the parts joined without re-encoding, the voice added, uploaded, reported
 # The video, captions and description are kept as the run's artifact (30 days).
-# Secrets: GEMINI_API_KEY (required); PIXABAY_API_KEY, PEXELS_API_KEY, GEMINI_FREE_KEY (optional).
 
 on:
   workflow_dispatch:
@@ -19,37 +27,36 @@ on:
       style: { description: 'Стил: intriguing, warm, dramatic, clear', required: false, default: 'clear' }
       max_chars: { description: 'Само първите N знака (0 = целия текст)', required: false, default: '4000' }
       burn_subtitles: { description: 'Субтитри в картината', type: boolean, default: false }
+      queue: { description: 'Само заявките от приложението', type: boolean, default: false }
   push:
     paths: ['video/requests/**.json']
+  # The app's requests (worker /videos). A look takes ~10 s when nothing waits.
+  schedule:
+    - cron: '*/10 * * * *'
 
 permissions:
   contents: read
+  id-token: write   # the OIDC token the worker checks (the app's video requests)
 
 concurrency:
-  group: video-${{ github.ref }}
+  group: video-${{ github.ref }}-${{ github.event_name == 'schedule' && 'queue' || github.run_id }}
   cancel-in-progress: false
 
 jobs:
-  video:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 60
+    outputs:
+      count: ${{ steps.req.outputs.count }}
+      shards: ${{ steps.shards.outputs.list }}
+      n: ${{ steps.shards.outputs.n }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
-
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-
-      - name: ffmpeg
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null && ffmpeg -version | head -1
-
-      # Local CLIP ranks the candidate frames for free (scripts/video/clip.mjs); optional —
-      # if this fails, the pipeline still runs and the vision model sees the frames unranked
-      - name: CLIP (local frame ranking)
-        continue-on-error: true
-        run: npm install --no-save --no-package-lock --no-audit --no-fund --prefix scripts/video @huggingface/transformers@4
 
       - name: The request
         id: req
@@ -61,12 +68,18 @@ jobs:
           IN_STYLE: ${{ inputs.style }}
           IN_MAX: ${{ inputs.max_chars }}
           IN_SUBS: ${{ inputs.burn_subtitles }}
+          IN_QUEUE: ${{ inputs.queue }}
           EVENT: ${{ github.event_name }}
         run: |
           mkdir -p req
-          if [ "$EVENT" = "push" ]; then
-            # The request files added or changed by this push
-            git diff --name-only --diff-filter=AM HEAD~1 HEAD -- 'video/requests/*.json' > req/list.txt || true
+          : > req/list.txt
+          if [ "$EVENT" = "schedule" ] || [ "$IN_QUEUE" = "true" ] || { [ "$EVENT" = "workflow_dispatch" ] && [ -z "$IN_TOPIC$IN_TEXT" ]; }; then
+            # The app's requests waiting at the worker (one per run)
+            node scripts/video/queue.mjs take
+            exit 0
+          elif [ "$EVENT" = "push" ]; then
+            # The first request file added or changed by this push
+            git diff --name-only --diff-filter=AM HEAD~1 HEAD -- 'video/requests/*.json' | head -1 > req/list.txt || true
           else
             node -e '
               const e = process.env;
@@ -75,15 +88,22 @@ jobs:
             echo req/manual.json > req/list.txt
           fi
           cat req/list.txt
+          echo "count=$(grep -c . req/list.txt || true)" >> "$GITHUB_OUTPUT"
 
-      - name: Make the videos
+      - name: CLIP (local frame ranking)
+        if: steps.req.outputs.count != '0'
+        continue-on-error: true
+        run: npm install --no-save --no-package-lock --no-audit --no-fund --prefix scripts/video @huggingface/transformers@4
+
+      - name: Plan — text, voice and footage
+        if: steps.req.outputs.count != '0'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_FREE_KEY: ${{ secrets.GEMINI_FREE_KEY }}
           # the usual spellings of the name are all accepted
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY || secrets.PIXABAY_KEY || secrets.PIXABAY || secrets.PIXABAY_TOKEN }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY || secrets.PEXELS_KEY }}
-          # Free AI for the simple jobs (scenes, choosing frames) — see scripts/video/llm.mjs
+          # Free AI for choosing frames — see scripts/video/llm.mjs
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -92,46 +112,135 @@ jobs:
           for k in GEMINI_API_KEY GEMINI_FREE_KEY PIXABAY_API_KEY PEXELS_API_KEY OPENROUTER_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
             if [ -n "${!k}" ]; then echo "ключ $k: има"; else echo "ключ $k: НЯМА"; fi
           done
-          [ -n "$PIXABAY_API_KEY" ] || echo "::warning::Няма PIXABAY_API_KEY — без Pixabay видеото има много по-малко модерни клипове. Добавете го в Settings → Secrets and variables → Actions → Repository secrets."
-          while read -r f; do
-            [ -f "$f" ] || continue
-            name=$(basename "$f" .json)
-            node -e '
-              const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-              const a = [];
-              if (r.text) { require("fs").writeFileSync("req/text.txt", r.text); a.push("req/text.txt"); }
-              else if (r.topic) a.push("--topic", r.topic);
-              else { console.error("Няма topic или text"); process.exit(1); }
-              if (r.title) a.push("--title", r.title);
-              a.push("--voice", r.voice || "Enceladus", "--style", r.style || "clear");
-              if (r.max_chars) a.push("--max-chars", String(r.max_chars));
-              if (r.burn_subtitles) a.push("--burn-subtitles");
-              require("fs").writeFileSync("req/args.json", JSON.stringify(a));' "$f"
-            node -e '
-              const { spawnSync } = require("child_process");
-              const a = JSON.parse(require("fs").readFileSync("req/args.json", "utf8"));
-              const r = spawnSync("node", ["scripts/video/make-video.mjs", ...a, "--out", "out/" + process.argv[1]], { stdio: "inherit" });
-              process.exit(r.status);' "$name"
-          done < req/list.txt
+          [ -n "$PIXABAY_API_KEY" ] || echo "::warning::Няма PIXABAY_API_KEY — без Pixabay видеото има много по-малко модерни клипове."
+          f=$(head -1 req/list.txt)
+          node -e '
+            const fs = require("fs");
+            const r = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            const a = [];
+            if (r.text) { fs.writeFileSync("req/text.txt", r.text); a.push("req/text.txt"); }
+            else if (r.topic) a.push("--topic", r.topic);
+            else { console.error("Няма topic или text"); process.exit(1); }
+            if (r.title) a.push("--title", r.title);
+            a.push("--voice", r.voice || "Enceladus", "--style", r.style || "clear");
+            if (r.max_chars) a.push("--max-chars", String(r.max_chars));
+            if (r.burn_subtitles) a.push("--burn-subtitles");
+            fs.writeFileSync("req/args.json", JSON.stringify(a));' "$f"
+          mkdir -p out/plan
+          cp "$f" out/plan/request.json
+          node -e '
+            const { spawnSync } = require("child_process");
+            const a = JSON.parse(require("fs").readFileSync("req/args.json", "utf8"));
+            const r = spawnSync("node", ["scripts/video/make-video.mjs", ...a, "--stage", "plan", "--out", "out/plan"], { stdio: "inherit" });
+            process.exit(r.status ?? 1);'
 
+      - name: Machines for the render
+        id: shards
+        if: steps.req.outputs.count != '0'
+        run: |
+          n=$(cat out/plan/shards.txt)
+          echo "n=$n" >> "$GITHUB_OUTPUT"
+          echo "list=$(node -e "console.log(JSON.stringify([...Array(Number(process.argv[1])).keys()]))" "$n")" >> "$GITHUB_OUTPUT"
+          echo "Рендиране на $n машини"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.req.outputs.count != '0'
+        with:
+          name: plan
+          path: |
+            out/plan/plan.json
+            out/plan/voice.wav
+            out/plan/captions.srt
+            out/plan/scenes.json
+            out/plan/request.json
+          retention-days: 2
+
+      # The app's request failed here: tell it (otherwise finish does)
+      - name: Report a failed plan
+        if: failure() && steps.req.outputs.count != '0'
+        run: f=$(head -1 req/list.txt); grep -q '"_job"' "$f" && node scripts/video/queue.mjs report "$f" out/plan 1 || true
+
+  render:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        k: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null && ffmpeg -version | head -1
+      - name: CLIP (logo / title-card check of the used part)
+        continue-on-error: true
+        run: npm install --no-save --no-package-lock --no-audit --no-fund --prefix scripts/video @huggingface/transformers@4
+      - uses: actions/download-artifact@v4
+        with:
+          name: plan
+          path: out/plan
+      - name: Render part ${{ matrix.k }}
+        run: node scripts/video/render.mjs shard out/plan ${{ matrix.k }} ${{ needs.plan.outputs.n }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-${{ matrix.k }}
+          path: |
+            out/plan/part-${{ matrix.k }}.mp4
+            out/plan/part-${{ matrix.k }}.json
+          retention-days: 2
+          compression-level: 0
+
+  finish:
+    needs: [plan, render]
+    if: always() && needs.plan.outputs.count != '0' && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+      - uses: actions/download-artifact@v4
+        with:
+          name: plan
+          path: out/plan
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: part-*
+          path: out/plan
+          merge-multiple: true
+      - name: Join, add the voice, upload
+        id: fin
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          up=""; grep -q '"upload": *true' out/plan/request.json && up="--upload"
+          node scripts/video/render.mjs finish out/plan $up
+      # A request from the app: tell it the link (or that it failed)
+      - name: Report to the app
+        if: always()
+        run: grep -q '"_job"' out/plan/request.json && node scripts/video/queue.mjs report out/plan/request.json out/plan "${{ steps.fin.outcome == 'success' && '0' || '1' }}" || true
       - name: Summary
         if: always()
         run: |
-          for d in out/*/; do
-            [ -f "$d/video.mp4" ] || continue
-            echo "### $(basename "$d")" >> "$GITHUB_STEP_SUMMARY"
-            echo "$(du -h "$d/video.mp4" | cut -f1) · $(ffprobe -v error -show_entries format=duration -of csv=p=0 "$d/video.mp4" | cut -d. -f1) сек." >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"; head -40 "$d/description.txt" >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
-          done
-
+          [ -f out/plan/video.mp4 ] || exit 0
+          echo "### $(du -h out/plan/video.mp4 | cut -f1) · $(ffprobe -v error -show_entries format=duration -of csv=p=0 out/plan/video.mp4 | cut -d. -f1) сек." >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; head -40 out/plan/description.txt >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: video
           path: |
-            out/*/video.mp4
-            out/*/captions.srt
-            out/*/description.txt
-            out/*/scenes.json
+            out/plan/video.mp4
+            out/plan/captions.srt
+            out/plan/description.txt
+            out/plan/scenes.json
           retention-days: 30
           if-no-files-found: warn
+          compression-level: 0

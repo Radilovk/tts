@@ -71,6 +71,7 @@ jobs:
       - name: Build web shell and Android project
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_FREE_KEY: ${{ secrets.GEMINI_FREE_KEY }}
         run: |
           node scripts/build-shell.mjs
           npx cap add android

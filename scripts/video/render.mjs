@@ -1,0 +1,220 @@
+#!/usr/bin/env node
+// Rendering of a planned video (plan.json from make-video.mjs --stage plan), split across
+// machines — the idea of Remotion Lambda, with GitHub Actions runners: each renders a
+// contiguous part of the shots, the parts are joined without re-encoding.
+//
+//   node scripts/video/render.mjs shard  <planDir> <k> <n>   → <planDir>/part-<k>.mp4   (k = 0…n-1)
+//   node scripts/video/render.mjs finish <planDir> [--upload]  → <planDir>/video.mp4 (+ link.txt)
+//
+// Speed: every shot is encoded once, with identical settings, so shots and parts join with
+// stream copy (seconds, not minutes). There is no cross-fade filter graph any more: cuts are
+// clean, and at a paragraph change the picture dips briefly through black — baked into the
+// two shots around it.
+
+import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync, createWriteStream, readdirSync, rmSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { cpus } from 'node:os';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+
+const FPS = 25;
+const UA = 'Razkazvach-video/1.0 (https://github.com/Radilovk/tts)';
+const DIP = 0.3;           // seconds of fade at a paragraph change
+const ENC = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-r', String(FPS),
+    '-g', String(FPS * 2), '-profile:v', 'high', '-video_track_timescale', '12800', '-an'];
+const GRADE = 'eq=contrast=1.03:saturation=0.96';
+const MOVES = [
+    ['1+0.08*on/FR', 'iw/2-(iw/zoom/2)', 'ih/2-(ih/zoom/2)'],          // slow push in
+    ['1.08-0.08*on/FR', 'iw/2-(iw/zoom/2)', 'ih/2-(ih/zoom/2)'],       // slow pull out
+    ['1.08', '(iw-iw/zoom)*on/FR', 'ih/2-(ih/zoom/2)'],                // pan left → right
+    ['1.08', '(iw-iw/zoom)*(1-on/FR)', 'ih/2-(ih/zoom/2)'],            // pan right → left
+];
+const log = (m) => console.log(m);
+
+const ff = (args) => new Promise((res, rej) => {
+    const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args], { stdio: ['ignore', 'inherit', 'inherit'] });
+    p.on('error', rej);
+    p.on('close', (code) => (code === 0 ? res() : rej(new Error(`ffmpeg ${code}: ${args.slice(-1)[0]}`))));
+});
+async function pool(items, n, fn) {
+    let i = 0;
+    await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const k = i++; await fn(items[k], k); } }));
+}
+export function probeDuration(file) {
+    const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { encoding: 'utf8' });
+    return Number.parseFloat(r.stdout) || 0;
+}
+// The part of a clip of length D that fills d seconds: past the opening (fade-in, title, shaky
+// start) and short of the end (outros, logos), from the middle; a clip too short is slowed
+// down (≤1.6×) and its last good frame held. → { start, len (source seconds), slow }
+export function segment(D, d) {
+    const head = Math.min(1.5, D * 0.1), tail = Math.min(4, D * 0.15);
+    const avail = Math.max(0.5, D - head - tail);
+    const slow = avail >= d ? 1 : Math.min(1.6, d / avail);
+    const len = Math.min(avail, d / slow);
+    return { start: head + (avail - len) / 2, len, slow };
+}
+// Black bars baked into the picture (4:3 archival film in a 16:9 file): cropped before filling
+function detectCrop(file, start) {
+    const r = spawnSync('ffmpeg', ['-hide_banner', '-ss', start.toFixed(2), '-i', file, '-t', '2', '-vf', 'cropdetect=limit=24:round=2:reset=0', '-an', '-f', 'null', '-'], { encoding: 'utf8' });
+    const m = [...String(r.stderr).matchAll(/crop=(\d+):(\d+):(\d+):(\d+)/g)].pop();
+    const v = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file], { encoding: 'utf8' }).stdout.trim().split(',').map(Number);
+    if (!m || !v[0]) return '';
+    const [w, h] = [Number(m[1]), Number(m[2])];
+    if (w * h > v[0] * v[1] * 0.96 || w < v[0] * 0.5 || h < v[1] * 0.5) return '';
+    return `crop=${m[1]}:${m[2]}:${m[3]}:${m[4]},`;
+}
+function framesAt(file, times) {
+    return times.map((t) => spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-ss', t.toFixed(2), '-i', file, '-frames:v', '1', '-vf', 'scale=480:-1', '-f', 'image2', '-c:v', 'mjpeg', 'pipe:1'], { maxBuffer: 2e7 }).stdout)
+        .filter((b) => b?.length > 1000);
+}
+
+// Download an asset; a long film (archive reels run up to an hour) only as the piece at 45%
+// (ffmpeg seeks over HTTP — Internet Archive's preview frame is that same place)
+async function download(a, file, need) {
+    if (!a.url) return false;
+    if (a.kind === 'video' && !a.duration) a.duration = Math.round(probeDuration(a.url)) || 0;
+    if (a.kind === 'video' && a.duration > 120) {
+        await ff(['-user_agent', UA, '-ss', (a.duration * 0.45).toFixed(1), '-i', a.url, '-t', (need + 4).toFixed(1), '-an',
+            '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '18', '-f', 'mp4', file]);
+        return statSync(file).size > 10000;
+    }
+    const r = await fetch(a.url, { headers: { 'User-Agent': UA } }).catch(() => null);
+    if (!r?.ok || Number(r.headers.get('content-length') || 0) > 400e6) { r?.body?.cancel?.(); return false; }
+    await pipeline(Readable.fromWeb(r.body), createWriteStream(file));
+    return statSync(file).size > 10000;
+}
+
+let clip = null;     // the CLIP junk check, if the package is installed (optional)
+async function junk(file, seg, visual) {
+    if (clip === null) clip = await import('./clip.mjs').catch(() => false);
+    if (!clip) return false;
+    return !!(await clip.looksLikeJunk(framesAt(file, [seg.start + seg.len * 0.2, seg.start + seg.len * 0.8]), visual).catch(() => null));
+}
+
+// One shot → an MP4 of exactly `frames` frames (the timeline is in frames, so nothing drifts)
+async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut) {
+    const d = frames / FPS;
+    const fades = `${fadeIn ? `,fade=t=in:st=0:d=${DIP}` : ''}${fadeOut ? `,fade=t=out:st=${(d - DIP).toFixed(3)}:d=${DIP}` : ''}`;
+    if (shot.kind === 'video') {
+        const D = probeDuration(file) || shot.duration || d;
+        const { start, len, slow } = segment(D, d);
+        const bars = detectCrop(file, start);
+        // input-side -t: the clip's tail (outro, logo) is never read; the last good frame is held
+        await ff(['-ss', start.toFixed(3), '-t', len.toFixed(3), '-i', file, '-an',
+            '-vf', `${bars}${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ''}scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=${FPS},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=${(d + 1).toFixed(3)}${fades}`,
+            '-frames:v', String(frames), ...ENC, out]);
+    } else {
+        // photos move slowly (Ken Burns); 1440p is enough room for a smooth 8% move
+        const [z, x, y] = MOVES[i % MOVES.length].map((e) => e.replace(/FR/g, String(frames)));
+        await ff(['-loop', '1', '-i', file, '-frames:v', String(frames),
+            '-vf', `scale=2560:1440:force_original_aspect_ratio=increase,crop=2560:1440,zoompan=z='${z}':x='${x}':y='${y}':d=${frames}:s=1920x1080:fps=${FPS},setsar=1,${GRADE}${fades}`,
+            ...ENC, out]);
+    }
+}
+
+// The shots of part k of n: contiguous, about the same number of frames each
+export function shardRange(plan, k, n) {
+    const total = plan.shots.reduce((a, s) => a + s.frames, 0);
+    let acc = 0, from = -1, to = -1;
+    plan.shots.forEach((s, i) => {
+        const mid = acc + s.frames / 2;
+        if (Math.floor((mid / total) * n) === k) { if (from < 0) from = i; to = i; }
+        acc += s.frames;
+    });
+    return from < 0 ? [] : plan.shots.slice(from, to + 1).map((s, j) => ({ ...s, index: from + j }));
+}
+
+export async function renderShard(dir, k, n) {
+    const plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8'));
+    const shots = shardRange(plan, k, n);
+    const work = join(dir, `work-${k}`);
+    mkdirSync(work, { recursive: true });
+    const t0 = Date.now();
+    const files = new Array(shots.length);
+    // downloads and renders: several at once (network and CPU overlap)
+    let done = 0;
+    await pool(shots, Math.max(3, Math.min(8, cpus().length * 2)), async (shot, j) => {
+        const out = join(work, `s-${String(shot.index).padStart(4, '0')}.mp4`);
+        for (const [m, a] of (shot.assets || []).entries()) {
+            const f = join(work, `a-${shot.index}-${m}${a.kind === 'video' ? '.vid' : '.img'}`);
+            try {
+                if (!(await download(a, f, shot.frames / FPS))) continue;
+                if (a.kind === 'video') {
+                    const D = probeDuration(f);
+                    if (!D) continue;
+                    if (await junk(f, segment(D, shot.frames / FPS), shot.visual || '')) { log(`  отхвърлен (лого/надпис): ${a.page}`); continue; }
+                }
+                await renderShot(a, f, out, shot.frames, shot.index, shot.dipIn, shot.dipOut);
+                files[j] = out;
+                shot.used = a;
+                break;
+            } catch (e) { log(`  кадър ${shot.index + 1}: ${e.message}`); }
+        }
+        process.stdout.write(`\rЧаст ${k + 1}/${n}: ${++done} от ${shots.length} кадъра   `);
+    });
+    process.stdout.write('\n');
+    // A shot whose every asset failed: the neighbouring shot's picture continues, later part of it
+    for (let j = 0; j < shots.length; j++) {
+        if (files[j]) continue;
+        const near = [j - 1, j + 1, j - 2, j + 2].find((x) => files[x] && shots[x].used);
+        const out = join(work, `s-${String(shots[j].index).padStart(4, '0')}.mp4`);
+        if (near != null) {
+            const a = shots[near].used;
+            const f = readdirSync(work).find((x) => x.startsWith(`a-${shots[near].index}-`));
+            try { await renderShot(a, join(work, f), out, shots[j].frames, shots[j].index + 1, shots[j].dipIn, shots[j].dipOut); files[j] = out; } catch {}
+        }
+        if (!files[j]) await ff(['-f', 'lavfi', '-i', `color=c=black:s=1920x1080:r=${FPS}`, '-frames:v', String(shots[j].frames), ...ENC, out]);
+        files[j] = out;
+    }
+    const list = join(work, 'list.txt');
+    writeFileSync(list, files.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join('\n'));
+    const part = join(dir, `part-${k}.mp4`);
+    await ff(['-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', part]);
+    writeFileSync(join(dir, `part-${k}.json`), JSON.stringify(shots.map((s) => ({ index: s.index, used: s.used ? { source: s.used.source, page: s.used.page, author: s.used.author, license: s.used.license, kind: s.used.kind } : null }))));
+    rmSync(work, { recursive: true, force: true });
+    log(`Част ${k + 1}/${n}: ${shots.length} кадъра за ${Math.round((Date.now() - t0) / 1000)} с → ${part}`);
+    return part;
+}
+
+export async function finish(dir, { upload = false, key = process.env.GEMINI_API_KEY || '' } = {}) {
+    const plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8'));
+    const parts = readdirSync(dir).filter((f) => /^part-\d+\.mp4$/.test(f)).sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
+    if (!parts.length) throw new Error('Няма рендирани части.');
+    const list = join(dir, 'parts.txt');
+    writeFileSync(list, parts.map((f) => `file '${join(dir, f).replace(/'/g, "'\\''")}'`).join('\n'));
+    const video = join(dir, 'video.mp4');
+    const sub = plan.burnSubtitles ? ['-vf', `subtitles=${join(dir, 'captions.srt').replace(/[:\\']/g, '\\$&')}:force_style='FontSize=20,Outline=1,MarginV=40'`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p'] : ['-c:v', 'copy'];
+    await ff(['-f', 'concat', '-safe', '0', '-i', list, '-i', join(dir, 'voice.wav'), '-map', '0:v', '-map', '1:a', ...sub,
+        '-c:a', 'aac', '-b:a', '128k', '-ac', '1', '-ar', '48000', '-shortest', '-movflags', '+faststart',
+        '-metadata', `title=${plan.title}`, '-metadata', 'comment=Озвучено с изкуствен интелект, илюстрирано с истински кадри — Разказвач', video]);
+    // Credits: the assets the parts actually used
+    const used = parts.flatMap((p) => { try { return JSON.parse(readFileSync(join(dir, p.replace('.mp4', '.json')), 'utf8')); } catch { return []; } });
+    const credits = new Map();
+    for (const u of used) {
+        const a = u.used;
+        if (a && !credits.has(a.page || a.source)) credits.set(a.page || a.source, `${a.source}${a.author ? ` — ${a.author}` : ''}${a.license ? ` (${a.license})` : ''}${a.page ? `: ${a.page}` : ''}`);
+    }
+    writeFileSync(join(dir, 'description.txt'), `${plan.title}\n\n${plan.intro}\n\nОзвучено с изкуствен интелект (Gemini), илюстрирано със свободни видеокадри и архивни материали.\n\nКадри:\n${[...credits.values()].map((c) => `• ${c}`).join('\n')}\n`);
+    const clips = used.filter((u) => u.used?.kind === 'video').length;
+    log(`Готово: ${video} (${(statSync(video).size / 1048576).toFixed(1)} MB, ${(plan.total / 60).toFixed(1)} мин, ${used.length} кадъра: ${clips} клипа, ${used.length - clips} снимки)`);
+    if (upload) {
+        const API = (process.env.LIBRARY_API || readFileSync(new URL('../../js/config.js', import.meta.url), 'utf8').match(/LIBRARY_API\s*=\s*'([^']+)'/)?.[1] || '').replace(/\/$/, '');
+        const body = readFileSync(video);
+        const name = `${String(plan.title).replace(/[\\/:*?"<>|\n\r]+/g, ' ').trim().slice(0, 60) || 'видео'}.mp4`;
+        const r = await fetch(`${API}/files?name=${encodeURIComponent(name)}`, { method: 'PUT', headers: { 'X-Rz-Key': key, 'Content-Type': 'video/mp4', 'Content-Length': String(body.length) }, body });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok) { log(`Линк: ${d.url}`); writeFileSync(join(dir, 'link.txt'), d.url + '\n'); } else log(`Качването не успя: ${d.error || r.status}`);
+    }
+    return video;
+}
+
+// ---------- CLI ----------
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    const [cmd, dir, ...rest] = process.argv.slice(2);
+    if (cmd === 'shard') await renderShard(dir, Number(rest[0]), Number(rest[1]));
+    else if (cmd === 'finish') await finish(dir, { upload: rest.includes('--upload') });
+    else { console.error('shard <dir> <k> <n> | finish <dir> [--upload]'); process.exit(1); }
+}
