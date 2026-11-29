@@ -45,6 +45,11 @@ function preconfiguredKey() {
     return typeof k === 'string' && k !== '__GEMINI_API_KEY__' && k.trim() ? k.trim() : '';
 }
 
+function preconfiguredFreeKey() {
+    const k = window.PRECONFIGURED_FREE_KEY;
+    return typeof k === 'string' && k !== '__GEMINI_FREE_KEY__' && k.trim() ? k.trim() : '';
+}
+
 function loadSettings() {
     let s = {};
     try { s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch {}
@@ -57,6 +62,8 @@ function loadSettings() {
     // A male voice no longer offered: the first recommended one
     if (s.geminiVoice && !GEMINI_VOICES.some(([n]) => n === s.geminiVoice)) s.geminiVoice = GEMINI_DEFAULT_VOICE;
     s = { ...DEFAULTS, ...s };
+    // The free key built into the app is used when none was typed in (a typed one wins)
+    if (!s.geminiFreeKey) s.geminiFreeKey = preconfiguredFreeKey();
     // The Gemini narrator is the main voice; the phone voice is the free fallback
     if (!s.engine) s.engine = (s.apiKey || preconfiguredKey()) ? 'gemini' : 'device';
     return s;
