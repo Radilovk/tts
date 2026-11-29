@@ -77,7 +77,9 @@ async function download(a, file, need) {
     if (!a.url) return false;
     if (a.kind === 'video' && !a.duration) a.duration = Math.round(probeDuration(a.url)) || 0;
     if (a.kind === 'video' && a.duration > 120) {
-        await ff(['-user_agent', UA, '-ss', (a.duration * 0.45).toFixed(1), '-i', a.url, '-t', (need + 4).toFixed(1), '-an',
+        // a long shot takes a wider window, so it can be cut from several moments of the film
+        const win = Math.min(120, need > 13 ? need * 2.5 : need) + 4;
+        await ff(['-user_agent', UA, '-ss', (a.duration * (need > 13 ? 0.35 : 0.45)).toFixed(1), '-i', a.url, '-t', win.toFixed(1), '-an',
             '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '18', '-f', 'mp4', file]);
         return statSync(file).size > 10000;
     }
@@ -100,6 +102,32 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut) {
     const fades = `${fadeIn ? `,fade=t=in:st=0:d=${DIP}` : ''}${fadeOut ? `,fade=t=out:st=${(d - DIP).toFixed(3)}:d=${DIP}` : ''}`;
     if (shot.kind === 'video') {
         const D = probeDuration(file) || shot.duration || d;
+        // A long shot (a scene with no second clip) is cut from several moments of the same
+        // footage, ~8 s each — a sequence, not one take held for half a minute
+        const head = Math.min(1.5, D * 0.1), avail = D - head - Math.min(4, D * 0.15);
+        const k = d > 13 && avail >= d ? Math.min(5, Math.ceil(d / 8)) : 1;
+        if (k > 1) {
+            const parts = [];
+            let done = 0;
+            for (let j = 0; j < k; j++) {
+                const f = Math.round((frames * (j + 1)) / k) - done;
+                done += f;
+                const len = f / FPS, slot = avail / k;
+                const st = head + j * slot + Math.max(0, (slot - len) / 2);
+                const sub = `${out}.p${j}.mp4`;
+                const fi = j === 0 && fadeIn ? `,fade=t=in:st=0:d=${DIP}` : '';
+                const fo = j === k - 1 && fadeOut ? `,fade=t=out:st=${(len - DIP).toFixed(3)}:d=${DIP}` : '';
+                await ff(['-ss', st.toFixed(3), '-t', (len + 0.5).toFixed(3), '-i', file, '-an',
+                    '-vf', `${detectCrop(file, st)}scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=${FPS},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=1${fi}${fo}`,
+                    '-frames:v', String(f), ...ENC, sub]);
+                parts.push(sub);
+            }
+            const list = `${out}.txt`;
+            writeFileSync(list, parts.map((x) => `file '${x.replace(/'/g, "'\\''")}'`).join('\n'));
+            await ff(['-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', out]);
+            for (const x of [...parts, list]) rmSync(x, { force: true });
+            return;
+        }
         const { start, len, slow } = segment(D, d);
         const bars = detectCrop(file, start);
         // input-side -t: the clip's tail (outro, logo) is never read; the last good frame is held
