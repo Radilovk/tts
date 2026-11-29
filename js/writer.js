@@ -90,11 +90,15 @@ export async function pickWriterModel(apiKey, task = 'write') {
     return (await modelsFor(apiKey, TASKS[task] ? task : 'write'))[0];
 }
 
-// A refusal that means "this key cannot use this model", not "try again later"
+// A refusal that means "this key cannot use this model (today)", not "try again in a moment".
+// Every free-tier 429 names "FreeTier" in its quota id, the per-MINUTE one too: that alone
+// is no refusal — it was read as one, and a free key was dropped for the whole run at the
+// first burst of requests (and the paid key paid instead). Refused: a model with no free
+// quota at all ("limit: 0", paid tier only) or this model's DAILY quota spent (PerDay).
 function modelRefused(e) {
     const t = `${e.message} ${e.raw || ''}`;
     if (e.status === 403 || e.status === 404) return true;
-    if (e.status === 429 && /limit:\s*0|free[_ ]?tier|FreeTier|billing|paid tier/i.test(t)) return true;
+    if (e.status === 429 && /limit:\s*0\b|PerDay|billing|paid tier/i.test(t)) return true;
     return e.status === 400 && /model|not (found|supported)|unsupported/i.test(t) && !/think/i.test(t);
 }
 
@@ -125,8 +129,10 @@ const TOTAL_MS = 600000;
 function httpError(status, data) {
     const msg = data?.error?.message || `HTTP ${status}`;
     const raw = msg + ' ' + JSON.stringify(data?.error?.details || []);
+    // The seconds Google asks to wait (a per-minute limit): withRetry waits exactly that long
+    const after = raw.match(/"retryDelay":\s*"([\d.]+)s"/) || raw.match(/retry in ([\d.]+)\s*s/i);
     const e = Object.assign(new Error(status === 429 ? 'Достигнат лимит на заявките към Gemini. Опитвам отново…' : msg), {
-        status, retryable: status === 429 || status >= 500, raw,
+        status, retryable: status === 429 || status >= 500, raw, retryAfter: after ? Math.ceil(Number(after[1])) : 0,
     });
     if (modelRefused(e)) e.retryable = false;     // "limit: 0" is no limit to wait out: next model at once
     return e;

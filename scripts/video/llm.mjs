@@ -52,8 +52,20 @@ let log = () => {};
 export function setLlmLog(fn) { log = fn; }
 export function llmStats() { return [...stats.entries()].map(([k, n]) => `${k}: ${n}`).join(', '); }
 
+// The free Gemini key: one request at a time (four scenes at once broke its per-minute limit
+// at once), and a per-minute refusal only rests it for a minute; dropped only when its daily
+// quota is spent
+let freeChain = Promise.resolve();
+let freeRestUntil = 0;
+function oneAtATime(fn) {
+    const run = freeChain.then(fn);
+    freeChain = run.catch(() => {});
+    return run;
+}
+
 function available(p) {
     if (dropped.has(p)) return false;
+    if (p === 'gemini-free' && Date.now() < freeRestUntil) return false;
     if (p === 'cloudflare') return !!(env.CLOUDFLARE_API_TOKEN && CF_BASE);
     if (p === 'openrouter') return !!env.OPENROUTER_API_KEY;
     if (p === 'gemini-free') return !!env.GEMINI_FREE_KEY;
@@ -152,7 +164,8 @@ export async function ask({ task, system, prompt = '', parts = null, json = fals
             let r;
             if (p.startsWith('gemini')) {
                 const free = p === 'gemini-free';
-                const g = await generate({ apiKey: free ? env.GEMINI_FREE_KEY : env.GEMINI_API_KEY, task, system, prompt, parts, json, maxTokens, what, signal: free ? AbortSignal.timeout(45000) : undefined });
+                const call = () => generate({ apiKey: free ? env.GEMINI_FREE_KEY : env.GEMINI_API_KEY, task, system, prompt, parts, json, maxTokens, what, signal: free ? AbortSignal.timeout(120000) : undefined });
+                const g = await (free ? oneAtATime(call) : call());
                 r = { text: g.text, model: g.model };
             } else {
                 r = await openAiChat(p, { system, prompt, parts, maxTokens });
@@ -167,7 +180,13 @@ export async function ask({ task, system, prompt = '', parts = null, json = fals
             // a model of this provider failed but others remain: not the provider's fault
             const n = e.soft ? (fails.get(p) || 0) : (fails.get(p) || 0) + 1;
             fails.set(p, n);
-            if (e.drop || n >= 2) { dropped.add(p); log(`  ${p} отпада до края (${e.message.slice(0, 120)})`); }
+            const daily = /PerDay|limit:\s*0\b/i.test(e.raw || '');
+            if (p === 'gemini-free' && !daily && !e.drop) {
+                // a minute's limit or a slow answer: rest a minute, then the free key again
+                freeRestUntil = Date.now() + 60_000;
+                fails.set(p, 0);
+                log(`  gemini-free почива минута (${e.message.slice(0, 80)})`);
+            } else if (e.drop || daily || n >= 2) { dropped.add(p); log(`  ${p} отпада до края (${daily ? 'дневният безплатен лимит свърши' : e.message.slice(0, 120)})`); }
             else log(`  ${p}: ${e.message.slice(0, 120)} — следващият`);
         }
     }
