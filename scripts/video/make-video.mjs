@@ -172,14 +172,14 @@ Rules:
 - "visual": what is SEEN MOVING, concrete and filmable (subject, action, setting). Turn abstract ideas into concrete actions a footage library has ("the brain predicts" → "neurons firing"; "memory fades" → "footprints washed away by a wave"; "society changes" → "crowd crossing a city street"). Real named things (a scientist, an event, a place, an instrument, an organ) are shown as themselves.
 - "queries": 3 English search terms for FOOTAGE: subject + action, 1–3 words, as a video library tags them ("neurons firing", "cells dividing", "heart beating", "pendulum swinging", "soldiers marching", "chalk writing equations", "crowd walking"). NO camera or style words ("slow-motion", "shot", "tracking", "close-up", "macro", "cinematic", "aerial", "footage", "4k"), NO sentences, NO single abstract nouns ("brain", "science"). Order: most specific; an alternative; a broad but still moving fallback in the same field ("microscope cells", "laboratory scientist", "city crowd").
 - What the fields look like in footage libraries:
-  history — archival film and newsreels (Wikimedia Commons has many: "ww1 soldiers trench", "1930s newsreel crowd", "steam locomotive"), ruins and castles, old towns, museum artifacts, maps; name the era and place.
+  history — archival film and newsreels (Wikimedia Commons and Internet Archive public-domain reels: "ww1 soldiers trench", "1930s newsreel crowd", "steam locomotive", "factory assembly line 1950s"), ruins and castles, old towns, museum artifacts, maps; name the era and place.
   biology — microscopy ("cells dividing", "bacteria moving", "blood cells flowing"), animals behaving, plants growing, DNA, ecosystems.
   medicine — "surgery operating room", "doctor examining patient", "heart ultrasound", "mri scan", "pills production", "hospital corridor", "vaccine injection".
   psychology — people's behaviour and emotion: "friends talking", "child playing", "person alone window", "crowd walking", "brain scan".
   social sciences — "city street crowd", "market trading", "factory workers", "protest march", "farmers field", "parliament session".
   philosophy — "ancient greek statue", "temple columns", "library books", "candle flame", "starry sky night", "person walking alone road", "chess game".
   mathematics — "chalk writing equations", "geometric pattern", "spiral shell", "fractal", "honeycomb bees", "abacus counting", "clock gears".
-  physics — "pendulum swinging", "laser beam", "lightning storm", "iron filings magnet", "water waves", "galaxy rotating", "particle accelerator", "rocket launch" (NASA has space, Earth and physics footage).
+  physics — "pendulum swinging", "laser beam", "lightning storm", "iron filings magnet", "water waves", "galaxy rotating", "particle accelerator", "rocket launch"; for space and astronomy name the object plainly ("black hole", "spiral galaxy", "supernova", "exoplanet", "telescope dome") — NASA, ESA/Hubble, ESA/Webb and ESO footage is tagged that way.
 - "kind": "video" by default. "photo" ONLY for a subject that has no motion and exists only as a still: a historical portrait of a named person, a painting, a manuscript, an old map or engraving.
 - Keep a visual thread: a recurring subject looks consistent; avoid faces in close-up unless the text is about a person.
 Return only JSON: {"scenes":[{"from":0,"to":2,"visual":"…","queries":["neurons firing","brain cells signals","microscope cells"],"kind":"video"}]}`;
@@ -258,8 +258,11 @@ const MAX_BYTES = 400e6;
 async function download(c, file, need) {
     const url = c.url || (c.resolve ? await c.resolve().catch(() => '') : '');
     if (!url) return false;
-    // A long film (archival reels run up to an hour): only the piece from its middle is fetched
-    // (ffmpeg seeks over HTTP), with a margin for the trim and the slow-down later
+    // Length unknown from the search (NASA, ESA, ESO): ffprobe reads it from the file's header
+    if (c.kind === 'video' && !c.duration) c.duration = Math.round(probeDuration(url)) || 0;
+    // A long film (archival reels run up to an hour): only the piece at 45% is fetched (ffmpeg
+    // seeks over HTTP; Internet Archive's thumbnail is that same frame), with a margin for the
+    // trim and the slow-down later
     if (c.kind === 'video' && c.duration > 120) {
         const len = need + 4;
         await ffA(['-user_agent', 'Razkazvach-video/1.0 (https://github.com/Radilovk/tts)', '-ss', (c.duration * 0.45).toFixed(1), '-i', url,
