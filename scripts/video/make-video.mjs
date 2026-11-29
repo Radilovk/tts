@@ -38,9 +38,11 @@ const { prepareLongText, planBlocks, narrateBlocks, geminiMaxBytes, RATE } = awa
 const { pcmToWav, GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_VOICE } = await import('../../js/engines.js');
 const { splitSentences } = await import('../../js/text.js');
 const { findPauses, alignSentences } = await import('../../js/align.js');
-const { generate, parseJson, setWriterLog, writeNarration, editForVoice } = await import('../../js/writer.js');
+const { setWriterLog, writeNarration, editForVoice } = await import('../../js/writer.js');
 const { SCENARIO } = await import('../../js/scenario.js');
 const { searchAll } = await import('./sources.mjs');
+const { ask, setLlmLog, llmStats } = await import('./llm.mjs');
+const { rankByClip } = await import('./clip.mjs');
 
 // ---------- options ----------
 const argv = process.argv.slice(2);
@@ -75,6 +77,7 @@ async function pool(items, n, fn) {
 }
 const log = (m) => console.log(m);
 setWriterLog((m) => console.log(`  · ${m}`));
+setLlmLog((m) => console.log(m));
 const slug = (t) => String(t).replace(/[\\/:*?"<>|\n\r]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'видео';
 const T = 0.5;            // cross-fade, seconds
 const FPS = 25;
@@ -92,7 +95,12 @@ if (opt.topic) {
 }
 if (!opt['no-review']) {
     log('Редакция за глас…');
-    try { text = (await editForVoice({ apiKey: KEY, text })).text; } catch (e) { log(`  редакцията не успя (${e.message}) — продължавам с текста както е`); }
+    // Mechanical work on the whole text: the free Gemini key first, the paid one if its quota is spent
+    const keysForEdit = [process.env.GEMINI_FREE_KEY, KEY].filter(Boolean);
+    for (const [k, apiKey] of keysForEdit.entries()) {
+        try { text = (await editForVoice({ apiKey, text })).text; log(`  редакция: ${k === 0 && keysForEdit.length > 1 ? 'безплатен ключ' : 'платен ключ'}`); break; }
+        catch (e) { log(`  редакцията не успя (${e.message})${k < keysForEdit.length - 1 ? ' — опитвам с платения ключ' : ' — продължавам с текста както е'}`); }
+    }
 }
 let paras = prepareLongText(text);
 const maxChars = Number(opt['max-chars']) || 0;
@@ -187,8 +195,8 @@ async function planScenes(first, last) {
     const lines = [];
     for (let i = first; i <= last; i++) lines.push(`${i}. [${(sentEnd(i) - sentences[i].start).toFixed(1)} s] ${sentences[i].text}`);
     const prompt = `Title: ${title}\nThe story so far (for context): ${paras.slice(0, 3).join(' ').slice(0, 1500)}\n\nSentences ${first}–${last} (index, duration, text):\n${lines.join('\n')}\n\nCut sentences ${first}–${last} into scenes.`;
-    const r = await generate({ apiKey: KEY, task: 'scenes', system: SCENE_SYSTEM, prompt, json: true, maxTokens: 32768, what: `сцени ${first}–${last}` });
-    const sc = (parseJson(r.text).scenes || []).filter((s) => Number.isInteger(s.from) && Number.isInteger(s.to) && s.to >= s.from)
+    const r = await ask({ task: 'scenes', system: SCENE_SYSTEM, prompt, json: true, maxTokens: 32768, what: `сцени ${first}–${last}` });
+    const sc = (r.json.scenes || []).filter((s) => Number.isInteger(s.from) && Number.isInteger(s.to) && s.to >= s.from)
         .sort((a, b) => a.from - b.from);
     // Make them cover first..last without gaps or overlaps
     const out = [];
@@ -222,37 +230,27 @@ log(`${scenes.length} сцени (средно ${(total / scenes.length).toFixed
 
 // ---------- 4. candidates, and the one that fits ----------
 const used = new Set();
-const thumbCache = new Map();
 async function thumb64(url) {
-    if (thumbCache.has(url)) return thumbCache.get(url);
     try {
         const r = await fetch(url, { headers: { 'User-Agent': 'Razkazvach-video/1.0' } });
         if (!r.ok) return null;
         const b = Buffer.from(await r.arrayBuffer());
         if (b.length > 1.5e6) return null;
-        const v = { mime: r.headers.get('content-type')?.split(';')[0] || 'image/jpeg', data: b.toString('base64') };
-        thumbCache.set(url, v);
-        return v;
+        return { mime: r.headers.get('content-type')?.split(';')[0] || 'image/jpeg', data: b.toString('base64') };
     } catch { return null; }
 }
 
 const LOOK_SYSTEM = `You choose the shot for one moment of a documentary. You see what the narrator says, what the editor wants to show, and numbered candidates (for a video clip: one frame from it). Pick the candidate that best matches the MEANING of the sentence and the intended visual — as a viewer would feel it fits; archival black-and-white film is welcome for history. Reject candidates with visible text, subtitles, logos, watermarks, collages, cartoons or cheap-looking illustrations, title cards, or anything unrelated. Score honestly: 7+ clearly fits, 5–6 fits the idea, below 5 is a stretch. Return only JSON: {"best": <candidate number or 0 if none fits>, "score": <0-10 how well it fits>, "why": "<short>"}`;
 
+// cands: [{ ...candidate, t: { mime, data } }] — already ranked; the vision model sees them all
 async function choose(scene, cands) {
     const parts = [{ text: `Narration (Bulgarian): "${scene.text}"\nIntended visual: ${scene.visual}\nPreferred: ${scene.kind}.` }];
-    const shown = [];
-    for (const c of cands) {
-        const t = await thumb64(c.thumb);
-        if (!t) continue;
-        shown.push(c);
-        parts.push({ text: `Candidate ${shown.length} (${c.kind}${c.duration ? `, ${c.duration} s` : ''}):` }, { inline_data: { mime_type: t.mime, data: t.data } });
-        if (shown.length >= 8) break;
-    }
-    if (!shown.length) return null;
-    const r = await generate({ apiKey: KEY, task: 'look', system: LOOK_SYSTEM, parts, json: true, maxTokens: 4096, what: `кадър ${scene.idx + 1}` });
-    const j = parseJson(r.text);
-    const c = shown[(Number(j.best) || 0) - 1];
-    return c ? { ...c, score: Number(j.score) || 0, why: j.why || '' } : { score: 0 };
+    cands.forEach((c, k) => parts.push({ text: `Candidate ${k + 1} (${c.kind}${c.duration ? `, ${c.duration} s` : ''}):` }, { inline_data: { mime_type: c.t.mime, data: c.t.data } }));
+    const r = await ask({ task: 'look', system: LOOK_SYSTEM, parts, json: true, maxTokens: 4096, what: `кадър ${scene.idx + 1}` });
+    const c = cands[(Number(r.json.best) || 0) - 1];
+    if (!c) return { score: 0 };
+    const { t, ...rest } = c;
+    return { ...rest, score: Number(r.json.score) || 0, why: r.json.why || '' };
 }
 
 // Download a chosen asset to disk (streamed; footage can be tens of MB)
@@ -280,21 +278,26 @@ async function download(c, file, need) {
 // Footage is accepted at this score; a photo is looked for only below it
 const VIDEO_OK = 5;
 let sceneDone = 0, photoScenes = 0;
-// Look through the queries for one kind; stop early on a clear fit
+// All the queries for one kind at once → local CLIP ranks every candidate → the vision model
+// looks at the best few in ONE call (before: up to 3 calls of 8 pictures each, per kind)
+const SHOW = 5;
 async function best(scene, kind, seen) {
     const dur = scene.end - scene.start;
-    let pick = null;
-    for (const q of scene.queries.length ? scene.queries : [scene.visual]) {
-        const found = await searchAll(q, kind, keys, log);
-        // a clip may be slowed down at most 1.6× and its first second is skipped
-        const cands = found.filter((c) => !used.has(c.id) && !seen.has(c.id) && (kind !== 'video' || !c.duration || c.duration >= dur / 1.6 + 1));
-        cands.forEach((c) => seen.add(c.id));
-        if (!cands.length) continue;
-        const r = await choose(scene, cands.slice(0, 8)).catch((e) => { log(`  подбор: ${e.message}`); return null; });
-        if (r?.id && (!pick || r.score > pick.score)) pick = r;
-        if (pick && pick.score >= 7) break;
-    }
-    return pick;
+    const queries = scene.queries.length ? scene.queries : [scene.visual];
+    const lists = await Promise.all(queries.map((q) => searchAll(q, kind, keys, log)));
+    // a clip may be slowed down at most 1.6× and its first second is skipped
+    const ok = (c) => !used.has(c.id) && !seen.has(c.id) && c.thumb && (kind !== 'video' || !c.duration || c.duration >= dur / 1.6 + 1);
+    // round-robin over the queries, so the specific one and the fallback are both represented
+    const cands = [];
+    for (let i = 0; i < 12; i++) for (const l of lists) { const c = l[i]; if (c && ok(c)) { seen.add(c.id); cands.push(c); } }
+    if (!cands.length) return null;
+    const withThumbs = [];
+    await pool(cands, 8, async (c, k) => { const t = await thumb64(c.thumb); if (t) withThumbs.push({ ...c, t, thumbUrl: c.thumb, data: t.data, order: k }); });
+    withThumbs.sort((a, b) => a.order - b.order);
+    const ranked = await rankByClip(scene.visual, withThumbs, log).catch((e) => { log(`  CLIP: ${e.message}`); return null; });
+    const shown = (ranked || withThumbs).slice(0, ranked ? SHOW : 8).map(({ data, thumbUrl, clip, order, ...c }) => c);
+    if (!shown.length) return null;
+    return choose(scene, shown).catch((e) => { log(`  подбор: ${e.message}`); return null; });
 }
 // Scenes are independent (search → look → download), so several run at once; the shared
 // `used` set is marked at pick time so two scenes rarely grab the same asset.
@@ -306,7 +309,7 @@ async function fillScene(idx, scene) {
     const picks = [];
     for (const kind of order) {
         const p = await best(scene, kind, seen);
-        if (p) picks.push(p);
+        if (p?.id) picks.push(p);
         if (p && p.score >= VIDEO_OK) break;
     }
     // the first kind that fits; otherwise the better of the two, if it is not a stretch
@@ -448,6 +451,7 @@ const intro = paras.find((p) => p.length > 120) || paras[0];
 const desc = `${title}\n\n${intro.slice(0, 400)}${intro.length > 400 ? '…' : ''}\n\nОзвучено с изкуствен интелект (Gemini), илюстрирано със свободни видеокадри и архивни материали.\n\nКадри:\n${[...credits.values()].map((c) => `• ${c}`).join('\n')}\n`;
 writeFileSync(join(OUT, 'description.txt'), desc);
 if (!opt.keep) rmSync(WORK, { recursive: true, force: true });
+log(`Модели: ${llmStats()}`);
 log(`Готово: ${video} (${(statSync(video).size / 1048576).toFixed(1)} MB, ${(total / 60).toFixed(1)} мин, ${scenes.length} сцени, ${scenes.filter((x) => x.asset.kind === 'video').length} клипа, ${photoScenes} снимки)`);
 
 if (opt.upload) {
