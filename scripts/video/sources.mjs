@@ -1,8 +1,12 @@
 // Free picture and footage sources for the video pipeline (scripts/video/make-video.mjs).
 //
 // Each search returns candidates in one shape:
-//   { id, source, kind: 'photo'|'video', url, thumb, width, height, duration?, author, page, license }
-// Keyless: Wikimedia Commons, NASA Image Library, Openverse. With a free key (GitHub
+//   { id, source, kind: 'photo'|'video', url, thumb, width, height, duration?, author, page, license, resolve? }
+// (`resolve()` — when the file URL needs one more request, made only for the chosen shot.)
+// Footage first: Pixabay and Pexels (key), and without a key Wikimedia Commons video (archival
+// films, newsreels, microscopy, lectures — history and science), Internet Archive (public-domain
+// collections only: Prelinger, FedFlix, Universal Newsreels — history), NASA video, and
+// ESA/Hubble, ESA/Webb and ESO (CC BY 4.0 — space and physics). Photos (only when no footage fits): Wikimedia Commons, NASA, Openverse. With a free key (GitHub
 // secret): Pixabay (PIXABAY_API_KEY — photos and videos, no attribution required, results
 // kept 24 h), Pexels (PEXELS_API_KEY — attribution link to Pexels). Search parameters
 // follow MoneyPrinterTurbo (harry0703/MoneyPrinterTurbo, MIT): landscape, at least the
@@ -11,10 +15,19 @@
 const UA = 'Razkazvach-video/1.0 (https://github.com/Radilovk/tts)';
 const W = 1920, H = 1080;
 
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+// Wikimedia answers 429 quickly to parallel clients: its requests go one at a time, ~1 per second
+let commonsQueue = Promise.resolve();
+function commonsJson(url) {
+    const run = commonsQueue.then(() => getJson(url));
+    commonsQueue = run.catch(() => {}).then(() => sleep(1100));
+    return run;
+}
+
 async function getJson(url, headers = {}) {
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
         const r = await fetch(url, { headers: { 'User-Agent': UA, ...headers } });
-        if (r.status === 429) { await new Promise((res) => setTimeout(res, 4000 * (i + 1))); continue; }
+        if (r.status === 429) { await sleep(5000 * (i + 1)); continue; }
         if (!r.ok) throw new Error(`${new URL(url).host}: HTTP ${r.status}`);
         return r.json();
     }
@@ -76,7 +89,7 @@ export async function wikimedia(query) {
         action: 'query', format: 'json', origin: '*', generator: 'search', gsrsearch: `${query} filetype:bitmap`,
         gsrnamespace: '6', gsrlimit: '15', prop: 'imageinfo', iiprop: 'url|size|extmetadata', iiurlwidth: '640',
     });
-    const d = await getJson(`https://commons.wikimedia.org/w/api.php?${params}`);
+    const d = await commonsJson(`https://commons.wikimedia.org/w/api.php?${params}`);
     return Object.values(d.query?.pages || {}).flatMap((p) => {
         const ii = p.imageinfo?.[0];
         const m = ii?.extmetadata || {};
@@ -88,6 +101,134 @@ export async function wikimedia(query) {
         }];
     });
 }
+
+// ---- Wikimedia Commons video (no key): public-domain films, newsreels, science footage ----
+// The original can be a huge WebM; a transcoded rendition (≤1080p) is used when there is one.
+export async function wikimediaVideo(query) {
+    const params = new URLSearchParams({
+        action: 'query', format: 'json', origin: '*', generator: 'search', gsrsearch: `${query} filetype:video`,
+        gsrnamespace: '6', gsrlimit: '15', prop: 'videoinfo', viprop: 'url|size|derivatives|extmetadata', viurlwidth: '640',
+    });
+    const d = await commonsJson(`https://commons.wikimedia.org/w/api.php?${params}`);
+    return Object.values(d.query?.pages || {}).flatMap((p) => {
+        const v = p.videoinfo?.[0];
+        const m = v?.extmetadata || {};
+        const lic = strip(m.LicenseShortName?.value);
+        // archival film is often 480p — still better than a still; tiny lab clips are not
+        if (!v || v.height < 360 || v.width < v.height * 1.2 || !(v.duration >= 3) || !FREE.test(lic) || !v.thumburl) return [];
+        const der = (v.derivatives || []).filter((x) => x.src && /webm|mp4/.test(x.type || '') && (x.height || 0) <= 1080)
+            .sort((a, b) => (b.height || 0) - (a.height || 0))[0];
+        const url = der?.src || (v.size < 300e6 ? v.url : '');
+        if (!url) return [];
+        return [{
+            id: `commons-v-${p.pageid}`, source: 'Wikimedia Commons', kind: 'video', url, thumb: v.thumburl,
+            width: der?.width || v.width, height: der?.height || v.height, duration: Math.round(v.duration),
+            author: strip(m.Artist?.value).slice(0, 80), page: v.descriptionurl, license: lic,
+        }];
+    });
+}
+
+// ---- NASA video (no key): space, Earth, physics, biology on the ISS ----
+// The file list is one more request (collection.json), made only for the shot that is chosen.
+export async function nasaVideo(query) {
+    const d = await getJson(`https://images-api.nasa.gov/search?${new URLSearchParams({ q: query, media_type: 'video', page_size: '15' })}`);
+    return (d.collection?.items || []).flatMap((it) => {
+        const meta = it.data?.[0] || {};
+        const thumb = (it.links || []).find((l) => l.rel === 'preview')?.href;
+        if (!thumb || !meta.nasa_id || !it.href) return [];
+        return [{
+            id: `nasa-v-${meta.nasa_id}`, source: 'NASA', kind: 'video', url: '', thumb: thumb.replace(/^http:/, 'https:'),
+            width: 0, height: 0, author: meta.center || 'NASA',
+            page: `https://images.nasa.gov/details/${encodeURIComponent(meta.nasa_id)}`, license: 'NASA (public domain unless noted)',
+            resolve: async () => {
+                const files = (await getJson(it.href.replace(/^http:/, 'https:'))).map((f) => String(f).replace(/^http:/, 'https:'));
+                // medium is ~720–1080p and a sensible size; orig can be several GB
+                return ['~medium.mp4', '~large.mp4', '~orig.mp4', '~mobile.mp4'].map((k) => files.find((f) => f.endsWith(k))).find(Boolean) || '';
+            },
+        }];
+    });
+}
+
+// ---- Internet Archive (no key): public-domain film collections only ----
+// Prelinger (ephemeral and industrial films), FedFlix (US government films), Universal Newsreels
+// (1929–1967). Anything else on archive.org is uploaded by anyone under any label, so it is not
+// searched. The thumbnail is the frame at 45% of the film — the place the shot is cut from (see
+// make-video.mjs), not the title card at the start.
+const ARCHIVE_COLLECTIONS = 'prelinger OR FedFlix OR universal_newsreels';
+const AT = 0.45;
+const seconds = (v) => {
+    const p = String(v || '').split(':').map(Number);
+    return p.some((x) => !Number.isFinite(x)) ? 0 : p.reduce((a, x) => a * 60 + x, 0);
+};
+export async function internetArchive(query) {
+    const q = `(${query}) AND mediatype:movies AND collection:(${ARCHIVE_COLLECTIONS})`;
+    const d = await getJson(`https://archive.org/advancedsearch.php?${new URLSearchParams({ q, 'fl[]': 'identifier', rows: '8', output: 'json' })}`);
+    const ids = (d.response?.docs || []).map((x) => x.identifier).filter(Boolean);
+    const items = await Promise.all(ids.map(async (id) => {
+        try {
+            const m = await getJson(`https://archive.org/metadata/${encodeURIComponent(id)}`);
+            const files = m.files || [];
+            const vid = files.filter((f) => /\.mp4$/i.test(f.name) && /h\.264|MPEG4/i.test(f.format || '') && Number(f.height || 0) <= 1080)
+                .sort((a, b) => Number(b.height || 0) - Number(a.height || 0) || (/h\.264/i.test(b.format) - /h\.264/i.test(a.format)))[0];
+            const duration = seconds(vid?.length);
+            if (!vid || duration < 5) return null;
+            const thumbs = files.filter((f) => f.format === 'Thumbnail' && /_(\d+)\.jpg$/.test(f.name))
+                .map((f) => ({ name: f.name, t: Number(f.name.match(/_(\d+)\.jpg$/)[1]) }));
+            const at = duration * AT;
+            const th = thumbs.sort((a, b) => Math.abs(a.t - at) - Math.abs(b.t - at))[0];
+            const enc = (n) => n.split('/').map(encodeURIComponent).join('/');
+            return {
+                id: `archive-${id}`, source: 'Internet Archive', kind: 'video', url: `https://archive.org/download/${encodeURIComponent(id)}/${enc(vid.name)}`,
+                thumb: th ? `https://archive.org/download/${encodeURIComponent(id)}/${enc(th.name)}` : `https://archive.org/services/img/${encodeURIComponent(id)}`,
+                width: Number(vid.width || 0), height: Number(vid.height || 0), duration: Math.round(duration),
+                author: strip(m.metadata?.title).slice(0, 80), page: `https://archive.org/details/${encodeURIComponent(id)}`,
+                license: /prelinger/i.test(JSON.stringify(m.metadata?.collection || '')) ? 'Public domain (Prelinger Archives)' : 'Public domain',
+            };
+        } catch { return null; }
+    }));
+    return items.filter(Boolean);
+}
+
+// ---- ESA/Hubble, ESA/Webb, ESO (no key, CC BY 4.0): space and physics footage ----
+// The three sites run the same archive software: a search page lists the videos (id + title),
+// and every video sits on the CDN under a fixed path. No JSON API, so the list page is read.
+// Long shows with a presenter (Hubblecast, ESOcast, …) are skipped: talking heads and titles.
+const SPACE_SITES = [
+    { name: 'ESA/Hubble', list: 'https://esahubble.org/videos/', page: 'https://esahubble.org/videos/', cdn: 'https://cdn.esahubble.org/archives/videos' },
+    { name: 'ESA/Webb', list: 'https://esawebb.org/videos/', page: 'https://esawebb.org/videos/', cdn: 'https://cdn.esawebb.org/archives/videos' },
+    { name: 'ESO', list: 'https://www.eso.org/public/videos/', page: 'https://www.eso.org/public/videos/', cdn: 'https://cdn.eso.org/videos' },
+];
+const SHOW = /cast|episode|chasing starlight|chatting|live|interview|trailer|webinar|\bpart \d/i;
+const unescape = (t) => t.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+async function spaceSite(site, query) {
+    const r = await fetch(`${site.list}?${new URLSearchParams({ search: query })}`, { headers: { 'User-Agent': UA } });
+    if (!r.ok) throw new Error(`${new URL(site.list).host}: HTTP ${r.status}`);
+    const html = await r.text();
+    const out = [];
+    for (const b of html.split('<div class="video-thumbnail">').slice(1)) {
+        const id = b.match(/videoframe\/([a-z0-9_]+)\.jpg/)?.[1];
+        const title = unescape(b.match(/data-title="([^"]*)"/)?.[1] || b.match(/alt="([^"]*)"/)?.[1] || '');
+        if (!id || SHOW.test(title) || /^(hubblecast|cs\d|esocast|webbcast)/.test(id)) continue;
+        out.push({
+            id: `${site.name}-${id}`, source: site.name, kind: 'video', url: '', thumb: `${site.cdn}/videoframe/${id}.jpg`,
+            width: 1920, height: 1080, author: `${site.name}${title ? ` — ${title.slice(0, 70)}` : ''}`, page: `${site.page}${id}/`,
+            license: `CC BY 4.0 (${site.name})`,
+            // the first rendition that exists: 1080p, then the smaller ones
+            resolve: async () => {
+                for (const path of [`hd_1080p25_screen/${id}.mp4`, `hd_and_apple/${id}.m4v`, `medium_podcast/${id}.m4v`, `medium_podcast/${id}.mp4`]) {
+                    const h = await fetch(`${site.cdn}/${path}`, { method: 'HEAD', headers: { 'User-Agent': UA } }).catch(() => null);
+                    if (h?.ok) return `${site.cdn}/${path}`;
+                }
+                return '';
+            },
+        });
+        if (out.length >= 10) break;
+    }
+    return out;
+}
+export const esaHubble = (q) => spaceSite(SPACE_SITES[0], q);
+export const esaWebb = (q) => spaceSite(SPACE_SITES[1], q);
+export const eso = (q) => spaceSite(SPACE_SITES[2], q);
 
 // ---- NASA Image and Video Library (no key): space, Earth, science ----
 export async function nasa(query) {
@@ -117,7 +258,9 @@ export async function openverse(query) {
 // Every source that can answer, for one query; a failing source is skipped (logged)
 export async function searchAll(query, kind, keys, log = () => {}) {
     const jobs = kind === 'video'
-        ? [['Pixabay', () => pixabay(query, 'video', keys.pixabay)], ['Pexels', () => pexels(query, 'video', keys.pexels)]]
+        ? [['Pixabay', () => pixabay(query, 'video', keys.pixabay)], ['Pexels', () => pexels(query, 'video', keys.pexels)],
+            ['Wikimedia video', () => wikimediaVideo(query)], ['Internet Archive', () => internetArchive(query)], ['NASA video', () => nasaVideo(query)],
+            ['ESA/Hubble', () => esaHubble(query)], ['ESA/Webb', () => esaWebb(query)], ['ESO', () => eso(query)]]
         : [['Pixabay', () => pixabay(query, 'photo', keys.pixabay)], ['Pexels', () => pexels(query, 'photo', keys.pexels)],
             ['Wikimedia', () => wikimedia(query)], ['NASA', () => nasa(query)], ['Openverse', () => openverse(query)]];
     const out = await Promise.all(jobs.map(async ([name, fn]) => {
