@@ -30,9 +30,6 @@ on:
       queue: { description: 'Само заявките от приложението', type: boolean, default: false }
   push:
     paths: ['video/requests/**.json']
-  # The app's requests (worker /videos). A look takes ~10 s when nothing waits.
-  schedule:
-    - cron: '*/10 * * * *'
 
 permissions:
   contents: read

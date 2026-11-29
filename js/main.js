@@ -14,7 +14,6 @@ import { isNative, Native, nativeFileUrl, loadNativeVoices, nativeEngines } from
 import { submitChapter, pollBatches, hasJobs, pendingChapters, batchEstimate } from './batch.js';
 import { usableFreeKey, diagLog, diagClear, bookPlanner, diag } from './player.js';
 import { initTextToFile, openTextToFile } from './longtext.js';
-import { initVideo, openVideo } from './video.js';
 import { exportPlan, exportChapters, packageFiles, safeFileName } from './export.js';
 import { buildJob, submitJob, jobStatus, cancelJob, downloadBook, studioVoice } from './studio.js';
 import { searchBooks, localizeTitles, SOURCES } from './search.js';
@@ -2292,7 +2291,6 @@ function bindEvents() {
 
     $('#btnSettings').onclick = openSettings;
     $('#btnTextToFile').onclick = openTextToFile;
-    $('#btnVideo').onclick = openVideo;
     $('#btnBack').onclick = hidePlayer;
     $('#btnBookMenu').onclick = openBookMenu;
     $('#btnChapter').onclick = openChapters;
@@ -2856,10 +2854,6 @@ async function init() {
         openSheet, closeSheet, rerenderSheet, toast, esc, fmtNum, saveBlob, safeFileName, openSettings, diag, importFile,
         settings: () => effectiveSettings(),
         usd: (v) => fmtUsd(v), geminiLabel: (st) => studioVoiceLabel(st),
-    });
-    initVideo({
-        openSheet, closeSheet, rerenderSheet, toast, esc, openSettings,
-        settings: () => effectiveSettings(), geminiLabel: (st) => studioVoiceLabel(st),
     });
     checkCloudMonth();
     document.addEventListener('visibilitychange', () => { if (!document.hidden) checkCloudMonth(); });
