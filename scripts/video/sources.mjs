@@ -37,11 +37,14 @@ async function getJson(url, headers = {}) {
 const strip = (s) => String(s || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 
 // ---- Pixabay (key) ----
+// Pixabay also hosts AI-generated pictures and clips (marked isAiGenerated): never used — every
+// shot must be real. Low-quality ones are skipped too.
+const real = (h) => !h.isAiGenerated && !h.isLowQuality && !/\b(ai[- ]generated|midjourney|stable diffusion|dall-?e)\b/i.test(h.tags || '');
 export async function pixabay(query, kind, key) {
     if (!key) return [];
     if (kind === 'video') {
         const d = await getJson(`https://pixabay.com/api/videos/?${new URLSearchParams({ key, q: query, video_type: 'film', per_page: '20', safesearch: 'true' })}`);
-        return (d.hits || []).flatMap((v) => {
+        return (d.hits || []).filter(real).flatMap((v) => {
             // smallest rendition that fills 1920×1080 (large is usually 4K)
             const r = Object.values(v.videos || {}).filter((x) => x?.url && x.width >= W && x.height >= H && x.width >= x.height)
                 .sort((a, b) => a.width * a.height - b.width * b.height)[0];
@@ -53,7 +56,7 @@ export async function pixabay(query, kind, key) {
         }).filter((c) => c.thumb);
     }
     const d = await getJson(`https://pixabay.com/api/?${new URLSearchParams({ key, q: query, image_type: 'photo', orientation: 'horizontal', min_width: String(W), per_page: '20', safesearch: 'true' })}`);
-    return (d.hits || []).map((h) => ({
+    return (d.hits || []).filter(real).map((h) => ({
         id: `pixabay-p-${h.id}`, source: 'Pixabay', kind: 'photo', url: h.largeImageURL, thumb: h.webformatURL || h.previewURL,
         width: h.imageWidth, height: h.imageHeight, author: h.user || '', page: h.pageURL || '', license: 'Pixabay Content License',
     }));
@@ -262,6 +265,16 @@ export async function openverse(query) {
     }));
 }
 
+// Archives describe their films in words, not in stock-site tags: "ww1 soldiers trench" finds
+// nothing on Wikimedia Commons or Internet Archive, "world war soldiers trench" finds a dozen.
+// Stock words that mean "old" ("vintage") are dropped — an archive film is old by itself.
+function archiveQuery(q) {
+    const s = String(q).replace(/\bww\s?(?:1|i)\b|\bwwi\b|\bfirst world war\b/gi, 'world war')
+        .replace(/\bww\s?(?:2|ii)\b|\bwwii\b/gi, 'world war II')
+        .replace(/\b(vintage|old|retro|historical|archival)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+    return s || q;
+}
+
 // Every source that fits the scene's field, for one query; a failing source is skipped (logged).
 // Space archives only for space and physics; old public-domain films not for space or maths.
 const SPACE_FIELDS = /space|physics|astronomy/i;
@@ -270,14 +283,19 @@ export async function searchAll(query, kind, keys, log = () => {}, field = '') {
     const archive = !/space|math/i.test(field);
     const jobs = kind === 'video'
         ? [['Pixabay', () => pixabay(query, 'video', keys.pixabay)], ['Pexels', () => pexels(query, 'video', keys.pexels)],
-            ['Wikimedia video', () => wikimediaVideo(query)],
-            ...(archive ? [['Internet Archive', () => internetArchive(query)]] : []),
+            ['Wikimedia video', () => wikimediaVideo(archiveQuery(query))],
+            ...(archive ? [['Internet Archive', () => internetArchive(archiveQuery(query))]] : []),
             ['NASA video', () => nasaVideo(query)],
             ...(space ? [['ESA/Hubble', () => esaHubble(query)], ['ESA/Webb', () => esaWebb(query)], ['ESO', () => eso(query)]] : [])]
         : [['Pixabay', () => pixabay(query, 'photo', keys.pixabay)], ['Pexels', () => pexels(query, 'photo', keys.pexels)],
-            ['Wikimedia', () => wikimedia(query)], ['NASA', () => nasa(query)], ['Openverse', () => openverse(query)]];
+            ['Wikimedia', () => wikimedia(archiveQuery(query))], ['NASA', () => nasa(query)], ['Openverse', () => openverse(query)]];
     const out = await Promise.all(jobs.map(async ([name, fn]) => {
         try { return await fn(); } catch (e) { log(`  ${name}: ${e.message}`); return []; }
     }));
-    return out.flat();
+    // Interleaved, one from each source in turn: the caller keeps the first dozen, and a flat
+    // list gave all of them to the first source (a test video came out 100% Pixabay — no
+    // archive film at all for a WW1 story)
+    const mixed = [];
+    for (let i = 0; out.some((l) => i < l.length); i++) for (const l of out) if (l[i]) mixed.push(l[i]);
+    return mixed;
 }
