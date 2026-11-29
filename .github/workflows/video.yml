@@ -80,14 +80,19 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_FREE_KEY: ${{ secrets.GEMINI_FREE_KEY }}
-          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
-          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          # the usual spellings of the name are all accepted
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY || secrets.PIXABAY_KEY || secrets.PIXABAY || secrets.PIXABAY_TOKEN }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY || secrets.PEXELS_KEY }}
           # Free AI for the simple jobs (scenes, choosing frames) — see scripts/video/llm.mjs
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
-          [ -n "$PIXABAY_API_KEY" ] || echo "::notice::Няма PIXABAY_API_KEY — търся само в Wikimedia Commons, NASA и Openverse"
+          # Which keys this run actually received (names only, never values)
+          for k in GEMINI_API_KEY GEMINI_FREE_KEY PIXABAY_API_KEY PEXELS_API_KEY OPENROUTER_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
+            if [ -n "${!k}" ]; then echo "ключ $k: има"; else echo "ключ $k: НЯМА"; fi
+          done
+          [ -n "$PIXABAY_API_KEY" ] || echo "::warning::Няма PIXABAY_API_KEY — без Pixabay видеото има много по-малко модерни клипове. Добавете го в Settings → Secrets and variables → Actions → Repository secrets."
           while read -r f; do
             [ -f "$f" ] || continue
             name=$(basename "$f" .json)
