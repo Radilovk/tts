@@ -200,8 +200,15 @@ const SPACE_SITES = [
 ];
 const SHOW = /cast|episode|chasing starlight|chatting|live|interview|trailer|webinar|\bpart \d/i;
 const unescape = (t) => t.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+// one request at a time per site, ~1 s apart (they answer 429 to bursts)
+const siteQueue = new Map();
+function paced(host, fn) {
+    const run = (siteQueue.get(host) || Promise.resolve()).then(fn);
+    siteQueue.set(host, run.catch(() => {}).then(() => sleep(1200)));
+    return run;
+}
 async function spaceSite(site, query) {
-    const r = await fetch(`${site.list}?${new URLSearchParams({ search: query })}`, { headers: { 'User-Agent': UA } });
+    const r = await paced(site.list, () => fetch(`${site.list}?${new URLSearchParams({ search: query })}`, { headers: { 'User-Agent': UA } }));
     if (!r.ok) throw new Error(`${new URL(site.list).host}: HTTP ${r.status}`);
     const html = await r.text();
     const out = [];
@@ -255,12 +262,18 @@ export async function openverse(query) {
     }));
 }
 
-// Every source that can answer, for one query; a failing source is skipped (logged)
-export async function searchAll(query, kind, keys, log = () => {}) {
+// Every source that fits the scene's field, for one query; a failing source is skipped (logged).
+// Space archives only for space and physics; old public-domain films not for space or maths.
+const SPACE_FIELDS = /space|physics|astronomy/i;
+export async function searchAll(query, kind, keys, log = () => {}, field = '') {
+    const space = SPACE_FIELDS.test(field);
+    const archive = !/space|math/i.test(field);
     const jobs = kind === 'video'
         ? [['Pixabay', () => pixabay(query, 'video', keys.pixabay)], ['Pexels', () => pexels(query, 'video', keys.pexels)],
-            ['Wikimedia video', () => wikimediaVideo(query)], ['Internet Archive', () => internetArchive(query)], ['NASA video', () => nasaVideo(query)],
-            ['ESA/Hubble', () => esaHubble(query)], ['ESA/Webb', () => esaWebb(query)], ['ESO', () => eso(query)]]
+            ['Wikimedia video', () => wikimediaVideo(query)],
+            ...(archive ? [['Internet Archive', () => internetArchive(query)]] : []),
+            ['NASA video', () => nasaVideo(query)],
+            ...(space ? [['ESA/Hubble', () => esaHubble(query)], ['ESA/Webb', () => esaWebb(query)], ['ESO', () => eso(query)]] : [])]
         : [['Pixabay', () => pixabay(query, 'photo', keys.pixabay)], ['Pexels', () => pexels(query, 'photo', keys.pexels)],
             ['Wikimedia', () => wikimedia(query)], ['NASA', () => nasa(query)], ['Openverse', () => openverse(query)]];
     const out = await Promise.all(jobs.map(async ([name, fn]) => {

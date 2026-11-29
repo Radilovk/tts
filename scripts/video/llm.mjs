@@ -5,14 +5,17 @@
 //   voice        (paid Gemini TTS): the best Bulgarian voice. Not routed here.
 //   edit         Bulgarian rewrite for the ear, the whole text, mechanical: Gemini on the FREE
 //                key first (good Bulgarian), the paid key only when the free quota is spent.
-//   scenes       English JSON (what each shot shows): a strong free model — Cloudflare Workers AI,
-//                OpenRouter free, Gemini free key — the paid key last.
+//   scenes       what each shot shows and the search terms: one or two calls per video, and they
+//                decide every picture — so the paid Gemini first (a test run on a free 550B model
+//                gave technical, unsearchable terms and half the scenes found nothing).
 //   look         which candidate frame fits: a local CLIP model (scripts/video/clip.mjs) ranks
 //                every candidate for free; a free vision model sees only the best few, once
 //                per scene — Cloudflare, OpenRouter free, Gemini free key, the paid key last.
 //
-// A provider without credentials is skipped; one that fails twice in a row (quota, outage,
-// a model it does not have) is dropped for the rest of the run. The paid Gemini key is always
+// A provider without credentials is skipped. On a free provider a failing model gives way to
+// the provider's next model; when every model has failed twice in a row the provider is dropped
+// for the rest of the run. The free Gemini key gets 45 s per answer (when Google is overloaded
+// its free tier stalls for minutes) and then the next provider is asked. The paid Gemini key is always
 // the last resort, so a video is never lost to a free tier.
 //
 // Credentials (environment / GitHub secrets): CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID
@@ -25,7 +28,7 @@ const env = process.env;
 const CF_BASE = env.CLOUDFLARE_ACCOUNT_ID ? `https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/ai` : '';
 
 const ROUTES = {
-    scenes: ['cloudflare', 'openrouter', 'gemini-free', 'gemini-paid'],
+    scenes: ['gemini-paid', 'gemini-free', 'openrouter', 'cloudflare'],
     look: ['cloudflare', 'openrouter', 'gemini-free', 'gemini-paid'],
     edit: ['gemini-free', 'gemini-paid'],
 };
@@ -59,11 +62,11 @@ function available(p) {
 }
 
 // ---- model lists (once per run) ----
-const modelCache = new Map();
-async function pickModel(provider, kind) {
+const modelCache = new Map();      // "provider:kind" → [model, …] still worth trying
+async function modelsOf(provider, kind) {
     const pinned = provider === 'cloudflare' ? (kind === 'vision' ? env.CF_VISION_MODEL : env.CF_TEXT_MODEL)
         : (kind === 'vision' ? env.OR_VISION_MODEL : env.OR_TEXT_MODEL);
-    if (pinned) return pinned;
+    if (pinned) return [pinned];
     const key = `${provider}:${kind}`;
     if (modelCache.has(key)) return modelCache.get(key);
     let names = [];
@@ -79,13 +82,14 @@ async function pickModel(provider, kind) {
                 .filter((m) => kind !== 'vision' || (m.architecture?.input_modalities || []).includes('image')).map((m) => m.id);
         }
     } catch (e) { log(`  ${provider}: списъкът с модели не се зареди (${e.message})`); }
-    const model = PREFER[provider][kind].map((re) => names.find((n) => re.test(n))).find(Boolean)
-        // the list could not be read: the usual first choice, tried as is
-        || (names.length ? '' : (provider === 'cloudflare' ? (kind === 'vision' ? '@cf/meta/llama-4-scout-17b-16e-instruct' : '@cf/openai/gpt-oss-120b') : ''));
-    modelCache.set(key, model);
-    if (model) log(`  ${provider} (${kind === 'vision' ? 'картини' : 'текст'}): ${model}`);
-    return model;
+    let list = [...new Set(PREFER[provider][kind].map((re) => names.find((n) => re.test(n))).filter(Boolean))];
+    // the list could not be read: the usual first choices, tried as they are
+    if (!names.length && provider === 'cloudflare') list = kind === 'vision' ? ['@cf/meta/llama-4-scout-17b-16e-instruct'] : ['@cf/openai/gpt-oss-120b'];
+    modelCache.set(key, list);
+    if (list.length) log(`  ${provider} (${kind === 'vision' ? 'картини' : 'текст'}): ${list.join(', ')}`);
+    return list;
 }
+const modelFails = new Map();     // model → failures in a row
 
 // Gemini-style parts ([{text}, {inline_data}]) → OpenAI-style content
 function toOpenAi(prompt, parts) {
@@ -96,24 +100,35 @@ function toOpenAi(prompt, parts) {
 }
 
 async function openAiChat(provider, { system, prompt, parts, maxTokens }) {
-    const model = await pickModel(provider, parts?.some((p) => p.inline_data) ? 'vision' : 'text');
-    if (!model) throw Object.assign(new Error('няма подходящ безплатен модел'), { drop: true });
+    const list = await modelsOf(provider, parts?.some((p) => p.inline_data) ? 'vision' : 'text');
+    if (!list.length) throw Object.assign(new Error('няма подходящ безплатен модел'), { drop: true });
+    const model = list[0];
     const url = provider === 'cloudflare' ? `${CF_BASE}/v1/chat/completions` : 'https://openrouter.ai/api/v1/chat/completions';
     const auth = provider === 'cloudflare' ? env.CLOUDFLARE_API_TOKEN : env.OPENROUTER_API_KEY;
-    const r = await fetch(url, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${auth}`, 'Content-Type': 'application/json', 'X-Title': 'Razkazvach video' },
-        body: JSON.stringify({ model, max_tokens: maxTokens, temperature: 0.3, messages: [{ role: 'system', content: system }, { role: 'user', content: toOpenAi(prompt, parts) }] }),
-        signal: AbortSignal.timeout(180000),
-    });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok || d.error || d.errors?.length) {
-        const msg = d.error?.message || d.errors?.[0]?.message || `HTTP ${r.status}`;
-        throw Object.assign(new Error(`${model}: ${msg}`), { status: r.status, drop: r.status === 401 || r.status === 403 });
+    try {
+        const r = await fetch(url, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${auth}`, 'Content-Type': 'application/json', 'X-Title': 'Razkazvach video' },
+            body: JSON.stringify({ model, max_tokens: maxTokens, temperature: 0.3, messages: [{ role: 'system', content: system }, { role: 'user', content: toOpenAi(prompt, parts) }] }),
+            signal: AbortSignal.timeout(90000),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || d.error || d.errors?.length) {
+            const msg = d.error?.message || d.errors?.[0]?.message || `HTTP ${r.status}`;
+            throw Object.assign(new Error(`${model}: ${msg}`), { status: r.status, drop: r.status === 401 || r.status === 403 });
+        }
+        const text = String(d.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+        if (!text) throw new Error(`${model}: празен отговор`);
+        modelFails.set(model, 0);
+        return { text, model };
+    } catch (e) {
+        // this model gives way to the provider's next one; the provider is not blamed until none is left
+        const n = (modelFails.get(model) || 0) + 1;
+        modelFails.set(model, n);
+        if (n >= 2 && list[0] === model) { list.shift(); log(`  ${model} отпада — ${list.length ? `следващ: ${list[0]}` : 'няма други модели'}`); }
+        if (list.length && !e.drop) e.soft = true;
+        throw e;
     }
-    const text = String(d.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-    if (!text) throw new Error(`${model}: празен отговор`);
-    return { text, model };
 }
 
 // One request for a routed task → { text, provider, model }. JSON tasks are parsed here too, so
@@ -125,7 +140,8 @@ export async function ask({ task, system, prompt = '', parts = null, json = fals
         try {
             let r;
             if (p.startsWith('gemini')) {
-                const g = await generate({ apiKey: p === 'gemini-free' ? env.GEMINI_FREE_KEY : env.GEMINI_API_KEY, task, system, prompt, parts, json, maxTokens, what });
+                const free = p === 'gemini-free';
+                const g = await generate({ apiKey: free ? env.GEMINI_FREE_KEY : env.GEMINI_API_KEY, task, system, prompt, parts, json, maxTokens, what, signal: free ? AbortSignal.timeout(45000) : undefined });
                 r = { text: g.text, model: g.model };
             } else {
                 r = await openAiChat(p, { system, prompt, parts, maxTokens });
@@ -137,7 +153,8 @@ export async function ask({ task, system, prompt = '', parts = null, json = fals
             return { ...r, provider: p };
         } catch (e) {
             last = e;
-            const n = (fails.get(p) || 0) + 1;
+            // a model of this provider failed but others remain: not the provider's fault
+            const n = e.soft ? (fails.get(p) || 0) : (fails.get(p) || 0) + 1;
             fails.set(p, n);
             if (e.drop || n >= 2) { dropped.add(p); log(`  ${p} отпада до края (${e.message.slice(0, 120)})`); }
             else log(`  ${p}: ${e.message.slice(0, 120)} — следващият`);

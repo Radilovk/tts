@@ -42,7 +42,7 @@ const { setWriterLog, writeNarration, editForVoice } = await import('../../js/wr
 const { SCENARIO } = await import('../../js/scenario.js');
 const { searchAll } = await import('./sources.mjs');
 const { ask, setLlmLog, llmStats } = await import('./llm.mjs');
-const { rankByClip } = await import('./clip.mjs');
+const { rankByClip, looksLikeJunk } = await import('./clip.mjs');
 
 // ---------- options ----------
 const argv = process.argv.slice(2);
@@ -80,6 +80,7 @@ setWriterLog((m) => console.log(`  · ${m}`));
 setLlmLog((m) => console.log(m));
 const slug = (t) => String(t).replace(/[\\/:*?"<>|\n\r]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'видео';
 const T = 0.5;            // cross-fade, seconds
+const MAX_SHOT = 10;      // the longest one shot stays on screen (a longer scene gets several), seconds
 const FPS = 25;
 
 // ---------- 1. the text ----------
@@ -169,8 +170,8 @@ const SCENE_SYSTEM = `You are a documentary film editor and footage researcher. 
 Rules:
 - Every sentence belongs to exactly one scene; scenes are consecutive and cover all sentences given.
 - A scene lasts about 5–10 seconds (use the durations); one long sentence may be one scene; never more than ~12 s.
-- "visual": what is SEEN MOVING, concrete and filmable (subject, action, setting). Turn abstract ideas into concrete actions a footage library has ("the brain predicts" → "neurons firing"; "memory fades" → "footprints washed away by a wave"; "society changes" → "crowd crossing a city street"). Real named things (a scientist, an event, a place, an instrument, an organ) are shown as themselves.
-- "queries": 3 English search terms for FOOTAGE: subject + action, 1–3 words, as a video library tags them ("neurons firing", "cells dividing", "heart beating", "pendulum swinging", "soldiers marching", "chalk writing equations", "crowd walking"). NO camera or style words ("slow-motion", "shot", "tracking", "close-up", "macro", "cinematic", "aerial", "footage", "4k"), NO sentences, NO single abstract nouns ("brain", "science"). Order: most specific; an alternative; a broad but still moving fallback in the same field ("microscope cells", "laboratory scientist", "city crowd").
+- "visual": ONE shot — what is SEEN MOVING, concrete and filmable (subject, action, setting). Never two shots ("X, then Y"), never text on screen (title cards, charts, journal pages, diagrams with labels). Turn abstract ideas into concrete actions a footage library has ("the brain predicts" → "neurons firing"; "memory fades" → "footprints washed away by a wave"; "society changes" → "crowd crossing a city street"). Real named things (a scientist, an event, a place, an instrument, an organ) are shown as themselves.
+- "queries": 3 English search terms for FOOTAGE that surely EXISTS in free libraries — think what a stock or archive library actually holds, not what the text names. A named person, a specific surgical technique, a statistic or a theory has no footage: show the everyday reality around it (for "Gillies rebuilt soldiers' faces" → "vintage hospital ward", "surgeon operating", "ww1 wounded soldiers"). Each term: subject + action, 1–3 words, as a video library tags them ("neurons firing", "cells dividing", "heart beating", "pendulum swinging", "soldiers marching", "chalk writing equations", "crowd walking"). NO camera or style words ("slow-motion", "shot", "tracking", "close-up", "macro", "cinematic", "aerial", "footage", "4k"), NO sentences, NO single abstract nouns ("brain", "science"). Order: most specific; an alternative; a broad but still moving fallback in the same field ("microscope cells", "laboratory scientist", "city crowd").
 - What the fields look like in footage libraries:
   history — archival film and newsreels (Wikimedia Commons and Internet Archive public-domain reels: "ww1 soldiers trench", "1930s newsreel crowd", "steam locomotive", "factory assembly line 1950s"), ruins and castles, old towns, museum artifacts, maps; name the era and place.
   biology — microscopy ("cells dividing", "bacteria moving", "blood cells flowing"), animals behaving, plants growing, DNA, ecosystems.
@@ -181,8 +182,10 @@ Rules:
   mathematics — "chalk writing equations", "geometric pattern", "spiral shell", "fractal", "honeycomb bees", "abacus counting", "clock gears".
   physics — "pendulum swinging", "laser beam", "lightning storm", "iron filings magnet", "water waves", "galaxy rotating", "particle accelerator", "rocket launch"; for space and astronomy name the object plainly ("black hole", "spiral galaxy", "supernova", "exoplanet", "telescope dome") — NASA, ESA/Hubble, ESA/Webb and ESO footage is tagged that way.
 - "kind": "video" by default. "photo" ONLY for a subject that has no motion and exists only as a still: a historical portrait of a named person, a painting, a manuscript, an old map or engraving.
+- "field": the scene's subject area — one of history, biology, medicine, psychology, society, philosophy, math, physics, space.
 - Keep a visual thread: a recurring subject looks consistent; avoid faces in close-up unless the text is about a person.
-Return only JSON: {"scenes":[{"from":0,"to":2,"visual":"…","queries":["neurons firing","brain cells signals","microscope cells"],"kind":"video"}]}`;
+- Also give "broad": 4 general footage terms for the WHOLE film (era, place, field: "ww1 soldiers", "vintage hospital", "old surgery", "microscope bacteria") — used when a scene finds nothing of its own.
+Return only JSON: {"broad":["…"],"scenes":[{"from":0,"to":2,"visual":"…","queries":["neurons firing","brain cells signals","microscope cells"],"kind":"video","field":"biology"}]}`;
 
 // Strip camera / style words a model sometimes still slips into a query, and keep the noun
 const CAMERA = /\b(ultra|extreme|slow[- ]?motion|slow|motion|time[- ]?lapse|timelapse|high[- ]?speed|tracking|handheld|steadicam|dolly|pan(ning)?|zoom|aerial|drone|overhead|top[- ]?down|close[- ]?up|macro|wide|medium|establishing|cinematic|editorial|archival|footage|b[- ]?roll|4k|8k|hd|shot|clip|view|animation|visualization|visualisation|render|3d|still|photograph|photo|portrait|side|front|rear|dark|bright|minimalist|sudden|intense)\b/gi;
@@ -196,6 +199,7 @@ async function planScenes(first, last) {
     for (let i = first; i <= last; i++) lines.push(`${i}. [${(sentEnd(i) - sentences[i].start).toFixed(1)} s] ${sentences[i].text}`);
     const prompt = `Title: ${title}\nThe story so far (for context): ${paras.slice(0, 3).join(' ').slice(0, 1500)}\n\nSentences ${first}–${last} (index, duration, text):\n${lines.join('\n')}\n\nCut sentences ${first}–${last} into scenes.`;
     const r = await ask({ task: 'scenes', system: SCENE_SYSTEM, prompt, json: true, maxTokens: 32768, what: `сцени ${first}–${last}` });
+    for (const q of (r.json.broad || []).map(cleanQuery)) if (q.length > 1 && !broad.includes(q)) broad.push(q);
     const sc = (r.json.scenes || []).filter((s) => Number.isInteger(s.from) && Number.isInteger(s.to) && s.to >= s.from)
         .sort((a, b) => a.from - b.from);
     // Make them cover first..last without gaps or overlaps
@@ -217,6 +221,7 @@ async function planScenes(first, last) {
 }
 
 const scenes = [];
+const broad = [];          // general footage terms for the whole film (the planner's "broad")
 for (let i = 0; i < sentences.length; i += 80) {
     log(`Сцени за изречения ${i + 1}–${Math.min(sentences.length, i + 80)}…`);
     scenes.push(...await planScenes(i, Math.min(sentences.length - 1, i + 79)));
@@ -278,18 +283,17 @@ async function download(c, file, need) {
     return statSync(file).size > 10000;
 }
 
-// Footage is accepted at this score; a photo is looked for only below it
-const VIDEO_OK = 5;
-let sceneDone = 0, photoScenes = 0;
 // All the queries for one kind at once → local CLIP ranks every candidate → the vision model
-// looks at the best few in ONE call (before: up to 3 calls of 8 pictures each, per kind)
+// looks at the best few in ONE call. → { pick, alts }: the chosen one, and the other footage
+// it was shown (CLIP's best for this scene) as reserves for a long scene or an empty neighbour.
 const SHOW = 5;
-async function best(scene, kind, seen) {
+async function best(scene, kind, seen, queries = scene.queries) {
     const dur = scene.end - scene.start;
-    const queries = scene.queries.length ? scene.queries : [scene.visual];
-    const lists = await Promise.all(queries.map((q) => searchAll(q, kind, keys, log)));
-    // a clip may be slowed down at most 1.6× and its first second is skipped
-    const ok = (c) => !used.has(c.id) && !seen.has(c.id) && c.thumb && (kind !== 'video' || !c.duration || c.duration >= dur / 1.6 + 1);
+    if (!queries.length) queries = [scene.visual];
+    const lists = await Promise.all(queries.map((q) => searchAll(q, kind, keys, log, scene.field || '')));
+    // a clip shorter than the shot is slowed down (≤1.6×) and frozen at the end, so any length
+    // of at least ~4 s of usable footage will do; long shots are split into several (MAX_SHOT)
+    const ok = (c) => !used.has(c.id) && !seen.has(c.id) && c.thumb && (kind !== 'video' || !c.duration || c.duration >= Math.min(dur, MAX_SHOT) / 1.6 + 2);
     // round-robin over the queries, so the specific one and the fallback are both represented
     const cands = [];
     for (let i = 0; i < 12; i++) for (const l of lists) { const c = l[i]; if (c && ok(c)) { seen.add(c.id); cands.push(c); } }
@@ -300,8 +304,37 @@ async function best(scene, kind, seen) {
     const ranked = await rankByClip(scene.visual, withThumbs, log).catch((e) => { log(`  CLIP: ${e.message}`); return null; });
     const shown = (ranked || withThumbs).slice(0, ranked ? SHOW : 8).map(({ data, thumbUrl, clip, order, ...c }) => c);
     if (!shown.length) return null;
-    return choose(scene, shown).catch((e) => { log(`  подбор: ${e.message}`); return null; });
+    const pick = await choose(scene, shown).catch((e) => { log(`  подбор: ${e.message}`); return null; });
+    const alts = shown.filter((c) => c.kind === 'video' && c.id !== pick?.id).map(({ t, ...c }) => ({ ...c, score: 0 }));
+    return { pick: pick?.id ? pick : null, alts };
 }
+
+// Frames (JPEG) at given seconds of a local video file
+function framesAt(file, times) {
+    return times.map((t) => spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-ss', t.toFixed(2), '-i', file, '-frames:v', '1', '-vf', 'scale=480:-1', '-f', 'image2', '-c:v', 'mjpeg', 'pipe:1'], { maxBuffer: 2e7 }).stdout)
+        .filter((b) => b?.length > 1000);
+}
+// Download a candidate and check the part that will be used; → the asset, or null
+async function tryAsset(c, file, need, visual) {
+    if (used.has(c.id)) return null;
+    used.add(c.id);   // claimed now, before the slow download
+    const f = file + (c.kind === 'video' ? '.vid' : '.img');
+    if (!(await download(c, f, need).catch(() => false))) return null;
+    if (c.kind === 'video') {
+        const D = probeDuration(f);
+        if (!D) return null;
+        const seg = segment(D, need);
+        if (await looksLikeJunk(framesAt(f, [seg.start + seg.len * 0.2, seg.start + seg.len * 0.8]), visual, log).catch(() => null)) {
+            log(`  отхвърлен (лого/надпис в използваната част): ${c.source} ${c.page}`);
+            return null;
+        }
+    }
+    return { ...c, file: f };
+}
+
+// Footage is accepted at this score; a photo is looked for only below it
+const VIDEO_OK = 5;
+let sceneDone = 0, assetN = 0;
 // Scenes are independent (search → look → download), so several run at once; the shared
 // `used` set is marked at pick time so two scenes rarely grab the same asset.
 async function fillScene(idx, scene) {
@@ -309,31 +342,49 @@ async function fillScene(idx, scene) {
     const dur = scene.end - scene.start;
     const seen = new Set();
     const order = scene.kind === 'photo' ? ['photo', 'video'] : ['video', 'photo'];
-    const picks = [];
+    const picks = [], alts = [];
     for (const kind of order) {
-        const p = await best(scene, kind, seen);
-        if (p?.id) picks.push(p);
-        if (p && p.score >= VIDEO_OK) break;
+        const r = await best(scene, kind, seen);
+        if (r?.pick) picks.push(r.pick);
+        if (r) alts.push(...r.alts);
+        if (r?.pick && r.pick.score >= VIDEO_OK) break;
     }
-    // the first kind that fits; otherwise the better of the two, if it is not a stretch
-    const ranked = picks.filter((p) => p.score >= VIDEO_OK).concat(picks.filter((p) => p.score < VIDEO_OK && p.score >= 3).sort((a, b) => b.score - a.score));
-    const file = join(WORK, `asset-${String(idx).padStart(4, '0')}`);
+    // Nothing that fits: the film's general footage (era, place, field), judged for this scene
+    if (!picks.some((p) => p.score >= 4) && broad.length) {
+        const r = await best(scene, 'video', seen, broad.slice(0, 4));
+        if (r?.pick && r.pick.score >= 4) picks.push({ ...r.pick, broad: true });
+        if (r) alts.push(...r.alts);
+    }
+    // the first kind that fits; otherwise the best of the rest, if it is not a stretch
+    const ranked = picks.filter((p) => p.score >= VIDEO_OK).concat(picks.filter((p) => p.score < VIDEO_OK && p.score >= 4).sort((a, b) => b.score - a.score));
     for (const pick of ranked) {
-        if (used.has(pick.id)) continue;
-        used.add(pick.id);   // claim it now, before the slow download
-        const f = file + (pick.kind === 'video' ? '.vid' : '.img');
-        if (await download(pick, f, dur).catch(() => false)) { scene.asset = { ...pick, file: f }; break; }
+        scene.asset = await tryAsset(pick, join(WORK, `asset-${String(assetN++).padStart(4, '0')}`), Math.min(dur, MAX_SHOT * 1.3), scene.visual);
+        if (scene.asset) break;
     }
-    if (scene.asset?.kind === 'photo') photoScenes++;
+    scene.alts = alts;
     const a = scene.asset;
-    log(`Сцена ${++sceneDone}/${scenes.length} (${dur.toFixed(1)} с): ${a ? `${a.source} ${a.kind === 'video' ? 'клип' : 'снимка'} · ${a.score}/10` : '— без кадър (остава предишният)'} — ${scene.visual.slice(0, 70)}`);
+    log(`Сцена ${++sceneDone}/${scenes.length} (${dur.toFixed(1)} с): ${a ? `${a.source} ${a.kind === 'video' ? 'клип' : 'снимка'} · ${a.score}/10${a.broad ? ' (общ кадър)' : ''}` : '— без кадър'} — ${scene.visual.slice(0, 70)}`);
 }
 {
     let next = 0;
     await Promise.all(Array.from({ length: 4 }, async () => { while (next < scenes.length) { const i = next++; await fillScene(i, scenes[i]); } }));
 }
-// A scene with nothing at all keeps the previous shot on screen a little longer
-// (the scene is merged into its neighbour, so the same clip is never shown twice)
+
+// A reserve clip for scene i: its own runners-up first, then its neighbours' (same subject)
+async function reserve(i, need) {
+    for (const j of [i, i - 1, i + 1, i - 2, i + 2]) {
+        for (const c of scenes[j]?.alts || []) {
+            if (used.has(c.id)) continue;
+            const a = await tryAsset(c, join(WORK, `asset-${String(assetN++).padStart(4, '0')}`), need, scenes[i].visual);
+            if (a) return { ...a, reserve: true };
+        }
+    }
+    return null;
+}
+// 1. A scene with nothing gets a reserve clip; only if there is none, it merges into its neighbour
+for (let i = 0; i < scenes.length; i++) {
+    if (!scenes[i].asset) scenes[i].asset = await reserve(i, Math.min(scenes[i].end - scenes[i].start, MAX_SHOT * 1.3));
+}
 if (!scenes.some((s) => s.asset)) throw new Error('Не намерих нито един кадър — проверете ключовете и мрежата.');
 for (let i = 0; i < scenes.length; i++) {
     if (scenes[i].asset) continue;
@@ -343,7 +394,30 @@ for (let i = 0; i < scenes.length; i++) {
     scenes.splice(i, 1);
     i = Math.max(-1, Math.min(i, j) - 1);
 }
-writeFileSync(join(OUT, 'scenes.json'), JSON.stringify(scenes.map(({ asset, ...s }) => ({ ...s, asset: asset && { source: asset.source, kind: asset.kind, page: asset.page, author: asset.author, license: asset.license, score: asset.score, why: asset.why } })), null, 2));
+// 2. No shot stays longer than ~MAX_SHOT: a long scene is cut (at sentence starts where possible)
+// into several shots, the extra ones from the reserves; without reserves the shot stays long
+{
+    const shots = [];
+    for (let i = 0; i < scenes.length; i++) {
+        const sc = scenes[i];
+        const dur = sc.end - sc.start;
+        const n = dur > MAX_SHOT * 1.3 ? Math.ceil(dur / MAX_SHOT) : 1;
+        const assets = [sc.asset];
+        for (let k = 1; k < n; k++) { const a = await reserve(i, dur / n + 1); if (!a) break; assets.push(a); }
+        const cuts = [sc.start];
+        const starts = sentences.slice(sc.from + 1, sc.to + 1).map((x) => x.start);
+        for (let k = 1; k < assets.length; k++) {
+            const ideal = sc.start + (dur * k) / assets.length;
+            const near = starts.filter((t) => t > cuts[k - 1] + 3 && t < sc.end - 3).sort((a, b) => Math.abs(a - ideal) - Math.abs(b - ideal))[0];
+            cuts.push(near != null && Math.abs(near - ideal) < 3 ? near : ideal);
+        }
+        cuts.push(sc.end);
+        assets.forEach((a, k) => shots.push({ ...sc, start: cuts[k], end: cuts[k + 1], asset: a, part: assets.length > 1 ? k + 1 : 0 }));
+    }
+    scenes.splice(0, scenes.length, ...shots.map((s, k) => ({ ...s, idx: k })));
+}
+const photoScenes = scenes.filter((s) => s.asset.kind === 'photo').length;
+writeFileSync(join(OUT, 'scenes.json'), JSON.stringify(scenes.map(({ asset, alts, ...s }) => ({ ...s, asset: asset && { source: asset.source, kind: asset.kind, page: asset.page, author: asset.author, license: asset.license, score: asset.score, why: asset.why, reserve: !!asset.reserve, broad: !!asset.broad } })), null, 2));
 
 // ---------- 5. shots, cross-fades, sound ----------
 const MOVES = [
@@ -365,6 +439,16 @@ function detectCrop(file, start) {
     if (w * h > v[0] * v[1] * 0.96 || w < v[0] * 0.5 || h < v[1] * 0.5) return '';
     return `crop=${m[1]}:${m[2]}:${m[3]}:${m[4]},`;
 }
+// The part of a clip of length D that fills d seconds: past the opening (a fade-in, a title, a
+// shaky start) and short of the end (outros, logos), from the middle; a clip too short is slowed
+// down (≤1.6×) and its last good frame held. → { start, len (source seconds), slow }
+function segment(D, d) {
+    const head = Math.min(1.5, D * 0.1), tail = Math.min(4, D * 0.15);
+    const avail = Math.max(0.5, D - head - tail);
+    const slow = avail >= d ? 1 : Math.min(1.6, d / avail);
+    const len = Math.min(avail, d / slow);
+    return { start: head + (avail - len) / 2, len, slow };
+}
 function probeDuration(file) {
     const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { encoding: 'utf8' });
     return Number.parseFloat(r.stdout) || 0;
@@ -380,12 +464,10 @@ await pool([...scenes.entries()], cpu, async ([i, s]) => {
         // The best part: the middle of the clip, past the first second (openings are often a
         // fade-in, a title or a shaky start). Never looped: a clip that is too short is slowed down.
         const D = probeDuration(s.asset.file) || s.asset.duration || d;
-        const skip = Math.min(1.5, D * 0.1);
-        const avail = Math.max(0.5, D - 2 * skip);
-        const slow = avail >= d ? 1 : Math.min(1.6, d / avail);
-        const start = avail * slow >= d ? skip + (avail - d / slow) / 2 : skip;
+        const { start, len, slow } = segment(D, d);
         const bars = detectCrop(s.asset.file, start);
-        await ffA(['-ss', start.toFixed(3), '-i', s.asset.file, '-t', d.toFixed(3), '-an',
+        // input-side -t: the clip's tail (outro, logo) is never read, the last good frame is held
+        await ffA(['-ss', start.toFixed(3), '-t', len.toFixed(3), '-i', s.asset.file, '-t', d.toFixed(3), '-an',
             '-vf', `${bars}${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ''}scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=${FPS},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=${d.toFixed(3)}`,
             '-frames:v', String(frames), ...enc, out]);
     } else {
