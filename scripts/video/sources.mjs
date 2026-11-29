@@ -296,7 +296,7 @@ function archiveQuery(q) {
 const SPACE_FIELDS = /space|physics|astronomy/i;
 const cache = new Map();
 export function searchAll(query, kind, keys, log = () => {}, field = '', era = '') {
-    const k = `${kind}|${field}|${era ? 'era' : ''}|${query.toLowerCase()}`;
+    const k = `${kind}|${field}|${era ? 'era' : ''}|${keys.skipStock ? 'arch' : ''}|${query.toLowerCase()}`;
     if (!cache.has(k)) cache.set(k, searchAllNow(query, kind, keys, log, field, era));
     return cache.get(k);
 }
@@ -305,12 +305,13 @@ async function searchAllNow(query, kind, keys, log, field, era) {
     const past = !!era && !/^any$/i.test(era);
     const archive = past || /history|society/i.test(field);
     const jobs = kind === 'video'
-        ? [['Pixabay', () => pixabay(query, 'video', keys.pixabay)], ['Pexels', () => pexels(query, 'video', keys.pexels)],
+        // skipStock: only the archives for this term (Pixabay's 100 searches a minute are kept for the first term)
+        ? [...(keys.skipStock ? [] : [['Pixabay', () => pixabay(query, 'video', keys.pixabay)], ['Pexels', () => pexels(query, 'video', keys.pexels)]]),
             ...(archive || !keys.pixabay ? [['Wikimedia video', () => wikimediaVideo(archiveQuery(query))]] : []),
             ...(archive ? [['Internet Archive', () => internetArchive(archiveQuery(query))]] : []),
             ...(space || !keys.pixabay ? [['NASA video', () => nasaVideo(query)]] : []),
             ...(space ? [['ESA/Hubble', () => esaHubble(query)], ['ESA/Webb', () => esaWebb(query)], ['ESO', () => eso(query)]] : [])]
-        : [['Pixabay', () => pixabay(query, 'photo', keys.pixabay)], ['Pexels', () => pexels(query, 'photo', keys.pexels)],
+        : [...(keys.skipStock ? [] : [['Pixabay', () => pixabay(query, 'photo', keys.pixabay)], ['Pexels', () => pexels(query, 'photo', keys.pexels)]]),
             ['Wikimedia', () => wikimedia(archiveQuery(query))], ...(space ? [['NASA', () => nasa(query)]] : []), ['Openverse', () => openverse(query)]];
     const out = await Promise.all(jobs.map(async ([name, fn]) => {
         try { return await fn(); } catch (e) { log(`  ${name}: ${e.message}`); return []; }

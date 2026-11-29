@@ -148,8 +148,10 @@ const voiceDone = (async () => {
     let n = 0;
     await pool(blocks, 8, async (block, b) => {
         const res = await narrateBlocks([block], {
+            // straight on the paid key: the free key's per-minute limit made 8 parallel parts wait
+            // 30 s at a time (the voice of a 10-min film costs ~0.15 $; speed matters more here)
             engine: 'gemini', voice: gemini.voice, voiceKey: Object.values(gemini).join('|'), gemini, apiKey: KEY,
-            freeKey: process.env.GEMINI_FREE_KEY || '', cache, concurrency: 1, onIssue: (m) => log(`  ⚠ глас: ${m}`),
+            freeKey: '', cache, concurrency: 1, onIssue: (m) => log(`  ⚠ глас: ${m}`),
         });
         const idx = blockSents[b];
         const step = Math.round(RATE / 8000);
@@ -226,9 +228,9 @@ async function planScenes(first, last) {
     }
     return out;
 }
-// Chunks of 60 sentences, all at once
+// Chunks of 30 sentences, all at once (a 60-sentence chunk took Neon 86 s; smaller ones in parallel)
 const chunks = [];
-for (let i = 0; i < sentences.length; i += 60) chunks.push([i, Math.min(sentences.length - 1, i + 59)]);
+for (let i = 0; i < sentences.length; i += 30) chunks.push([i, Math.min(sentences.length - 1, i + 29)]);
 log(`Сцени: ${chunks.length} ${chunks.length === 1 ? 'заявка' : 'заявки наведнъж'}…`);
 const scenes = (await Promise.all(chunks.map(([a, b]) => planScenes(a, b)))).flat();
 const timeScene = (s) => { s.start = sentences[s.from].start; s.end = sentEnd(s.to); s.text = sentences.slice(s.from, s.to + 1).map((x) => x.text).join(' '); };
@@ -257,7 +259,8 @@ const shownTimes = new Map();
 // Candidates for one scene from some queries, ranked by CLIP against the intended visual
 async function candidates(scene, kind, queries, seen) {
     const dur = Math.min(scene.end - scene.start, MAX_SHOT);
-    const lists = await Promise.all(queries.map((q) => searchAll(q, kind, keys, log, scene.field || '', scene.era || '')));
+    // Pixabay (100 searches a minute) gets the first term only; the others go to the archives
+    const lists = await Promise.all(queries.map((q, qi) => searchAll(q, kind, qi === 0 ? keys : { ...keys, skipStock: true }, log, scene.field || '', scene.era || '')));
     const ok = (c) => !used.has(c.id) && !seen.has(c.id) && c.thumb && (kind !== 'video' || !c.duration || c.duration >= dur / 1.6 + 2);
     const cands = [];
     for (let i = 0; i < 10 && cands.length < 24; i++) for (const l of lists) { const c = l[i]; if (c && ok(c) && !cands.includes(c)) cands.push(c); }

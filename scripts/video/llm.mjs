@@ -29,7 +29,9 @@ const CF_BASE = env.CLOUDFLARE_ACCOUNT_ID ? `https://api.cloudflare.com/client/v
 
 const ROUTES = {
     scenes: ['gemini-paid', 'gemini-free', 'openrouter', 'cloudflare'],
-    look: ['cloudflare', 'openrouter', 'gemini-free', 'gemini-paid'],
+    // paid last, and on two models: when Google is overloaded ("high demand") Hydrogen answered
+    // after 50–100 s or not at all; each gets 35 s, then Flash, then the next batch tries again
+    look: ['cloudflare', 'openrouter', 'gemini-free', 'gemini-paid', 'gemini-paid-flash'],
     edit: ['gemini-free', 'gemini-paid'],
 };
 
@@ -52,24 +54,19 @@ let log = () => {};
 export function setLlmLog(fn) { log = fn; }
 export function llmStats() { return [...stats.entries()].map(([k, n]) => `${k}: ${n}`).join(', '); }
 
-// The free Gemini key: one request at a time (four scenes at once broke its per-minute limit
-// at once), and a per-minute refusal only rests it for a minute; dropped only when its daily
-// quota is spent
-let freeChain = Promise.resolve();
+// The free Gemini key: a per-minute refusal only rests it for a minute; dropped only when its
+// daily quota is spent. Never a queue: while a request is on the free key, the next one goes to the next provider at
+// once (a queue made later requests wait behind slow ones — a test run stalled for 15 minutes)
+let freeBusy = false;
 let freeRestUntil = 0;
-function oneAtATime(fn) {
-    const run = freeChain.then(fn);
-    freeChain = run.catch(() => {});
-    return run;
-}
 
 function available(p) {
     if (dropped.has(p)) return false;
-    if (p === 'gemini-free' && Date.now() < freeRestUntil) return false;
+    if (p === 'gemini-free' && (freeBusy || Date.now() < freeRestUntil)) return false;
     if (p === 'cloudflare') return !!(env.CLOUDFLARE_API_TOKEN && CF_BASE);
     if (p === 'openrouter') return !!env.OPENROUTER_API_KEY;
     if (p === 'gemini-free') return !!env.GEMINI_FREE_KEY;
-    if (p === 'gemini-paid') return !!env.GEMINI_API_KEY;
+    if (p === 'gemini-paid' || p === 'gemini-paid-flash') return !!env.GEMINI_API_KEY;
     return false;
 }
 
@@ -122,7 +119,7 @@ async function openAiChat(provider, { system, prompt, parts, maxTokens }) {
             method: 'POST',
             headers: { Authorization: `Bearer ${auth}`, 'Content-Type': 'application/json', 'X-Title': 'Razkazvach video' },
             body: JSON.stringify({ model, max_tokens: maxTokens, temperature: 0.3, messages: [{ role: 'system', content: system }, { role: 'user', content: toOpenAi(prompt, parts) }] }),
-            signal: AbortSignal.timeout(90000),
+            signal: AbortSignal.timeout(45000),   // a free model that thinks longer is no help here
         });
         const d = await r.json().catch(() => ({}));
         if (!r.ok || d.error || d.errors?.length) {
@@ -164,8 +161,17 @@ export async function ask({ task, system, prompt = '', parts = null, json = fals
             let r;
             if (p.startsWith('gemini')) {
                 const free = p === 'gemini-free';
-                const call = () => generate({ apiKey: free ? env.GEMINI_FREE_KEY : env.GEMINI_API_KEY, task, system, prompt, parts, json, maxTokens, what, signal: free ? AbortSignal.timeout(120000) : undefined });
-                const g = await (free ? oneAtATime(call) : call());
+                if (free) freeBusy = true;
+                let g;
+                try {
+                    // a time limit for choosing frames (the free key: 40 s with its per-minute waits;
+                    // paid: 35 s — an overloaded model is left for another one, not waited for)
+                    const ms = free ? 40000 : task === 'look' ? 35000 : 0;
+                    g = await generate({
+                        apiKey: free ? env.GEMINI_FREE_KEY : env.GEMINI_API_KEY, task, system, prompt, parts, json, maxTokens, what,
+                        model: p === 'gemini-paid-flash' ? 'gemini-3.8-flash' : '', signal: ms ? AbortSignal.timeout(ms) : undefined,
+                    });
+                } finally { if (free) freeBusy = false; }
                 r = { text: g.text, model: g.model };
             } else {
                 r = await openAiChat(p, { system, prompt, parts, maxTokens });
@@ -186,6 +192,9 @@ export async function ask({ task, system, prompt = '', parts = null, json = fals
                 freeRestUntil = Date.now() + 60_000;
                 fails.set(p, 0);
                 log(`  gemini-free почива минута (${e.message.slice(0, 80)})`);
+            } else if (p.startsWith('gemini-paid')) {
+                // the paid key is never dropped: an overload passes, the next request tries again
+                log(`  ${p}: ${e.message.slice(0, 100)} — следващият`);
             } else if (e.drop || daily || n >= 2) { dropped.add(p); log(`  ${p} отпада до края (${daily ? 'дневният безплатен лимит свърши' : e.message.slice(0, 120)})`); }
             else log(`  ${p}: ${e.message.slice(0, 120)} — следващият`);
         }
