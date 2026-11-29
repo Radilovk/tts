@@ -90,10 +90,22 @@ async function download(a, file, need) {
 }
 
 let clip = null;     // the CLIP junk check, if the package is installed (optional)
+// How flat a frame is: the spread between its dark (10%) and bright (90%) luma; a blank leader
+// or empty sheet measured 48, real footage 98–182
+function spread(file, t) {
+    const r = spawnSync('ffmpeg', ['-hide_banner', '-ss', t.toFixed(2), '-i', file, '-frames:v', '1', '-vf', 'signalstats,metadata=print', '-f', 'null', '-'], { encoding: 'utf8' });
+    const lo = Number(r.stderr.match(/signalstats\.YLOW=([\d.]+)/)?.[1]), hi = Number(r.stderr.match(/signalstats\.YHIGH=([\d.]+)/)?.[1]);
+    return Number.isFinite(lo) && Number.isFinite(hi) ? hi - lo : 255;
+}
 async function junk(file, seg, visual) {
     if (clip === null) clip = await import('./clip.mjs').catch(() => false);
-    if (!clip) return false;
-    return !!(await clip.looksLikeJunk(framesAt(file, [seg.start + seg.len * 0.2, seg.start + seg.len * 0.8]), visual).catch(() => null));
+    const times = [seg.start + seg.len * 0.2, seg.start + seg.len * 0.8];
+    // a blank, flat picture (film leader, empty sheet): flat by measure AND blank to CLIP
+    const flat = times.every((t) => spread(file, t) < 70);
+    if (!clip) return flat && times.every((t) => spread(file, t) < 30);
+    const frames = framesAt(file, times);
+    if (flat && await clip.looksBlank(frames).catch(() => null)) return true;
+    return !!(await clip.looksLikeJunk(frames, visual).catch(() => null));
 }
 
 // One shot → an MP4 of exactly `frames` frames (the timeline is in frames, so nothing drifts)
