@@ -98,9 +98,13 @@ function modelRefused(e) {
     return e.status === 400 && /model|not (found|supported)|unsupported/i.test(t) && !/think/i.test(t);
 }
 
+// The text of one streamed chunk, exactly as sent: NOT trimmed — a chunk often begins or ends
+// with the space between two words, and trimming it glued the words together ("излиза на
+// самата" became "излизана самата"). The whole answer is trimmed
+// once, at the end.
 function textOf(data) {
     const parts = data?.candidates?.[0]?.content?.parts || [];
-    return parts.filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('').trim();
+    return parts.filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('');
 }
 
 // Thinking is left on, at the level the task needs (see TASKS); thought summaries are

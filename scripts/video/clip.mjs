@@ -49,3 +49,24 @@ export async function rankByClip(description, items, log = () => {}) {
         .map((it) => ({ ...it, clip: embCache.get(it.thumbUrl).reduce((a, x, k) => a + x * q[k], 0) }))
         .sort((a, b) => b.clip - a.clip);
 }
+
+// Is any of these frames junk — a logo, a title card, text on a plain background, a black
+// screen — rather than the scene? Checked on frames from the very part of a clip that will be
+// used (a clip's thumbnail can look fine while its middle is an outro or a software logo).
+// → true / false; null when CLIP is unavailable.
+const JUNK = ['a software logo on a plain background', 'a title card with text', 'white text on a black screen', 'a black screen', 'a slide with text and a logo'];
+let junkEmb = null;
+// measured: logo/outro frames 0.058–0.074, real archival and lab frames at most 0.036
+const JUNK_MARGIN = 0.05;
+export async function looksLikeJunk(frames, visual, log = () => {}) {
+    const m = await load(log);
+    if (!m || !frames.length) return null;
+    if (!junkEmb) junkEmb = (await m.text(m.tok(JUNK, { padding: true, truncation: true }))).text_embeds.tolist().map(unit);
+    const want = unit((await m.text(m.tok([visual], { padding: true, truncation: true }))).text_embeds.tolist()[0]);
+    const imgs = [];
+    for (const f of frames) { try { imgs.push(await m.t.RawImage.fromBlob(new Blob([f]))); } catch {} }
+    if (!imgs.length) return null;
+    const dot = (a, b) => a.reduce((s, x, k) => s + x * b[k], 0);
+    return (await m.vis(await m.proc(imgs))).image_embeds.tolist().map(unit)
+        .some((v) => { const m2 = Math.max(...junkEmb.map((j) => dot(v, j))) - dot(v, want); return m2 > JUNK_MARGIN; });
+}
