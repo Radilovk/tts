@@ -183,9 +183,10 @@ Rules:
   physics — "pendulum swinging", "laser beam", "lightning storm", "iron filings magnet", "water waves", "galaxy rotating", "particle accelerator", "rocket launch"; for space and astronomy name the object plainly ("black hole", "spiral galaxy", "supernova", "exoplanet", "telescope dome") — NASA, ESA/Hubble, ESA/Webb and ESO footage is tagged that way.
 - "kind": "video" by default. "photo" ONLY for a subject that has no motion and exists only as a still: a historical portrait of a named person, a painting, a manuscript, an old map or engraving.
 - "field": the scene's subject area — one of history, biology, medicine, psychology, society, philosophy, math, physics, space.
+- "era": when what is shown happens, if it matters for the picture ("1914-1918", "ancient Greece", "1950s"); "any" when the shot is timeless (a microscope view, a heart beating, a galaxy, a forest). For an era, add the era to the queries ("ww1 …", "1920s …", "vintage …").
 - Keep a visual thread: a recurring subject looks consistent; avoid faces in close-up unless the text is about a person.
 - Also give "broad": 4 general footage terms for the WHOLE film (era, place, field: "ww1 soldiers", "vintage hospital", "old surgery", "microscope bacteria") — used when a scene finds nothing of its own.
-Return only JSON: {"broad":["…"],"scenes":[{"from":0,"to":2,"visual":"…","queries":["neurons firing","brain cells signals","microscope cells"],"kind":"video","field":"biology"}]}`;
+Return only JSON: {"broad":["…"],"scenes":[{"from":0,"to":2,"visual":"…","queries":["neurons firing","brain cells signals","microscope cells"],"kind":"video","field":"biology","era":"any"}]}`;
 
 // Strip camera / style words a model sometimes still slips into a query, and keep the noun
 const CAMERA = /\b(ultra|extreme|slow[- ]?motion|slow|motion|time[- ]?lapse|timelapse|high[- ]?speed|tracking|handheld|steadicam|dolly|pan(ning)?|zoom|aerial|drone|overhead|top[- ]?down|close[- ]?up|macro|wide|medium|establishing|cinematic|editorial|archival|footage|b[- ]?roll|4k|8k|hd|shot|clip|view|animation|visualization|visualisation|render|3d|still|photograph|photo|portrait|side|front|rear|dark|bright|minimalist|sudden|intense)\b/gi;
@@ -245,11 +246,12 @@ async function thumb64(url) {
     } catch { return null; }
 }
 
-const LOOK_SYSTEM = `You choose the shot for one moment of a documentary. You see what the narrator says, what the editor wants to show, and numbered candidates (for a video clip: one frame from it). Pick the candidate that best matches the MEANING of the sentence and the intended visual — as a viewer would feel it fits; archival black-and-white film is welcome for history. Reject candidates with visible text, subtitles, logos, watermarks, collages, cartoons or cheap-looking illustrations, title cards, or anything unrelated. Score honestly: 7+ clearly fits, 5–6 fits the idea, below 5 is a stretch. Return only JSON: {"best": <candidate number or 0 if none fits>, "score": <0-10 how well it fits>, "why": "<short>"}`;
+const LOOK_SYSTEM = `You choose the shot for one moment of a documentary. You see what the narrator says, what the editor wants to show, and numbered candidates (for a video clip: one frame from it). Pick the candidate that best matches the MEANING of the sentence and the intended visual — as a viewer would feel it fits; archival black-and-white film is welcome for history. Reject candidates with visible text, subtitles, logos, watermarks, timestamps or camera overlays, collages, cartoons or cheap-looking illustrations, title cards, or anything unrelated. When an era is given, reject footage that is plainly from another time (modern uniforms, camouflage, modern vehicles or equipment, digital colour video in a 1910s scene); timeless subjects (a microscope view, hands at work, nature) are fine. Score honestly: 7+ clearly fits, 5–6 fits the idea, below 5 is a stretch. Return only JSON: {"best": <candidate number or 0 if none fits>, "score": <0-10 how well it fits>, "why": "<short>"}`;
 
 // cands: [{ ...candidate, t: { mime, data } }] — already ranked; the vision model sees them all
 async function choose(scene, cands) {
-    const parts = [{ text: `Narration (Bulgarian): "${scene.text}"\nIntended visual: ${scene.visual}\nPreferred: ${scene.kind}.` }];
+    const era = scene.era && !/^any$/i.test(scene.era) ? `\nEra of the scene: ${scene.era}.` : '';
+    const parts = [{ text: `Narration (Bulgarian): "${scene.text}"\nIntended visual: ${scene.visual}\nPreferred: ${scene.kind}.${era}` }];
     cands.forEach((c, k) => parts.push({ text: `Candidate ${k + 1} (${c.kind}${c.duration ? `, ${c.duration} s` : ''}):` }, { inline_data: { mime_type: c.t.mime, data: c.t.data } }));
     const r = await ask({ task: 'look', system: LOOK_SYSTEM, parts, json: true, maxTokens: 4096, what: `кадър ${scene.idx + 1}` });
     const c = cands[(Number(r.json.best) || 0) - 1];
@@ -305,7 +307,7 @@ async function best(scene, kind, seen, queries = scene.queries) {
     const shown = (ranked || withThumbs).slice(0, ranked ? SHOW : 8).map(({ data, thumbUrl, clip, order, ...c }) => c);
     if (!shown.length) return null;
     const pick = await choose(scene, shown).catch((e) => { log(`  подбор: ${e.message}`); return null; });
-    const alts = shown.filter((c) => c.kind === 'video' && c.id !== pick?.id).map(({ t, ...c }) => ({ ...c, score: 0 }));
+    const alts = shown.filter((c) => c.kind === 'video' && c.id !== pick?.id);
     return { pick: pick?.id ? pick : null, alts };
 }
 
@@ -370,16 +372,18 @@ async function fillScene(idx, scene) {
     await Promise.all(Array.from({ length: 4 }, async () => { while (next < scenes.length) { const i = next++; await fillScene(i, scenes[i]); } }));
 }
 
-// A reserve clip for scene i: its own runners-up first, then its neighbours' (same subject)
+// A reserve clip for scene i: the runners-up the model saw for it and for its neighbours (same
+// subject), shown to the model again for THIS scene — a reserve is used only if it is judged to
+// fit (an unchecked runner-up brought a police body-camera clip into a WW1 film)
 async function reserve(i, need) {
-    for (const j of [i, i - 1, i + 1, i - 2, i + 2]) {
-        for (const c of scenes[j]?.alts || []) {
-            if (used.has(c.id)) continue;
-            const a = await tryAsset(c, join(WORK, `asset-${String(assetN++).padStart(4, '0')}`), need, scenes[i].visual);
-            if (a) return { ...a, reserve: true };
-        }
-    }
-    return null;
+    const cands = [];
+    for (const j of [i, i - 1, i + 1, i - 2, i + 2]) for (const c of scenes[j]?.alts || []) if (!used.has(c.id) && !cands.some((x) => x.id === c.id)) cands.push(c);
+    if (!cands.length) return null;
+    const sc = { ...scenes[i], end: scenes[i].start + need };
+    const pick = await choose(sc, cands.slice(0, SHOW)).catch(() => null);
+    if (!pick?.id || pick.score < 4) return null;
+    const a = await tryAsset(pick, join(WORK, `asset-${String(assetN++).padStart(4, '0')}`), need, scenes[i].visual);
+    return a && { ...a, reserve: true };
 }
 // 1. A scene with nothing gets a reserve clip; only if there is none, it merges into its neighbour
 for (let i = 0; i < scenes.length; i++) {

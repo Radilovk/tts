@@ -131,6 +131,17 @@ async function openAiChat(provider, { system, prompt, parts, maxTokens }) {
     }
 }
 
+// JSON from a model that almost follows the format: free models sometimes leave a string value
+// unquoted ({"best": 2, "score": 8, "why": Shows rod-…}). The numbers are what matter; rather
+// than throw a usable answer away, they are read directly.
+function parseLoose(text) {
+    try { return parseJson(text); } catch (e) {
+        const num = (k) => text.match(new RegExp(`"${k}"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)`))?.[1];
+        if (num('best') == null) throw e;
+        return { best: Number(num('best')), score: Number(num('score') || 0), why: (text.match(/"why"\s*:\s*"?([^"}]*)/)?.[1] || '').trim() };
+    }
+}
+
 // One request for a routed task → { text, provider, model }. JSON tasks are parsed here too, so
 // a model that answers with broken JSON counts as a failure and the next provider is asked.
 export async function ask({ task, system, prompt = '', parts = null, json = false, maxTokens = 8192, what = '' }) {
@@ -146,7 +157,7 @@ export async function ask({ task, system, prompt = '', parts = null, json = fals
             } else {
                 r = await openAiChat(p, { system, prompt, parts, maxTokens });
             }
-            if (json) r.json = parseJson(r.text);
+            if (json) r.json = parseLoose(r.text);
             fails.set(p, 0);
             const k = `${task} · ${p}`;
             stats.set(k, (stats.get(k) || 0) + 1);
