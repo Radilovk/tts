@@ -369,19 +369,22 @@ export function searchAll(query, kind, keys, log = () => {}, field = '', era = '
     return cache.get(k);
 }
 async function searchAllNow(query, kind, keys, log, field, era) {
-    // the fast mode: Pixabay only, 50 results per search (one search feeds a shared pool)
-    // (+ Internet Archive for a scene set in a past era: Pixabay has almost no period footage, and
-    // the archive answers fast — no queue like Wikimedia's)
+    // the fast mode: Pixabay, 50 results per search (one search feeds a shared pool)
+    // (+ for a scene set in a past era: Europeana and Internet Archive film, Library of Congress and
+    // Europeana photographs — Pixabay has almost no period footage; none of these has a queue)
     if (keys.stockOnly) {
         if (kind !== 'video') return [];
         const past = !!era && !/^any$/i.test(era);
-        const [p, a, e] = await Promise.all([
+        const aq = archiveQuery(query);
+        const lists = await Promise.all([
+            past ? europeana(aq, 'video', keys.europeana).catch(() => []) : [],
+            past ? internetArchive(aq).catch(() => []) : [],
+            past ? libraryOfCongress(aq).catch(() => []) : [],
+            past ? europeana(aq, 'photo', keys.europeana).catch(() => []) : [],
             pixabay(query, 'video', keys.pixabay, 50).catch((e) => { log(`  Pixabay: ${e.message}`); return []; }),
-            past ? internetArchive(archiveQuery(query)).catch(() => []) : [],
-            past ? europeana(archiveQuery(query), 'video', keys.europeana).catch(() => []) : [],
         ]);
         const mixed = [];
-        for (let i = 0; i < Math.max(p.length, a.length, e.length); i++) { if (e[i]) mixed.push(e[i]); if (a[i]) mixed.push(a[i]); if (p[i]) mixed.push(p[i]); }
+        for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (l[i]) mixed.push(l[i]);
         return mixed;
     }
     const space = SPACE_FIELDS.test(field);
