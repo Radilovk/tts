@@ -7,7 +7,7 @@ name: Make video
 #       { "topic": "…" } or { "text": "…" }, optional "title", "voice", "style",
 #       "max_chars" (prototype: e.g. 4000), "burn_subtitles" (false)
 #   • from the app (Разказвач → Видео): the request waits at the worker (/videos); this
-#     workflow looks every 10 minutes (or is started at once by the worker, see server/worker.js),
+#     worker starts this workflow at once (GH_TOKEN, see server/worker.js) — nothing runs on a timer;
 #     makes the video, uploads it and reports the link back to the app.
 #
 # Built for speed (a 30-min film in ~10 min), on several machines at once:
@@ -31,9 +31,8 @@ on:
       queue: { description: 'Само заявките от приложението', type: boolean, default: false }
   push:
     paths: ['video/requests/**.json']
-  # The app's requests (worker /videos). A look takes ~10 s when nothing waits.
-  schedule:
-    - cron: '*/10 * * * *'
+  # No schedule: nothing runs by itself. The app's requests start the workflow at once through
+  # the worker (GH_TOKEN, see server/worker.js); otherwise run it by hand with queue = true.
 
 permissions:
   contents: read
