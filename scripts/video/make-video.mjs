@@ -464,7 +464,13 @@ async function fastSelect() {
     // A frame that looks more like a typical wrong pick than like the scene steps back: CLIP
     // likes colourful abstractions (ink in water, smoke, glitter) and modern footage for any
     // soldier or doctor — measured in a real 40-min test
-    const NEG = ['abstract colourful ink or smoke in water', '3D computer graphics animation', 'modern contemporary people, uniforms and equipment'];
+    // A scene set in a past era: modern machines, screens, plastic or a new hospital step back too
+    // (a WWI test took a dialysis machine, a train and a factory), and archive material steps
+    // forward — its score was within a few hundredths of the modern clip it lost to
+    const NEG = ['abstract colourful ink or smoke in water', '3D computer graphics animation', 'modern contemporary people, uniforms and equipment',
+        'modern machines, computer screens, plastic and cars', 'a modern hospital or laboratory with new equipment'];
+    const ARCHIVE = /^(Internet Archive|Europeana|Library of Congress|Wikimedia|Smithsonian)/;
+    const ARCHIVE_BONUS = 0.03;
     const abstractScene = (s) => /\b(abstract|ink|smoke|animation|3d|graphic|illustration|particles|glow)\b/i.test(s.visual);
     const past = (s) => !!s.era && !/^any$/i.test(s.era);
     const adjust = async (s, list) => {
@@ -472,8 +478,9 @@ async function fastSelect() {
         const sims = await textSims(NEG, list, log).catch(() => null);
         if (!sims) return list;
         return list.map((c, k) => {
-            const bad = Math.max(abstractScene(s) ? -1 : Math.max(sims[k][0], sims[k][1]), past(s) ? sims[k][2] : -1);
-            return { ...c, clip: c.clip - Math.max(0, bad - c.clip) };
+            const bad = Math.max(abstractScene(s) ? -1 : Math.max(sims[k][0], sims[k][1]), past(s) ? Math.max(sims[k][2], sims[k][3], sims[k][4]) : -1);
+            const bonus = past(s) && ARCHIVE.test(c.source) ? ARCHIVE_BONUS : 0;
+            return { ...c, clip: c.clip - Math.max(0, bad - c.clip) + bonus };
         }).sort((a, b) => b.clip - a.clip);
     };
     for (const s of scenes) {
@@ -496,7 +503,11 @@ async function fastSelect() {
     }
     // 4. the hybrid: the vision model looks again only where CLIP was least sure — the lowest
     // third of the scenes by score (and those with nothing) — four scenes per request, in parallel
-    const unsure = [...scenes].sort((a, b) => (a.assets[0]?.clip ?? -1) - (b.assets[0]?.clip ?? -1)).slice(0, Math.ceil(scenes.length / 3)).filter((s) => s.shortlist?.length);
+    // (and a scene set in a past era that still ended on stock footage: the model sees the era and
+    // rejects a modern shot — up to half of the scenes in all)
+    const third = [...scenes].sort((a, b) => (a.assets[0]?.clip ?? -1) - (b.assets[0]?.clip ?? -1)).slice(0, Math.ceil(scenes.length / 3));
+    const modern = scenes.filter((s) => past(s) && s.assets[0] && !ARCHIVE.test(s.assets[0].source) && !third.includes(s));
+    const unsure = [...third, ...modern].slice(0, Math.ceil(scenes.length / 2)).filter((s) => s.shortlist?.length);
     if (unsure.length) {
         const t2 = Date.now();
         for (const s of unsure) if (s.assets[0]) used.delete(s.assets[0].id);      // its own pick may stay or go
