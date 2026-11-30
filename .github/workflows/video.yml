@@ -28,6 +28,7 @@ on:
       max_chars: { description: 'Само първите N знака (0 = целия текст)', required: false, default: '4000' }
       burn_subtitles: { description: 'Субтитри в картината', type: boolean, default: false }
       mode: { description: 'fast — бързо, 720p, кадри по смисъл без проверка от модел; quality — бавно, 1080p, всеки кадър проверен', required: false, default: 'fast' }
+      languages: { description: 'Дублаж: езици през запетая (en,de,es,fr) — празно = без', required: false, default: '' }
       queue: { description: 'Само заявките от приложението', type: boolean, default: false }
   push:
     paths: ['video/requests/**.json']
@@ -48,6 +49,8 @@ jobs:
     timeout-minutes: 60
     outputs:
       count: ${{ steps.req.outputs.count }}
+      video: ${{ steps.stage.outputs.video }}
+      langs: ${{ steps.stage.outputs.langs }}
       shards: ${{ steps.shards.outputs.list }}
       n: ${{ steps.shards.outputs.n }}
     steps:
@@ -69,6 +72,7 @@ jobs:
           IN_MAX: ${{ inputs.max_chars }}
           IN_SUBS: ${{ inputs.burn_subtitles }}
           IN_MODE: ${{ inputs.mode }}
+          IN_LANGS: ${{ inputs.languages }}
           IN_QUEUE: ${{ inputs.queue }}
           EVENT: ${{ github.event_name }}
         run: |
@@ -85,7 +89,8 @@ jobs:
             node -e '
               const e = process.env;
               require("fs").writeFileSync("req/manual.json", JSON.stringify({ topic: e.IN_TOPIC, text: e.IN_TEXT, title: e.IN_TITLE,
-                voice: e.IN_VOICE, style: e.IN_STYLE, max_chars: Number(e.IN_MAX) || 0, burn_subtitles: e.IN_SUBS === "true", mode: e.IN_MODE || "fast" }));'
+                voice: e.IN_VOICE, style: e.IN_STYLE, max_chars: Number(e.IN_MAX) || 0, burn_subtitles: e.IN_SUBS === "true", mode: e.IN_MODE || "fast",
+                languages: String(e.IN_LANGS || "").split(",").map((x) => x.trim()).filter((x) => /^[a-z]{2}$/.test(x)) }));'
             echo req/manual.json > req/list.txt
           fi
           cat req/list.txt
@@ -103,6 +108,8 @@ jobs:
           GEMINI_FREE_KEY: ${{ secrets.GEMINI_FREE_KEY }}
           # the usual spellings of the name are all accepted
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY || secrets.PIXABAY_KEY || secrets.PIXABAY || secrets.PIXABAY_TOKEN }}
+          EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
+          SMITHSONIAN_API_KEY: ${{ secrets.SMITHSONIAN_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY || secrets.PEXELS_KEY }}
           # Free AI for choosing frames — see scripts/video/llm.mjs
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -110,7 +117,7 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
           # Which keys this run actually received (names only, never values)
-          for k in GEMINI_API_KEY GEMINI_FREE_KEY PIXABAY_API_KEY PEXELS_API_KEY OPENROUTER_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
+          for k in GEMINI_API_KEY GEMINI_FREE_KEY PIXABAY_API_KEY PEXELS_API_KEY EUROPEANA_API_KEY SMITHSONIAN_API_KEY OPENROUTER_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
             if [ -n "${!k}" ]; then echo "ключ $k: има"; else echo "ключ $k: НЯМА"; fi
           done
           [ -n "$PIXABAY_API_KEY" ] || echo "::warning::Няма PIXABAY_API_KEY — без Pixabay видеото има много по-малко модерни клипове."
@@ -127,18 +134,35 @@ jobs:
             if (r.max_chars) a.push("--max-chars", String(r.max_chars));
             if (r.burn_subtitles) a.push("--burn-subtitles");
             if ((r.mode || "fast") === "fast") a.push("--fast");
+            if (r.category) a.push("--category", r.category);
+            // an approved script is used exactly as approved (no second edit)
+            if (r.approved) a.push("--no-review");
+            // a topic from the app: first only the script, for approval in the app
+            a.push("--stage", r.script_only ? "script" : "plan");
+            fs.writeFileSync("req/stage.txt", r.script_only ? "script" : "video");
             fs.writeFileSync("req/args.json", JSON.stringify(a));' "$f"
           mkdir -p out/plan
           cp "$f" out/plan/request.json
           node -e '
             const { spawnSync } = require("child_process");
             const a = JSON.parse(require("fs").readFileSync("req/args.json", "utf8"));
-            const r = spawnSync("node", ["scripts/video/make-video.mjs", ...a, "--stage", "plan", "--out", "out/plan"], { stdio: "inherit" });
+            const r = spawnSync("node", ["scripts/video/make-video.mjs", ...a, "--out", "out/plan"], { stdio: "inherit" });
             process.exit(r.status ?? 1);'
+
+      # The script phase: the text goes to the app for approval; no video is made yet
+      - name: Send the script for approval
+        id: stage
+        if: steps.req.outputs.count != '0'
+        run: |
+          st=$(cat req/stage.txt 2>/dev/null || echo video)
+          echo "video=$([ "$st" = script ] && echo false || echo true)" >> "$GITHUB_OUTPUT"
+          # the dubbed languages of this video (one machine each, in parallel with the render)
+          echo "langs=$(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(JSON.stringify((r.languages || []).filter((x) => /^[a-z]{2}$/.test(x) && x !== "bg")))' "$(head -1 req/list.txt)")" >> "$GITHUB_OUTPUT"
+          if [ "$st" = script ]; then node scripts/video/queue.mjs report "$(head -1 req/list.txt)" out/plan 0; fi
 
       - name: Machines for the render
         id: shards
-        if: steps.req.outputs.count != '0'
+        if: steps.req.outputs.count != '0' && steps.stage.outputs.video == 'true'
         run: |
           n=$(cat out/plan/shards.txt)
           echo "n=$n" >> "$GITHUB_OUTPUT"
@@ -146,7 +170,7 @@ jobs:
           echo "Рендиране на $n машини"
 
       - uses: actions/upload-artifact@v4
-        if: steps.req.outputs.count != '0'
+        if: steps.req.outputs.count != '0' && steps.stage.outputs.video == 'true'
         with:
           name: plan
           path: |
@@ -155,6 +179,7 @@ jobs:
             out/plan/captions.srt
             out/plan/scenes.json
             out/plan/request.json
+            out/plan/cost.txt
           retention-days: 2
 
       # The app's request failed here: tell it (otherwise finish does)
@@ -164,7 +189,7 @@ jobs:
 
   render:
     needs: plan
-    if: needs.plan.outputs.count != '0'
+    if: needs.plan.outputs.count != '0' && needs.plan.outputs.video == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -196,9 +221,41 @@ jobs:
           retention-days: 2
           compression-level: 0
 
+  # One machine per language: translation, voice, the track fitted to the video's timeline
+  dub:
+    needs: plan
+    if: needs.plan.outputs.count != '0' && needs.plan.outputs.video == 'true' && needs.plan.outputs.langs != '[]' && needs.plan.outputs.langs != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: ${{ fromJSON(needs.plan.outputs.langs) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+      - uses: actions/download-artifact@v4
+        with:
+          name: plan
+          path: out/plan
+      - name: Dub (${{ matrix.lang }})
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_FREE_KEY: ${{ secrets.GEMINI_FREE_KEY }}
+        run: node scripts/video/dub.mjs out/plan ${{ matrix.lang }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dub-${{ matrix.lang }}
+          path: out/plan/dub-${{ matrix.lang }}/
+          retention-days: 2
+
   finish:
-    needs: [plan, render]
-    if: always() && needs.plan.outputs.count != '0' && needs.plan.result == 'success'
+    needs: [plan, render, dub]
+    if: always() && needs.plan.outputs.count != '0' && needs.plan.outputs.video == 'true' && needs.plan.result == 'success' && needs.render.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -217,6 +274,13 @@ jobs:
           pattern: part-*
           path: out/plan
           merge-multiple: true
+      # the dubbed tracks (a language that failed is simply left out)
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: dub-*
+          path: out/plan/dubs
+          merge-multiple: true
       - name: Join, add the voice, upload
         id: fin
         env:
@@ -233,6 +297,10 @@ jobs:
         run: |
           [ -f out/plan/video.mp4 ] || exit 0
           echo "### $(du -h out/plan/video.mp4 | cut -f1) · $(ffprobe -v error -show_entries format=duration -of csv=p=0 out/plan/video.mp4 | cut -d. -f1) сек." >> "$GITHUB_STEP_SUMMARY"
+          # what this video cost on the paid key: the plan + each dubbed language
+          total=$(cat out/plan/cost.txt out/plan/dubs/cost-*.txt 2>/dev/null | awk '{s+=$1} END {printf "%.2f", s}')
+          echo "**Цена (платен ключ): ${total} \$**" >> "$GITHUB_STEP_SUMMARY"
+          for f in out/plan/dubs/cost-*.txt; do [ -f "$f" ] && echo "- $(basename "$f" .txt | cut -d- -f2): $(cat "$f") \$" >> "$GITHUB_STEP_SUMMARY"; done; true
           echo '```' >> "$GITHUB_STEP_SUMMARY"; head -40 out/plan/description.txt >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -241,7 +309,10 @@ jobs:
           path: |
             out/plan/video.mp4
             out/plan/captions.srt
-            out/plan/description.txt
+            out/plan/description*.txt
+            out/plan/captions-*.srt
+            out/plan/youtube.txt
+            out/plan/dubs/audio-*.m4a
             out/plan/scenes.json
           retention-days: 30
           if-no-files-found: warn

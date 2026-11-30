@@ -13,7 +13,16 @@ const LENGTHS = [
     { n: 10000, label: 'Средно', note: '~10 мин' },
     { n: 0, label: 'Пълно', note: '~25 мин' },
 ];
-const DEFAULT_DRAFT = { source: 'topic', topic: '', text: '', title: '', maxChars: 4000 };
+const DEFAULT_DRAFT = { source: 'topic', topic: '', text: '', title: '', maxChars: 4000, category: 'science' };
+// The topic decides the rules for writing and the languages of the dubbed tracks (see README)
+const CATEGORIES = [
+    { id: 'health', label: 'Здраве, хранене, anti-aging', langs: ['en', 'de', 'es'] },
+    { id: 'science', label: 'История, философия, наука', langs: ['en', 'de', 'es', 'fr'] },
+    { id: 'politics', label: 'Политика: идеи и история', langs: ['en'] },
+    { id: 'politics-bg', label: 'Политика: България', langs: [] },
+];
+const LANG_NAMES = { en: 'английски', de: 'немски', es: 'испански', fr: 'френски' };
+let reviewing = null;     // { id, title, text } — a script open for approval
 
 let ui = null;
 let draft = loadDraft();
@@ -52,6 +61,12 @@ async function refresh() {
 
 function announce(videos) {
     const seen = new Set(JSON.parse(localStorage.getItem(SEEN) || '[]'));
+    const scripts = videos.filter((v) => v.status === 'script' && !seen.has(`s-${v.id}`));
+    if (scripts.length) {
+        scripts.forEach((v) => seen.add(`s-${v.id}`));
+        localStorage.setItem(SEEN, JSON.stringify([...seen].slice(-200)));
+        ui.toast(`Сценарият „${scripts[0].title}“ чака одобрение.`, { duration: 10000, action: { label: 'Виж', run: openVideo } });
+    }
     const fresh = videos.filter((v) => v.status === 'done' && !seen.has(v.id));
     if (!fresh.length) return;
     videos.filter((v) => v.status === 'done').forEach((v) => seen.add(v.id));
@@ -61,6 +76,7 @@ function announce(videos) {
 
 const STATUS = {
     queued: 'Чака ред',
+    script: 'Сценарий за одобрение',
     running: 'Прави се (~10 мин)',
     done: 'Готово',
     failed: 'Не се получи',
@@ -84,14 +100,20 @@ function itemHtml(v) {
                 <button class="btn btn-ghost btn-sm" data-vd="retry">Опитай отново</button>
                 <button class="btn btn-ghost btn-sm" data-vd="del">Премахни</button>
             </div>` : v.status === 'queued' ? `
-            <div class="catalog-actions vd-actions"><button class="btn btn-ghost btn-sm" data-vd="del">Откажи</button></div>` : ''}
+            <div class="catalog-actions vd-actions"><button class="btn btn-ghost btn-sm" data-vd="del">Откажи</button></div>` : v.status === 'script' ? `
+            <div class="catalog-actions vd-actions">
+                <button class="btn btn-primary btn-sm" data-vd="review">Прочети и одобри</button>
+                <button class="btn btn-ghost btn-sm" data-vd="del">Откажи</button>
+            </div>` : ''}
     </div>`;
 }
 
 export function openVideo() {
     const render = (body) => {
         const st = ui.settings();
+        if (reviewing) return renderReview(body, render);
         const active = (list || []).filter((v) => v.status === 'queued' || v.status === 'running').length;
+        const cat = CATEGORIES.find((c) => c.id === draft.category) || CATEGORIES[1];
         body.innerHTML = `
             <p class="hint">Разказ с гласа на Gemini и истински видеокадри — архивни филми, научни и стокови клипове, подбрани по смисъла на всяко изречение. Прави се на сървъра на няколко машини наведнъж: около 10 минути за 30-минутно видео (720p, ~5 MB на минута). Приложението може да е затворено.</p>
             <div class="seg" id="vdSource">
@@ -102,6 +124,11 @@ export function openVideo() {
                 <textarea id="vdText" class="input lt-text ${draft.source === 'topic' ? 'lt-topic' : ''}" spellcheck="false"
                     placeholder="${draft.source === 'topic' ? 'Тема, напр. „Как Първата световна война промени медицината“' : 'Поставете текста за разказа (поне няколко изречения)'}">${ui.esc(draft.source === 'topic' ? draft.topic : draft.text)}</textarea>
                 <input class="input" id="vdTitle" placeholder="Заглавие (по желание)" value="${ui.esc(draft.title)}" style="margin-top:8px">
+            </div>
+            <div class="group">
+                <div class="group-title">Тема</div>
+                <div class="seg vd-cats" id="vdCat">${CATEGORIES.map((c) => `<button data-c="${c.id}" class="${cat.id === c.id ? 'on' : ''}">${c.label}</button>`).join('')}</div>
+                <p class="hint">Езици: български${cat.langs.length ? ', ' + cat.langs.map((l) => LANG_NAMES[l]).join(', ') : ' (само)'}.${draft.source === 'topic' ? ' Първо идва сценарият — четете го, поправяте и одобрявате; видеото се прави след това.' : ''}</p>
             </div>
             <div class="group">
                 <div class="group-title">Дължина</div>
@@ -122,6 +149,8 @@ export function openVideo() {
         body.onclick = async (e) => {
             const src = e.target.closest('#vdSource [data-s]');
             if (src && src.dataset.s !== draft.source) { draft.source = src.dataset.s; saveDraft(); return ui.rerenderSheet(render); }
+            const c = e.target.closest('#vdCat [data-c]');
+            if (c) { draft.category = c.dataset.c; saveDraft(); return ui.rerenderSheet(render); }
             const len = e.target.closest('#vdLen [data-n]');
             if (len) { draft.maxChars = Number(len.dataset.n); saveDraft(); return ui.rerenderSheet(render); }
             if (e.target.closest('#vdSetup')) { e.preventDefault(); ui.closeSheet(); ui.openSettings(); return; }
@@ -138,6 +167,12 @@ export function openVideo() {
             } else if (act === 'share') share(v);
             else if (act === 'del') {
                 try { await api(`/videos/${v.id}`, { method: 'DELETE' }); await load(render); } catch (err) { ui.toast(err.message, { error: true }); }
+            } else if (act === 'review') {
+                try {
+                    const s = await api(`/videos/${v.id}/script`);
+                    reviewing = { id: v.id, title: s.title || v.title, text: s.text || '' };
+                    ui.rerenderSheet(render);
+                } catch (err) { ui.toast(err.message, { error: true }); }
             } else if (act === 'retry') {
                 Object.assign(draft, v.topic ? { source: 'topic', topic: v.topic } : {}, { title: v.title || draft.title });
                 saveDraft();
@@ -148,6 +183,43 @@ export function openVideo() {
     };
     ui.openSheet('Видео', render);
     load(render);
+}
+
+// The script, to read, correct and approve; the video is made only from the approved text
+function renderReview(body, render) {
+    const r = reviewing;
+    body.innerHTML = `
+        <p class="hint">Прочетете сценария. Можете да поправите всичко — видеото се прави точно от този текст. Нищо не се харчи за видео преди одобрението.</p>
+        <div class="group">
+            <input class="input" id="vdRvTitle" value="${ui.esc(r.title)}" placeholder="Заглавие">
+            <textarea id="vdRvText" class="input lt-text vd-review" spellcheck="true">${ui.esc(r.text)}</textarea>
+            <p class="hint" id="vdRvInfo">${r.text.length} знака · ~${Math.max(1, Math.round(r.text.length / 15 / 60))} мин</p>
+        </div>
+        <div class="catalog-actions">
+            <button class="btn btn-primary" id="vdApprove">Одобри и направи видео</button>
+            <button class="btn btn-ghost" id="vdBack">Назад</button>
+        </div>`;
+    const ta = $('#vdRvText', body);
+    ta.oninput = () => { r.text = ta.value; $('#vdRvInfo', body).textContent = `${r.text.length} знака · ~${Math.max(1, Math.round(r.text.length / 15 / 60))} мин`; };
+    $('#vdRvTitle', body).oninput = (e) => { r.title = e.target.value; };
+    body.onclick = async (e) => {
+        if (e.target.closest('#vdBack')) { reviewing = null; return ui.rerenderSheet(render); }
+        const btn = e.target.closest('#vdApprove');
+        if (!btn) return;
+        btn.disabled = true;
+        btn.textContent = 'Изпращам…';
+        try {
+            await api(`/videos/${r.id}/approve`, { method: 'POST', body: JSON.stringify({ title: r.title.trim(), text: r.text.trim() }) });
+            ui.toast('Одобрено — видеото се прави (~10 минути). Приложението може да е затворено.', { duration: 7000 });
+            reviewing = null;
+            ui.rerenderSheet(render);      // back to the list first, then fresh state from the server
+            await load(render);
+        } catch (err) {
+            ui.toast(err.message || 'Одобрението не се изпрати.', { error: true });
+            btn.disabled = false;
+            btn.textContent = 'Одобри и направи видео';
+        }
+    };
 }
 
 async function load(render) {
@@ -168,7 +240,7 @@ async function submit(render, btn) {
             method: 'POST',
             body: JSON.stringify({
                 ...(draft.source === 'topic' ? { topic: draft.topic.trim() } : { text: draft.text.trim() }),
-                title: draft.title.trim(), maxChars: draft.maxChars, voice: st.geminiVoice, style: st.style,
+                title: draft.title.trim(), maxChars: draft.maxChars, voice: st.geminiVoice, style: st.style, category: draft.category,
             }),
         });
         ui.toast('Заявката е приета — видеото ще е готово след около 10–15 минути. Приложението може да е затворено.', { duration: 8000 });

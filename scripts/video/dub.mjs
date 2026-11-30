@@ -1,0 +1,223 @@
+#!/usr/bin/env node
+// A dubbed audio track for a planned video: the narration translated and voiced in another
+// language, every sentence placed where the Bulgarian one starts — so the shots (cut at the
+// Bulgarian sentence starts) still match the words. For YouTube's multi-language audio.
+//
+//   node scripts/video/dub.mjs <planDir> <lang>     lang: en de es fr …
+//   → <planDir>/dub-<lang>/audio-<lang>.m4a   the track (AAC, as long as the video)
+//                          captions-<lang>.srt  subtitles in that language, timed to the track
+//                          meta-<lang>.json     { title, description } for YouTube
+//                          cost-<lang>.txt      what it cost on the paid key
+//
+// Translation: English — the main market — with Gemini Hydrogen, the others with Flash. Each
+// sentence gets a length budget from its Bulgarian time slot, so the translation fits; what still
+// runs long is sped up by at most 15 % (tempo, not pitch), and a short one is followed by silence.
+
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+
+globalThis.window ??= globalThis;
+if (!globalThis.localStorage) {
+    const m = new Map();
+    globalThis.localStorage = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+}
+const { narrateBlocks, geminiMaxBytes, RATE } = await import('../../js/narrate.js');
+const { GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_VOICE, geminiCost } = await import('../../js/engines.js');
+const { findPauses, alignSentences } = await import('../../js/align.js');
+const { generate, parseJson, setWriterLog, setUsageHook } = await import('../../js/writer.js');
+
+const LANGS = {
+    en: { name: 'English', cps: 15.5, model: 'gemini-4-hydrogen' },
+    de: { name: 'German', cps: 14.5, model: 'gemini-3.8-flash' },
+    es: { name: 'Spanish', cps: 16, model: 'gemini-3.8-flash' },
+    fr: { name: 'French', cps: 15.5, model: 'gemini-3.8-flash' },
+    it: { name: 'Italian', cps: 15.5, model: 'gemini-3.8-flash' },
+    pl: { name: 'Polish', cps: 14.5, model: 'gemini-3.8-flash' },
+    ja: { name: 'Japanese', cps: 7.5, model: 'gemini-3.8-flash' },
+};
+const MAX_TEMPO = 1.15;
+
+const log = (m) => console.log(m);
+setWriterLog((m) => console.log(`  · ${m}`));
+const KEY = process.env.GEMINI_API_KEY || '';
+const FREE_KEY = process.env.GEMINI_FREE_KEY || '';
+const TEXT_PRICE = (m) => /neon/.test(m) ? [3, 15] : /hydrogen/.test(m) ? [1.5, 7.5]
+    : /3\.8-flash/.test(m) ? (new Date() >= new Date('2027-01-01') ? [1.5, 7.5] : [0.75, 3.75]) : [1.5, 7.5];
+let cost = 0;
+setUsageHook(({ model, apiKey, inTokens, outTokens }) => {
+    if (!apiKey || apiKey === FREE_KEY) return;
+    const [i, o] = TEXT_PRICE(model);
+    cost += (inTokens * i + outTokens * o) / 1e6;
+});
+async function pool(items, n, fn) {
+    let i = 0;
+    await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const k = i++; await fn(items[k], k); } }));
+}
+
+// ---------- translation ----------
+const SPOKEN = {
+    en: 'Numbers, years and units written as spoken words ("nineteen fourteen", "twenty-five percent"); no symbols, no abbreviations.',
+    de: 'Zahlen, Jahre und Einheiten als gesprochene Wörter („neunzehnhundertvierzehn“, „fünfundzwanzig Prozent“); keine Symbole, keine Abkürzungen.',
+    es: 'Números, años y unidades escritos como se pronuncian («mil novecientos catorce», «veinticinco por ciento»); sin símbolos ni abreviaturas.',
+    fr: 'Nombres, années et unités écrits comme on les prononce (« mille neuf cent quatorze », « vingt-cinq pour cent ») ; ni symboles ni abréviations.',
+};
+function systemFor(lang, category) {
+    const L = LANGS[lang];
+    return `You translate a Bulgarian documentary narration into ${L.name} for a voice-over. The translation is read aloud by a narrator over the same pictures, sentence for sentence.
+Rules:
+- Translate each numbered sentence into exactly one ${L.name} sentence or phrase — the same number of items, the same order. Never merge or split items.
+- Natural, vivid spoken ${L.name}, as a native documentary narrator would say it — not a word-for-word rendering. Keep every fact, name, number and nuance; add nothing.
+- Each item has a length budget in characters: stay within it (shorter is fine). It is the time the narrator has before the next picture.
+- ${SPOKEN[lang] || 'Numbers and units as spoken words; no symbols.'}
+- Bulgarian names of people and places in their usual ${L.name} form.${category === 'health' ? `
+- Health content: keep every hedge and limit exactly ("studies suggest", "in mice", "not proven"); never make a claim stronger than the original.` : ''}
+Return only JSON: {"items": ["…", "…"]}`;
+}
+async function translate(lang, sentences, category) {
+    const L = LANGS[lang];
+    const out = new Array(sentences.length);
+    const chunks = [];
+    for (let i = 0; i < sentences.length; i += 40) chunks.push([i, Math.min(sentences.length, i + 40)]);
+    await pool(chunks, 4, async ([a, b]) => {
+        const items = sentences.slice(a, b).map((s, k) => `${k + 1}. [≤ ${Math.max(20, Math.round((s.end - s.start) * L.cps))} chars] ${s.text}`);
+        const before = sentences.slice(Math.max(0, a - 3), a).map((s) => s.text).join(' ');
+        const prompt = `${before ? `(Context — the narration just before: ${before})\n\n` : ''}Translate these ${b - a} sentences into ${L.name}:\n${items.join('\n')}`;
+        for (let attempt = 0; attempt < 3; attempt++) {
+            const r = await generate({ apiKey: KEY, task: 'edit', model: L.model, system: systemFor(lang, category), prompt, json: true, maxTokens: 16384, what: `превод ${lang} ${a + 1}–${b}` });
+            const arr = parseJson(r.text).items;
+            if (Array.isArray(arr) && arr.length === b - a && arr.every((x) => typeof x === 'string' && x.trim())) {
+                arr.forEach((x, k) => { out[a + k] = x.replace(/\s+/g, ' ').trim(); });
+                return;
+            }
+            log(`  превод ${lang} ${a + 1}–${b}: ${Array.isArray(arr) ? arr.length : 0} вместо ${b - a} изречения — опитвам отново`);
+        }
+        throw new Error(`Преводът на ${lang} не върна същия брой изречения.`);
+    });
+    return out;
+}
+
+// ---------- audio helpers ----------
+const ff = (args, input) => {
+    const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args], { input, maxBuffer: 1e9 });
+    if (r.status !== 0) throw new Error(`ffmpeg: ${String(r.stderr).slice(0, 300)}`);
+    return r.stdout;
+};
+// faster speech without a higher voice (atempo), on raw 16-bit mono PCM
+function tempo(pcm, factor) {
+    const out = ff(['-f', 's16le', '-ar', String(RATE), '-ac', '1', '-i', 'pipe:0', '-filter:a', `atempo=${factor.toFixed(4)}`, '-f', 's16le', '-ar', String(RATE), '-ac', '1', 'pipe:1'],
+        Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength));
+    return new Int16Array(out.buffer.slice(out.byteOffset, out.byteOffset + (out.byteLength & ~1)));
+}
+// the sounding part of a piece (silence trimmed at both ends, a little kept)
+function speech(pcm) {
+    const thr = 500, edge = Math.round(RATE * 0.04);
+    let a = 0, b = pcm.length - 1;
+    while (a < b && Math.abs(pcm[a]) < thr) a++;
+    while (b > a && Math.abs(pcm[b]) < thr) b--;
+    return pcm.slice(Math.max(0, a - edge), Math.min(pcm.length, b + edge));
+}
+const ts = (t) => {
+    const ms = Math.round(t * 1000), h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`;
+};
+
+// ---------- the dub ----------
+export async function dub(dir, lang) {
+    if (!LANGS[lang]) throw new Error(`Неподдържан език: ${lang}`);
+    const plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8'));
+    const S = plan.sentences;
+    if (!S?.length) throw new Error('В плана няма изречения (стар план).');
+    const out = join(dir, `dub-${lang}`);
+    mkdirSync(out, { recursive: true });
+    const t0 = Date.now();
+    log(`Дублаж ${lang}: ${S.length} изречения`);
+    const text = await translate(lang, S, plan.category);
+    log(`  преведено (${Math.round((Date.now() - t0) / 1000)} с)`);
+
+    // the voice: blocks of whole items (never a translated sentence split), paragraphs kept
+    // together where they fit (the melody of a paragraph), ~6000 bytes a block
+    const maxBytes = geminiMaxBytes(6000) * 0.95;
+    const blockIdx = [];
+    { let cur = [], bytes = 0;
+      S.forEach((s, i) => {
+          const b = Buffer.byteLength(text[i]) + 1;
+          if (cur.length && bytes + b > maxBytes) { blockIdx.push(cur); cur = []; bytes = 0; }
+          cur.push(i); bytes += b;
+      });
+      if (cur.length) blockIdx.push(cur); }
+    const blocks = blockIdx.map((idx) => idx.map((i, k) => text[i] + (k < idx.length - 1 ? (S[idx[k + 1]].para ? '\n' : ' ') : '')).join(''));
+    const gemini = { model: GEMINI_DEFAULT_MODEL, voice: plan.voice || GEMINI_DEFAULT_VOICE, style: plan.style || 'clear', customStyle: '', lang };
+    const pieces = new Array(S.length);
+    let voiceCost = 0;
+    await pool(blocks, 8, async (block, b) => {
+        const res = await narrateBlocks([block], {
+            engine: 'gemini', voice: gemini.voice, voiceKey: `${lang}|${Object.values(gemini).join('|')}`, gemini, apiKey: KEY, freeKey: '',
+            cache: null, concurrency: 1, onIssue: (m) => log(`  ⚠ глас ${lang}: ${m}`),
+            afterGemini: (r) => { voiceCost += geminiCost(gemini.model, r.inTokens || 0, r.outTokens || 0); },
+        });
+        const idx = blockIdx[b];
+        const step = Math.round(RATE / 8000);
+        const f = new Float32Array(Math.floor(res.pcm.length / step));
+        for (let i = 0; i < f.length; i++) f[i] = res.pcm[i * step] / 32768;
+        const marks = alignSentences(idx.map((i) => text[i].length), findPauses(f));
+        idx.forEach((si, k) => {
+            const a = Math.round((marks[k] ?? 0) * RATE), e = k + 1 < idx.length ? Math.round((marks[k + 1] ?? res.pcm.length / RATE) * RATE) : res.pcm.length;
+            pieces[si] = speech(res.pcm.slice(a, e));
+        });
+    });
+    log(`  озвучено (${Math.round((Date.now() - t0) / 1000)} с)`);
+
+    // placing: each sentence where the Bulgarian one starts; too long → up to 15 % faster, and
+    // what is still left pushes the next one (the drift closes at the next pause)
+    const total = plan.total + 0.3;
+    const track = new Int16Array(Math.ceil((total + 5) * RATE));
+    const subs = [];
+    let cursor = 0, sped = 0, late = 0;
+    S.forEach((s, i) => {
+        let p = pieces[i];
+        const slot = (i + 1 < S.length ? S[i + 1].start : total) - s.start;
+        let len = p.length / RATE;
+        if (len > slot - 0.15 && len > 0.3) {
+            const f = Math.min(MAX_TEMPO, len / Math.max(0.3, slot - 0.15));
+            if (f > 1.01) { p = tempo(p, f); len = p.length / RATE; sped++; }
+        }
+        const at = Math.max(s.start, cursor);
+        if (at > s.start + 0.05) late++;
+        const o = Math.round(at * RATE);
+        if (o + p.length > track.length) return;
+        track.set(p, o);
+        subs.push(`${subs.length + 1}\n${ts(at)} --> ${ts(at + len)}\n${text[i]}\n`);
+        cursor = at + len + 0.12;
+    });
+    const end = Math.max(total, cursor);
+    const pcm = track.subarray(0, Math.ceil(end * RATE));
+    const audio = join(out, `audio-${lang}.m4a`);
+    ff(['-f', 's16le', '-ar', String(RATE), '-ac', '1', '-i', 'pipe:0', '-c:a', 'aac', '-b:a', '80k', '-ar', '48000', '-ac', '1', '-metadata:s:a:0', `language=${lang}`, audio],
+        Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength));
+    writeFileSync(join(out, `captions-${lang}.srt`), subs.join('\n'));
+
+    // title and description for YouTube in that language
+    let meta = { title: plan.title, description: plan.intro || '' };
+    try {
+        const r = await generate({
+            apiKey: KEY, task: 'edit', model: LANGS[lang].model, json: true, maxTokens: 4096, what: `заглавие ${lang}`,
+            system: `Translate a YouTube title and description from Bulgarian into ${LANGS[lang].name}. The title: natural and inviting, at most 90 characters, no clickbait beyond the content. Return only JSON {"title": "…", "description": "…"}.`,
+            prompt: `Title: ${plan.title}\n\nDescription: ${plan.intro || ''}`,
+        });
+        const j = parseJson(r.text);
+        if (j.title) meta = { title: String(j.title).slice(0, 100), description: String(j.description || '') };
+    } catch (e) { log(`  заглавието не се преведе (${e.message})`); }
+    writeFileSync(join(out, `meta-${lang}.json`), JSON.stringify(meta, null, 2));
+    const all = cost + voiceCost;
+    writeFileSync(join(out, `cost-${lang}.txt`), `${all.toFixed(3)}\n`);
+    log(`Дублаж ${lang}: ${(pcm.length / RATE / 60).toFixed(1)} мин, ${sped} изречения ускорени (≤${Math.round((MAX_TEMPO - 1) * 100)} %), ${late} закъснели; ${Math.round((Date.now() - t0) / 1000)} с; цена ${all.toFixed(2)} $ (превод ${cost.toFixed(2)}, глас ${voiceCost.toFixed(2)})`);
+    return out;
+}
+
+if (process.argv[1] && import.meta.url === (await import('node:url')).pathToFileURL(process.argv[1]).href) {
+    const [dir, lang] = process.argv.slice(2);
+    if (!dir || !lang) { console.error('dub.mjs <planDir> <lang>'); process.exit(1); }
+    if (!KEY) { console.error('Липсва GEMINI_API_KEY.'); process.exit(2); }
+    await dub(dir, lang);
+}

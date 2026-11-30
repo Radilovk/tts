@@ -11,7 +11,7 @@
 // clean, and at a paragraph change the picture dips briefly through black — baked into the
 // two shots around it.
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync, createWriteStream, readdirSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync, createWriteStream, readdirSync, rmSync, renameSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -243,6 +243,25 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     await ff(['-f', 'concat', '-safe', '0', '-i', list, '-i', join(dir, 'voice.wav'), '-map', '0:v', '-map', '1:a', ...sub,
         '-c:a', 'aac', '-b:a', plan.res === 720 ? '80k' : '128k', '-ac', '1', '-ar', '48000', '-shortest', '-movflags', '+faststart',
         '-metadata', `title=${plan.title}`, '-metadata', 'comment=Озвучено с изкуствен интелект, илюстрирано с истински кадри — Разказвач', video]);
+    // Dubbed tracks (scripts/video/dub.mjs), if any: added to the same file as more audio
+    // streams with their language, Bulgarian first and default — one file for every platform;
+    // YouTube takes them as separate files too (dubs/audio-<lang>.m4a, in YouTube Studio)
+    const dubs = join(dir, 'dubs');
+    const NAME_OF = { bg: 'Български', en: 'English', de: 'Deutsch', es: 'Español', fr: 'Français', it: 'Italiano', pl: 'Polski', ja: '日本語' };
+    const tracks = existsSync(dubs) ? readdirSync(dubs).filter((f) => /^audio-[a-z]{2}\.m4a$/.test(f)).sort() : [];
+    if (tracks.length) {
+        const ISO = { bg: 'bul', en: 'eng', de: 'ger', es: 'spa', fr: 'fre', it: 'ita', pl: 'pol', ja: 'jpn' };
+        const NAME = { bg: 'Български', en: 'English', de: 'Deutsch', es: 'Español', fr: 'Français', it: 'Italiano', pl: 'Polski', ja: '日本語' };
+        const multi = join(dir, 'video-multi.mp4');
+        const langs = tracks.map((f) => f.slice(6, 8));
+        await ff(['-i', video, ...tracks.flatMap((f) => ['-i', join(dubs, f)]), '-map', '0:v', '-map', '0:a', ...tracks.flatMap((_, k) => ['-map', `${k + 1}:a`]),
+            '-c', 'copy', '-metadata:s:a:0', 'language=bul', '-metadata:s:a:0', `handler_name=${NAME.bg}`, '-disposition:a:0', 'default',
+            // (an MP4 keeps a track's name in handler_name)
+            ...langs.flatMap((l, k) => [`-metadata:s:a:${k + 1}`, `language=${ISO[l] || l}`, `-metadata:s:a:${k + 1}`, `handler_name=${NAME[l] || l}`, `-disposition:a:${k + 1}`, '0']),
+            '-movflags', '+faststart', multi]);
+        renameSync(multi, video);
+        log(`Езици: български + ${langs.join(', ')} (${tracks.length + 1} аудио писти в едно видео)`);
+    }
     // Credits: the assets the parts actually used
     const used = parts.flatMap((p) => { try { return JSON.parse(readFileSync(join(dir, p.replace('.mp4', '.json')), 'utf8')); } catch { return []; } });
     const credits = new Map();
@@ -250,7 +269,36 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
         const a = u.used;
         if (a && !credits.has(a.page || a.source)) credits.set(a.page || a.source, `${a.source}${a.author ? ` — ${a.author}` : ''}${a.license ? ` (${a.license})` : ''}${a.page ? `: ${a.page}` : ''}`);
     }
-    writeFileSync(join(dir, 'description.txt'), `${plan.title}\n\n${plan.intro}\n\nОзвучено с изкуствен интелект (Gemini), илюстрирано със свободни видеокадри и архивни материали.\n\nКадри:\n${[...credits.values()].map((c) => `• ${c}`).join('\n')}\n`);
+    const creditLines = [...credits.values()].map((c) => `• ${c}`).join('\n');
+    writeFileSync(join(dir, 'description.txt'), `${plan.title}\n\n${plan.intro}\n\nОзвучено с изкуствен интелект (Gemini), илюстрирано със свободни видеокадри и архивни материали.\n\nКадри:\n${creditLines}\n`);
+    // Each dubbed language: its own description (title, text, the AI disclosure, the same credits)
+    // and its subtitles, plus youtube.txt — everything to paste into YouTube Studio in one place
+    const metas = existsSync(dubs) ? readdirSync(dubs).filter((f) => /^meta-[a-z]{2}\.json$/.test(f)).sort() : [];
+    if (metas.length) {
+        const AI = {
+            en: ['Narrated with AI (Gemini), illustrated with free stock footage and archive material.', 'Footage'],
+            de: ['Mit KI (Gemini) vertont, illustriert mit freiem Filmmaterial und Archivaufnahmen.', 'Bildmaterial'],
+            es: ['Narrado con inteligencia artificial (Gemini), ilustrado con imágenes libres y material de archivo.', 'Imágenes'],
+            fr: ['Narration par intelligence artificielle (Gemini), illustrée d’images libres et d’archives.', 'Images'],
+            it: ['Narrato con intelligenza artificiale (Gemini), illustrato con filmati liberi e materiale d’archivio.', 'Filmati'],
+            pl: ['Narracja AI (Gemini), ilustrowana wolnymi nagraniami i materiałami archiwalnymi.', 'Materiały'],
+            ja: ['AI（Gemini）によるナレーション。フリー素材とアーカイブ映像を使用。', '映像'],
+        };
+        const all = [`== bg — Български ==\nЗаглавие: ${plan.title}\nСубтитри: captions.srt\n\n${readFileSync(join(dir, 'description.txt'), 'utf8')}`];
+        for (const f of metas) {
+            const l = f.slice(5, 7);
+            let m = {};
+            try { m = JSON.parse(readFileSync(join(dubs, f), 'utf8')); } catch {}
+            const [note, head] = AI[l] || AI.en;
+            const text = `${m.title || plan.title}\n\n${m.description || ''}\n\n${note}\n\n${head}:\n${creditLines}\n`;
+            writeFileSync(join(dir, `description-${l}.txt`), text);
+            const srt = join(dubs, `captions-${l}.srt`);
+            if (existsSync(srt)) writeFileSync(join(dir, `captions-${l}.srt`), readFileSync(srt));
+            all.push(`== ${l} — ${NAME_OF[l] || l} ==\nTitle: ${m.title || plan.title}\nSubtitles: captions-${l}.srt\n\n${text}`);
+        }
+        writeFileSync(join(dir, 'youtube.txt'), all.join('\n\n') + '\n');
+        log(`Заглавия, описания и субтитри: български + ${metas.map((f) => f.slice(5, 7)).join(', ')} (youtube.txt)`);
+    }
     const clips = used.filter((u) => u.used?.kind === 'video').length;
     log(`Готово: ${video} (${(statSync(video).size / 1048576).toFixed(1)} MB, ${(plan.total / 60).toFixed(1)} мин, ${used.length} кадъра: ${clips} клипа, ${used.length - clips} снимки)`);
     if (upload) {

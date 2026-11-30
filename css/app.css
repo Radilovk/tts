@@ -500,3 +500,7 @@ label.list-item { cursor: pointer; }
 .vd-actions .btn[data-vd="del"] { flex: 0 0 auto; }
 a.btn { text-decoration: none; color: inherit; display: inline-flex; align-items: center; justify-content: center; }
 .vd-video { width: 100%; margin-top: 10px; border-radius: var(--radius-sm); background: #000; aspect-ratio: 16 / 9; }
+
+.vd-cats { flex-wrap: wrap; }
+.vd-cats button { flex: 1 1 45%; }
+.vd-review { min-height: 55vh; margin-top: 8px; font-size: 15px; line-height: 1.55; }

@@ -57,9 +57,12 @@ if (cmd === 'take') {
         writeFileSync(file, JSON.stringify({
             topic: r.topic, text: r.text, title: r.title, voice: r.voice || 'Enceladus', style: r.style || 'clear',
             max_chars: r.maxChars || 0, upload: true, _job: { id: v.id, owner: v.owner },
+            // a topic: first only the text, for the owner's approval; an approved text: the video
+            // from exactly that text (no second edit), dubbed into the topic's languages
+            script_only: v.phase === 'script', approved: !!r.approved, category: r.category || '', languages: r.languages || [],
         }));
         appendFileSync(join('req', 'list.txt'), `${file}\n`);
-        await put(v, { status: 'running', progress: 'Пише се и се озвучава…' });
+        await put(v, { status: 'running', progress: v.phase === 'script' ? 'Пише се сценарият…' : 'Прави се видеото…' });
         console.log(`Видео от приложението: „${v.title}“ (${v.id})`);
         n = 1;
     } else console.log('Няма чакащи видеа от приложението.');
@@ -69,6 +72,19 @@ if (cmd === 'take') {
     const r = JSON.parse(readFileSync(reqFile, 'utf8'));
     if (!r._job) process.exit(0);
     const v = { id: r._job.id, owner: r._job.owner };
+    // the script phase: the text goes to the app for approval
+    if (r.script_only) {
+        const f = join(outDir, 'script.txt');
+        if (Number(code) === 0 && existsSync(f)) {
+            const title = existsSync(join(outDir, 'script-title.txt')) ? readFileSync(join(outDir, 'script-title.txt'), 'utf8').trim() : '';
+            const cost = existsSync(join(outDir, 'cost.txt')) ? Number(readFileSync(join(outDir, 'cost.txt'), 'utf8')) || 0 : 0;
+            await api(`/videos/${v.id}/script?o=${v.owner}`, { method: 'PUT', body: JSON.stringify({ title, text: readFileSync(f, 'utf8'), cost }) });
+            console.log('Отчетено: сценарият чака одобрение');
+        } else {
+            await put(v, { status: 'failed', progress: '', error: 'Сценарият не се написа — вижте лога на GitHub Actions.' });
+        }
+        process.exit(0);
+    }
     const link = join(outDir, 'link.txt');
     if (Number(code) === 0 && existsSync(link)) {
         let extra = {};
