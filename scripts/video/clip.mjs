@@ -70,3 +70,21 @@ export async function looksLikeJunk(frames, visual, log = () => {}) {
     return (await m.vis(await m.proc(imgs))).image_embeds.tolist().map(unit)
         .some((v) => { const m2 = Math.max(...junkEmb.map((j) => dot(v, j))) - dot(v, want); return m2 > JUNK_MARGIN; });
 }
+
+// A blank frame — film leader, an empty sheet, a plain wall — that the logo check does not catch
+// (the start of a real archive reel). Measured: a blank leader frame "blank sheet" +0.012 over
+// "a real scene"; real frames −0.012…−0.028. Used only together with a flat-picture check
+// (render.mjs), so a bright-field microscope view is not taken for blank.
+const BLANK = ['a blank sheet of paper', 'an empty plain surface with no picture'];
+let blankEmb = null;
+export async function looksBlank(frames, log = () => {}) {
+    const m = await load(log);
+    if (!m || !frames.length) return null;
+    if (!blankEmb) blankEmb = (await m.text(m.tok([...BLANK, 'a photo of a real scene'], { padding: true, truncation: true }))).text_embeds.tolist().map(unit);
+    const imgs = [];
+    for (const f of frames) { try { imgs.push(await m.t.RawImage.fromBlob(new Blob([f]))); } catch {} }
+    if (!imgs.length) return null;
+    const dot = (a, b) => a.reduce((s, x, k) => s + x * b[k], 0);
+    return (await m.vis(await m.proc(imgs))).image_embeds.tolist().map(unit)
+        .every((v) => Math.max(dot(v, blankEmb[0]), dot(v, blankEmb[1])) - dot(v, blankEmb[2]) > 0.006);
+}

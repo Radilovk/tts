@@ -21,3 +21,6 @@ capacitor-shell/
 # Wrangler local state
 server/.wrangler/
 .narrate-cache/
+
+# a local symlink to an installed CLIP package (tests); in CI it is a real folder (node_modules/ above)
+scripts/video/node_modules
