@@ -40,11 +40,12 @@ const { prepareLongText, planBlocks, narrateBlocks, geminiMaxBytes, RATE } = awa
 const { pcmToWav, GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_VOICE } = await import('../../js/engines.js');
 const { splitSentences } = await import('../../js/text.js');
 const { findPauses, alignSentences } = await import('../../js/align.js');
-const { setWriterLog, writeNarration, editForVoice, leftovers } = await import('../../js/writer.js');
+const { setWriterLog, writeNarration, editForVoice, leftovers, generate, SPOKEN_RULES, setUsageHook } = await import('../../js/writer.js');
+const { geminiCost } = await import('../../js/engines.js');
 const { SCENARIO } = await import('../../js/scenario.js');
 const { searchAll } = await import('./sources.mjs');
 const { ask, setLlmLog, llmStats } = await import('./llm.mjs');
-const { rankByClip } = await import('./clip.mjs');
+const { rankByClip, textSims } = await import('./clip.mjs');
 const { renderShard, finish } = await import('./render.mjs');
 
 // ---------- options ----------
@@ -57,7 +58,21 @@ for (let i = 0; i < argv.length; i++) {
     if (['no-ai-images', 'burn-subtitles', 'upload', 'no-review', 'keep', 'fast'].includes(k)) opt[k] = true;
     else opt[k] = argv[++i];
 }
-const KEY = process.env.GEMINI_API_KEY || '';
+let KEY = process.env.GEMINI_API_KEY || '';
+const FREE_KEY = process.env.GEMINI_FREE_KEY || '';
+// ---- what this video costs (paid key only; the free key costs nothing) ----
+// Text models, USD per 1M tokens (ai.google.dev/gemini-api/docs/pricing; 3.8 Flash at its price
+// until the end of 2026); the voice by geminiCost (js/engines.js)
+const TEXT_PRICE = (m) => /neon/.test(m) ? [3, 15] : /hydrogen/.test(m) ? [1.5, 7.5]
+    : /3\.8-flash/.test(m) ? (new Date() >= new Date('2027-01-01') ? [1.5, 7.5] : [0.75, 3.75]) : [1.5, 7.5];
+const spend = { text: 0, voice: 0, byModel: new Map() };
+setUsageHook(({ model, apiKey, inTokens, outTokens }) => {
+    if (!apiKey || apiKey === FREE_KEY) return;
+    const [i, o] = TEXT_PRICE(model);
+    const usd = (inTokens * i + outTokens * o) / 1e6;
+    spend.text += usd;
+    spend.byModel.set(model, (spend.byModel.get(model) || 0) + usd);
+});
 const keys = { pixabay: process.env.PIXABAY_API_KEY || '', pexels: process.env.PEXELS_API_KEY || '' };
 if (!KEY) { console.error('Липсва GEMINI_API_KEY.'); process.exit(2); }
 if (!opt._[0] && !opt.topic) { console.error('Дайте файл с текст или --topic "…".'); process.exit(1); }
@@ -80,6 +95,18 @@ const CHARS_PER_SEC = 15; // the narrator's pace (measured: 3528 characters in 3
 // ---------- 1. the text ----------
 let text = opt._[0] ? readFileSync(resolve(opt._[0]), 'utf8') : '';
 let title = opt.title || (opt._[0] ? basename(opt._[0], extname(opt._[0])) : '');
+// The paid key's credit may be spent (Google answers 402 "prepayment credits are depleted"):
+// a one-token request finds out before anything starts, and the free key does the work instead
+// (its daily quota is small: enough for a short video)
+if (FREE_KEY && KEY !== FREE_KEY) {
+    try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(KEY)}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ parts: [{ text: 'ok' }] }], generationConfig: { maxOutputTokens: 1 } }), signal: AbortSignal.timeout(20000),
+        });
+        if (r.status === 402) { KEY = FREE_KEY; process.env.GEMINI_API_KEY = FREE_KEY; log('⚠ Кредитът на платения ключ е изчерпан — продължавам с безплатния ключ (стига за кратко видео).'); }
+    } catch {}
+}
 const freeFirst = [process.env.GEMINI_FREE_KEY, KEY].filter(Boolean);
 if (opt.topic) {
     log(`Пиша по сценария: ${opt.topic}`);
@@ -105,12 +132,27 @@ if (opt.topic) {
     }
 }
 let paras = prepareLongText(text);
+// The length asked for. A text written from a topic was written FOR it (introduction, body,
+// finale — about 10% over): it is never cut, or the finale would be what is lost (it was: the
+// last paragraphs fell off and the film stopped mid-thought). A given text longer than asked is
+// cut at a paragraph, and Gemini writes one or two sentences that close it.
 const maxChars = Number(opt['max-chars']) || 0;
-if (maxChars) {
+if (maxChars && !opt.topic) {
     const keep = [];
     let n = 0;
     for (const p of paras) { if (n && n + p.length > maxChars) break; keep.push(p); n += p.length; }
-    paras = keep;
+    if (keep.length < paras.length) {
+        paras = keep;
+        try {
+            const r = await generate({
+                apiKey: KEY, task: 'edit', maxTokens: 2048, what: 'финал',
+                system: `Ти си редактор на документален разказ за глас на български. Получаваш началото на текст, който трябва да свърши тук. Напиши ЕДНО или ДВЕ изречения, които естествено затварят мисълта на последния абзац и дават усещане за завършек. Същият стил и тон, без нови факти, без обобщаващи клишета като „В заключение“. ${SPOKEN_RULES}\nВърни само изреченията.`,
+                prompt: paras.slice(-3).join('\n\n'),
+            });
+            const end = String(r.text || '').replace(/\s+/g, ' ').trim();
+            if (end && end.length < 600) { paras[paras.length - 1] += ` ${end}`; log(`Финал: ${end}`); }
+        } catch (e) { log(`  финалът не се дописа (${e.message})`); }
+    }
 }
 title ||= paras[0].slice(0, 60);
 const OUT = resolve(opt.out || join('out', slug(title)));
@@ -154,6 +196,7 @@ const voiceDone = (async () => {
             // 30 s at a time (the voice of a 10-min film costs ~0.15 $; speed matters more here)
             engine: 'gemini', voice: gemini.voice, voiceKey: Object.values(gemini).join('|'), gemini, apiKey: KEY,
             freeKey: '', cache, concurrency: 1, onIssue: (m) => log(`  ⚠ глас: ${m}`),
+            afterGemini: (r) => { if (KEY !== FREE_KEY) spend.voice += geminiCost(gemini.model, r.inTokens || 0, r.outTokens || 0); },
         });
         const idx = blockSents[b];
         const step = Math.round(RATE / 8000);
@@ -392,24 +435,67 @@ async function fastSelect() {
     const withT = (await Promise.all(poolAll.map(async (c) => { const th = await thumbOf(c.thumb); return th && { ...c, thumbUrl: c.thumb, data: th.data }; }))).filter(Boolean);
     log(`Бързо: ${withT.length} кадъра за преглед (${Math.round((Date.now() - t) / 1000)} с)`);
     const byId = new Map(withT.map((c) => [c.id, c]));
-    // 3. scenes in order of how specific their own results are; each takes its best unused clip,
-    // from its own search first, then from the whole pool
+    // 3. each scene takes its best unused clip — from its own search first, then from the pool.
+    // A frame that looks more like a typical wrong pick than like the scene steps back: CLIP
+    // likes colourful abstractions (ink in water, smoke, glitter) and modern footage for any
+    // soldier or doctor — measured in a real 40-min test
+    const NEG = ['abstract colourful ink or smoke in water', '3D computer graphics animation', 'modern contemporary people, uniforms and equipment'];
+    const abstractScene = (s) => /\b(abstract|ink|smoke|animation|3d|graphic|illustration|particles|glow)\b/i.test(s.visual);
+    const past = (s) => !!s.era && !/^any$/i.test(s.era);
+    const adjust = async (s, list) => {
+        if (!list.length) return list;
+        const sims = await textSims(NEG, list, log).catch(() => null);
+        if (!sims) return list;
+        return list.map((c, k) => {
+            const bad = Math.max(abstractScene(s) ? -1 : Math.max(sims[k][0], sims[k][1]), past(s) ? sims[k][2] : -1);
+            return { ...c, clip: c.clip - Math.max(0, bad - c.clip) };
+        }).sort((a, b) => b.clip - a.clip);
+    };
     for (const s of scenes) {
         const dur = Math.min(s.end - s.start, MAX_SHOT);
         const fits = (c) => !used.has(c.id) && (!c.duration || c.duration >= dur / 1.6 + 2);
         const mine = (own.get(s) || []).map((c) => byId.get(c.id)).filter((c) => c && fits(c));
-        let ranked = (await rankByClip(s.visual, mine, log).catch(() => null)) || [];
+        let ranked = await adjust(s, (await rankByClip(s.visual, mine, log).catch(() => null)) || []);
         // the pool only when the scene's own search has nothing good, and only clearly better clips
         // from it (a test took "cars on a motorway" for "an old ambulance" from the pool)
         if (!ranked.length || ranked[0].clip < CLIP_OK + 0.03) {
             const top = ranked[0]?.clip || 0;
-            const all = ((await rankByClip(s.visual, withT.filter(fits), log).catch(() => null)) || []).filter((c) => c.clip >= Math.max(CLIP_OK + 0.04, top + 0.02));
+            const all = (await adjust(s, (await rankByClip(s.visual, withT.filter(fits), log).catch(() => null)) || [])).filter((c) => c.clip >= Math.max(CLIP_OK + 0.04, top + 0.02));
             ranked = [...ranked, ...all].sort((a, b) => b.clip - a.clip);
         }
-        const pick = [...new Map(ranked.filter((c) => c.clip >= CLIP_OK).map((c) => [c.id, c])).values()].slice(0, 3)
-            .map(({ data, thumbUrl, ...c }) => ({ ...c, score: Math.round(c.clip * 100) / 10 }));
+        const uniq = [...new Map(ranked.map((c) => [c.id, c])).values()];
+        s.shortlist = uniq.slice(0, SHOW).map(({ data, thumbUrl, ...c }) => c);     // for the second look
+        const pick = uniq.filter((c) => c.clip >= CLIP_OK).slice(0, 3).map(({ data, thumbUrl, ...c }) => ({ ...c, score: Math.round(c.clip * 100) / 10 }));
         s.assets = pick;
         if (pick[0]) used.add(pick[0].id);
+    }
+    // 4. the hybrid: the vision model looks again only where CLIP was least sure — the lowest
+    // third of the scenes by score (and those with nothing) — four scenes per request, in parallel
+    const unsure = [...scenes].sort((a, b) => (a.assets[0]?.clip ?? -1) - (b.assets[0]?.clip ?? -1)).slice(0, Math.ceil(scenes.length / 3)).filter((s) => s.shortlist?.length);
+    if (unsure.length) {
+        const t2 = Date.now();
+        for (const s of unsure) if (s.assets[0]) used.delete(s.assets[0].id);      // its own pick may stay or go
+        const items = (await Promise.all(unsure.map(async (scene) => {
+            const cands = (await Promise.all(scene.shortlist.filter((c) => !used.has(c.id)).map(async (c) => { const th = await thumbOf(c.thumb); return th && { ...c, t: th }; }))).filter(Boolean);
+            return cands.length ? { scene, cands } : null;
+        }))).filter(Boolean);
+        const res = await judgeAll(items);
+        let changed = 0;
+        items.forEach(({ scene }, k) => {
+            const r = res[k];
+            const p = r?.pick && r.pick.score >= 4 && !used.has(r.pick.id) ? r.pick : null;
+            if (p) {
+                if (p.id !== scene.assets[0]?.id) changed++;
+                const second = r.second && r.second.score >= 5 && !used.has(r.second.id) && r.second.id !== p.id ? [r.second] : [];
+                scene.assets = [p, ...second, ...scene.assets.filter((a) => a.id !== p.id && a.id !== r.second?.id)].slice(0, 3);
+            } else if (r && !(r.pick?.score >= 4)) {
+                // the model found none of them fitting: CLIP's pick stays only if nothing better exists
+                scene.assets = scene.assets.filter((a) => !used.has(a.id));
+            }
+            if (scene.assets[0]) used.add(scene.assets[0].id);
+        });
+        for (const s of unsure) if (s.assets[0]) used.add(s.assets[0].id);
+        log(`Втори поглед (модел): ${items.length} несигурни сцени, сменени ${changed} (${Math.round((Date.now() - t2) / 1000)} с)`);
     }
     log(`Кадри (бързо): ${scenes.filter((s) => s.assets.length).length} от ${scenes.length} сцени (${Math.round((Date.now() - t) / 1000)} с, ${el()})`);
 }
@@ -511,6 +597,12 @@ writeFileSync(join(OUT, 'scenes.json'), JSON.stringify(shots.map((s) => ({ start
 const clipsN = shots.filter((s) => s.assets[0]?.kind === 'video').length;
 log(`План: ${shots.length} кадъра (${clipsN} клипа, ${shots.length - clipsN} снимки), ${(total / 60).toFixed(1)} мин (${el()})`);
 log(`Модели: ${llmStats()}`);
+// The real cost of this video on the paid key, from the tokens Google reported
+{
+    const parts = [...spend.byModel.entries()].map(([m, v]) => `${m} ${v.toFixed(2)} $`).join(', ');
+    log(`Цена (платен ключ): ${(spend.text + spend.voice).toFixed(2)} $ — текст ${spend.text.toFixed(2)} $${parts ? ` (${parts})` : ''}, глас ${spend.voice.toFixed(2)} $`);
+    writeFileSync(join(OUT, 'cost.txt'), `${(spend.text + spend.voice).toFixed(3)}\n`);
+}
 // how many machines the render should use: ~1 per 6 minutes of film, 1–8
 writeFileSync(join(OUT, 'shards.txt'), String(Math.max(1, Math.min(8, Math.ceil(total / 360)))));
 
