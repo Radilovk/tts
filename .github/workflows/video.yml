@@ -48,6 +48,7 @@ jobs:
     timeout-minutes: 60
     outputs:
       count: ${{ steps.req.outputs.count }}
+      video: ${{ steps.stage.outputs.video }}
       shards: ${{ steps.shards.outputs.list }}
       n: ${{ steps.shards.outputs.n }}
     steps:
@@ -127,18 +128,33 @@ jobs:
             if (r.max_chars) a.push("--max-chars", String(r.max_chars));
             if (r.burn_subtitles) a.push("--burn-subtitles");
             if ((r.mode || "fast") === "fast") a.push("--fast");
+            if (r.category) a.push("--category", r.category);
+            // an approved script is used exactly as approved (no second edit)
+            if (r.approved) a.push("--no-review");
+            // a topic from the app: first only the script, for approval in the app
+            a.push("--stage", r.script_only ? "script" : "plan");
+            fs.writeFileSync("req/stage.txt", r.script_only ? "script" : "video");
             fs.writeFileSync("req/args.json", JSON.stringify(a));' "$f"
           mkdir -p out/plan
           cp "$f" out/plan/request.json
           node -e '
             const { spawnSync } = require("child_process");
             const a = JSON.parse(require("fs").readFileSync("req/args.json", "utf8"));
-            const r = spawnSync("node", ["scripts/video/make-video.mjs", ...a, "--stage", "plan", "--out", "out/plan"], { stdio: "inherit" });
+            const r = spawnSync("node", ["scripts/video/make-video.mjs", ...a, "--out", "out/plan"], { stdio: "inherit" });
             process.exit(r.status ?? 1);'
+
+      # The script phase: the text goes to the app for approval; no video is made yet
+      - name: Send the script for approval
+        id: stage
+        if: steps.req.outputs.count != '0'
+        run: |
+          st=$(cat req/stage.txt 2>/dev/null || echo video)
+          echo "video=$([ "$st" = script ] && echo false || echo true)" >> "$GITHUB_OUTPUT"
+          if [ "$st" = script ]; then node scripts/video/queue.mjs report "$(head -1 req/list.txt)" out/plan 0; fi
 
       - name: Machines for the render
         id: shards
-        if: steps.req.outputs.count != '0'
+        if: steps.req.outputs.count != '0' && steps.stage.outputs.video == 'true'
         run: |
           n=$(cat out/plan/shards.txt)
           echo "n=$n" >> "$GITHUB_OUTPUT"
@@ -146,7 +162,7 @@ jobs:
           echo "Рендиране на $n машини"
 
       - uses: actions/upload-artifact@v4
-        if: steps.req.outputs.count != '0'
+        if: steps.req.outputs.count != '0' && steps.stage.outputs.video == 'true'
         with:
           name: plan
           path: |
@@ -164,7 +180,7 @@ jobs:
 
   render:
     needs: plan
-    if: needs.plan.outputs.count != '0'
+    if: needs.plan.outputs.count != '0' && needs.plan.outputs.video == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -198,7 +214,7 @@ jobs:
 
   finish:
     needs: [plan, render]
-    if: always() && needs.plan.outputs.count != '0' && needs.plan.result == 'success'
+    if: always() && needs.plan.outputs.count != '0' && needs.plan.outputs.video == 'true' && needs.plan.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

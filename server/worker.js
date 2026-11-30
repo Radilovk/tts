@@ -39,6 +39,11 @@
 //   GET    /videos/:id/request           → the request (the runner)
 //   PUT    /videos/:id?o=                → state: status, progress, url, error, title (the runner)
 //   DELETE /videos/:id                   → forget a video
+// A video from a topic goes in two phases: first the text alone ('script'), which the owner reads,
+// edits and approves in the app; only then the video ('video'):
+//   PUT    /videos/:id/script?o=        → the written text { title, text } (the runner) → status 'script'
+//   GET    /videos/:id/script           → { title, text } (the owner, to read and edit)
+//   POST   /videos/:id/approve          → { title, text } → status 'queued', phase 'video', the workflow starts
 //
 // Google HD free characters (the app stops Google HD before they run out):
 //   GET  /usage                          → { month, cloud: { tier: chars } } for the key in X-Rz-Key
@@ -564,7 +569,18 @@ async function jobs(req, env, id, sub) {
 // Each video is paid for by the owner's Gemini key (voice, writing, scenes): a few per day.
 const VIDEO_ACTIVE_MAX = 2;          // queued or being made at once, per key
 const VIDEO_DAY_MAX = 6;             // requested in 24 h, per key
-const VIDEO_FIELDS = ['status', 'progress', 'url', 'error', 'title', 'minutes', 'shots'];
+const VIDEO_FIELDS = ['status', 'progress', 'url', 'error', 'title', 'minutes', 'shots', 'phase', 'cost', 'languages'];
+// languages the video is dubbed into (besides Bulgarian), by topic — see README (Видео → езици)
+const VIDEO_LANGS = { health: ['en', 'de', 'es'], science: ['en', 'de', 'es', 'fr'], politics: ['en'], 'politics-bg': [] };
+
+function startVideoWorkflow(env, ctx) {
+    if (!env.GH_TOKEN) return;
+    ctx.waitUntil(fetch(`https://api.github.com/repos/${RUNNER_REPO}/actions/workflows/video.yml/dispatches`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${env.GH_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'razkazvach-library', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ref: env.GH_REF || 'main', inputs: { queue: 'true' } }),
+    }).catch(() => {}));
+}
 
 async function videoList(env, owner) {
     const out = [];
@@ -602,24 +618,22 @@ async function videos(req, env, ctx, id, sub) {
         }
         const vid = crypto.randomUUID().replace(/-/g, '').slice(0, 20);
         const now = Date.now();
+        const category = VIDEO_LANGS[d.category] ? d.category : 'science';
+        const languages = Array.isArray(d.languages) ? d.languages.map((x) => cleanStr(x, 5)).filter((x) => /^[a-z]{2}$/.test(x)).slice(0, 8) : VIDEO_LANGS[category];
         const request = {
             topic, text, title: cleanStr(d.title, 200), maxChars: Math.max(0, Math.min(60000, Number(d.maxChars) || 0)),
-            voice: cleanStr(d.voice, 40), style: cleanStr(d.style, 40),
+            voice: cleanStr(d.voice, 40), style: cleanStr(d.style, 40), category, languages,
         };
+        // a topic is written first and waits for the owner's approval; a given text goes straight to video
+        const phase = topic && !text ? 'script' : 'video';
         const state = {
-            id: vid, created: now, updated: now, status: 'queued', title: request.title || topic.slice(0, 120) || text.slice(0, 80),
+            id: vid, created: now, updated: now, status: 'queued', phase, category, languages, title: request.title || topic.slice(0, 120) || text.slice(0, 80),
             topic: topic.slice(0, 200), chars: text.length, maxChars: request.maxChars, progress: '', url: '', error: '',
         };
         await env.AUDIO.put(`v/b/${owner}/${vid}`, JSON.stringify(request), { httpMetadata: { contentType: 'application/json' } });
         await env.AUDIO.put(`v/s/${owner}/${vid}`, JSON.stringify(state), { httpMetadata: { contentType: 'application/json' } });
-        // Start the workflow now instead of at its next 10-minute look (optional token)
-        if (env.GH_TOKEN) {
-            ctx.waitUntil(fetch(`https://api.github.com/repos/${RUNNER_REPO}/actions/workflows/video.yml/dispatches`, {
-                method: 'POST',
-                headers: { Authorization: `Bearer ${env.GH_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'razkazvach-library', 'Content-Type': 'application/json' },
-                body: JSON.stringify({ ref: env.GH_REF || 'main', inputs: { queue: 'true' } }),
-            }).catch(() => {}));
-        }
+        // Start the workflow now (GH_TOKEN); nothing runs on a timer
+        startVideoWorkflow(env, ctx);
         return json(req, state);
     }
     if (!owner) return json(req, { error: 'owner' }, 400);
@@ -630,6 +644,41 @@ async function videos(req, env, ctx, id, sub) {
     }
     const obj = await env.AUDIO.get(`v/s/${owner}/${id}`);
     if (!obj) return json(req, { error: 'not found' }, 404);
+    // ---- the script phase ----
+    if (sub === '/script' || sub === '/approve') {
+        const bodyObj = await env.AUDIO.get(`v/b/${owner}/${id}`);
+        const request = bodyObj ? await bodyObj.json() : {};
+        const st = await obj.json();
+        const save = async () => {
+            st.updated = Date.now();
+            await env.AUDIO.put(`v/b/${owner}/${id}`, JSON.stringify(request), { httpMetadata: { contentType: 'application/json' } });
+            await env.AUDIO.put(`v/s/${owner}/${id}`, JSON.stringify(st), { httpMetadata: { contentType: 'application/json' } });
+        };
+        if (sub === '/script' && req.method === 'GET') return json(req, { title: request.scriptTitle || st.title, text: request.script || '' });
+        let d = {};
+        try { d = await req.json(); } catch { return json(req, { error: 'bad json' }, 400); }
+        const text = String(d.text || '').slice(0, 80000).trim();
+        if (sub === '/script' && req.method === 'PUT') {
+            if (!runner) return json(req, { error: 'forbidden' }, 403);
+            request.script = text;
+            request.scriptTitle = cleanStr(d.title, 200);
+            Object.assign(st, { status: 'script', phase: 'review', progress: '', title: request.scriptTitle || st.title, chars: text.length, cost: Number(d.cost) || 0 });
+            await save();
+            return json(req, st);
+        }
+        if (sub === '/approve' && req.method === 'POST') {
+            if (runner) return json(req, { error: 'forbidden' }, 403);
+            if (st.status !== 'script') return json(req, { error: 'Няма сценарий за одобрение.' }, 409);
+            if (text.length < 200) return json(req, { error: 'Текстът е твърде кратък.' }, 400);
+            // the approved (perhaps edited) text is what the video is made from
+            Object.assign(request, { text, title: cleanStr(d.title, 200) || request.scriptTitle || st.title, approved: true });
+            Object.assign(st, { status: 'queued', phase: 'video', title: request.title, chars: text.length, progress: '' });
+            await save();
+            startVideoWorkflow(env, ctx);
+            return json(req, st);
+        }
+        return json(req, { error: 'method' }, 405);
+    }
     if (!sub && req.method === 'GET') return new Response(obj.body, { headers: { ...cors(req), 'Content-Type': 'application/json' } });
     if (!sub && req.method === 'PUT') {
         if (!runner) return json(req, { error: 'forbidden' }, 403);
@@ -670,7 +719,7 @@ export default {
             if (path === '/usage') return usage(req, env);
             m = path.match(/^\/jobs(?:\/([0-9a-f]{20})(\/book)?)?$/);
             if (m) return jobs(req, env, m[1], m[2]);
-            m = path.match(/^\/videos(?:\/([0-9a-f]{20})(\/request)?)?$/);
+            m = path.match(/^\/videos(?:\/([0-9a-f]{20})(\/request|\/script|\/approve)?)?$/);
             if (m) return videos(req, env, ctx, m[1], m[2]);
             m = path.match(/^\/files(?:\/([0-9a-f]{20}))?$/);
             if (m) return files(req, env, m[1]);

@@ -8,6 +8,8 @@
 //   --stage plan       само планът (глас + кадри) → <out>/plan.json; рендирането — scripts/video/render.mjs
 //                      (така GitHub Actions рендира на няколко машини наведнъж)
 //   --shards N         при пълен локален ход: на колко части да се рендира (по подразбиране 1)
+//   --stage script     само текстът по темата → <out>/script.txt (+ script-title.txt) — за одобрение преди видеото
+//   --category health|science|politics|politics-bg   темата (правила за писане, езици за дублаж)
 //
 // Keys (environment / GitHub secrets): GEMINI_API_KEY (voice, writing, scenes); GEMINI_FREE_KEY,
 // OPENROUTER_API_KEY, CLOUDFLARE_* (free models for choosing shots — scripts/video/llm.mjs);
@@ -108,9 +110,21 @@ if (FREE_KEY && KEY !== FREE_KEY) {
     } catch {}
 }
 const freeFirst = [process.env.GEMINI_FREE_KEY, KEY].filter(Boolean);
+// Health topics (anti-aging, nutrition): YouTube removes content that contradicts health authorities
+// and pays nothing for unproven remedies — so the writer reports what research shows, names the
+// kind of evidence, and gives no medical advice (support.google.com/youtube/answer/13813322)
+const CATEGORY = String(opt.category || '').toLowerCase();
+const HEALTH_RULES = `
+
+ЗДРАВНА ТЕМА — ЗАДЪЛЖИТЕЛНИ ПРАВИЛА:
+- Разказвай какво показват научните изследвания и колко са сигурни: голямо клинично изпитване, наблюдение на хора, опит с животни или клетки — казвай кое е кое.
+- Нищо не „лекува“, „спира стареенето“ или „гарантира“; без препоръки за лечение, дозировки и спиране на лекарства. Без противоречие с позициите на здравните власти.
+- Когато доказателствата са слаби или спорни, кажи го ясно. Където е уместно — „обсъдете с лекар“.
+- Имената на изследователи и институции — само когато са сигурни.`;
+const scenarioFor = CATEGORY === 'health' ? SCENARIO + HEALTH_RULES : SCENARIO;
 if (opt.topic) {
     log(`Пиша по сценария: ${opt.topic}`);
-    const w = await writeNarration({ apiKey: KEY, mode: 'topic', input: opt.topic, scenario: SCENARIO, minChars: Number(opt['max-chars']) || 25000, onProgress: (f, l) => l && process.stdout.write(`\r  ${l.slice(0, 90).padEnd(90)}`) });
+    const w = await writeNarration({ apiKey: KEY, mode: 'topic', input: opt.topic, scenario: scenarioFor, minChars: Number(opt['max-chars']) || 25000, onProgress: (f, l) => l && process.stdout.write(`\r  ${l.slice(0, 90).padEnd(90)}`) });
     process.stdout.write('\n');
     text = w.text;
     title ||= w.title;
@@ -124,6 +138,17 @@ if (opt.topic) {
             for (const apiKey of freeFirst) { try { ps[i] = (await editForVoice({ apiKey, text: p })).text; break; } catch {} }
         });
         text = ps.join('\n\n');
+    }
+    // --stage script: the text goes to the owner for approval before anything is spent on the video
+    if (opt.stage === 'script') {
+        const out = resolve(opt.out || join('out', slug(title)));
+        mkdirSync(out, { recursive: true });
+        writeFileSync(join(out, 'script.txt'), text.trim() + '\n');
+        writeFileSync(join(out, 'script-title.txt'), String(title || '').trim() + '\n');
+        log(`Сценарий за одобрение: „${title}“, ${text.length} знака → ${join(out, 'script.txt')}`);
+        log(`Цена (платен ключ): ${(spend.text + spend.voice).toFixed(2)} $`);
+        writeFileSync(join(out, 'cost.txt'), `${(spend.text + spend.voice).toFixed(3)}\n`);
+        process.exit(0);
     }
 } else if (!opt['no-review']) {
     log('Редакция за глас…');
@@ -588,6 +613,8 @@ writeFileSync(join(OUT, 'captions.srt'), sentences.map((s, i) => `${i + 1}\n${ts
 const intro = paras.find((p) => p.length > 120) || paras[0];
 const keep = (a) => ({ kind: a.kind, url: a.url, duration: a.duration || 0, source: a.source, page: a.page, author: a.author, license: a.license, score: a.score, why: a.why, reserve: !!a.reserve, broad: !!a.broad });
 const plan = {
+    category: CATEGORY, lang: 'bg',
+    sentences: sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i), para: !!s.paraStart })),
     res: FAST ? 720 : 1080, crf: FAST ? 28 : 21, mode: FAST ? 'fast' : 'quality',
     title, total, intro: `${intro.slice(0, 400)}${intro.length > 400 ? '…' : ''}`, burnSubtitles: !!opt['burn-subtitles'],
     shots: shots.map((s) => ({ start: s.start, end: s.end, frames: s.frames, dipIn: !!s.dipIn, dipOut: !!s.dipOut, visual: s.visual, assets: s.assets.filter((a) => a.url).map(keep) })),
