@@ -40,7 +40,8 @@ const { prepareLongText, planBlocks, narrateBlocks, geminiMaxBytes, RATE } = awa
 const { pcmToWav, GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_VOICE } = await import('../../js/engines.js');
 const { splitSentences } = await import('../../js/text.js');
 const { findPauses, alignSentences } = await import('../../js/align.js');
-const { setWriterLog, writeNarration, editForVoice, leftovers, generate, SPOKEN_RULES } = await import('../../js/writer.js');
+const { setWriterLog, writeNarration, editForVoice, leftovers, generate, SPOKEN_RULES, setUsageHook } = await import('../../js/writer.js');
+const { geminiCost } = await import('../../js/engines.js');
 const { SCENARIO } = await import('../../js/scenario.js');
 const { searchAll } = await import('./sources.mjs');
 const { ask, setLlmLog, llmStats } = await import('./llm.mjs');
@@ -57,7 +58,21 @@ for (let i = 0; i < argv.length; i++) {
     if (['no-ai-images', 'burn-subtitles', 'upload', 'no-review', 'keep', 'fast'].includes(k)) opt[k] = true;
     else opt[k] = argv[++i];
 }
-const KEY = process.env.GEMINI_API_KEY || '';
+let KEY = process.env.GEMINI_API_KEY || '';
+const FREE_KEY = process.env.GEMINI_FREE_KEY || '';
+// ---- what this video costs (paid key only; the free key costs nothing) ----
+// Text models, USD per 1M tokens (ai.google.dev/gemini-api/docs/pricing; 3.8 Flash at its price
+// until the end of 2026); the voice by geminiCost (js/engines.js)
+const TEXT_PRICE = (m) => /neon/.test(m) ? [3, 15] : /hydrogen/.test(m) ? [1.5, 7.5]
+    : /3\.8-flash/.test(m) ? (new Date() >= new Date('2027-01-01') ? [1.5, 7.5] : [0.75, 3.75]) : [1.5, 7.5];
+const spend = { text: 0, voice: 0, byModel: new Map() };
+setUsageHook(({ model, apiKey, inTokens, outTokens }) => {
+    if (!apiKey || apiKey === FREE_KEY) return;
+    const [i, o] = TEXT_PRICE(model);
+    const usd = (inTokens * i + outTokens * o) / 1e6;
+    spend.text += usd;
+    spend.byModel.set(model, (spend.byModel.get(model) || 0) + usd);
+});
 const keys = { pixabay: process.env.PIXABAY_API_KEY || '', pexels: process.env.PEXELS_API_KEY || '' };
 if (!KEY) { console.error('Липсва GEMINI_API_KEY.'); process.exit(2); }
 if (!opt._[0] && !opt.topic) { console.error('Дайте файл с текст или --topic "…".'); process.exit(1); }
@@ -80,6 +95,18 @@ const CHARS_PER_SEC = 15; // the narrator's pace (measured: 3528 characters in 3
 // ---------- 1. the text ----------
 let text = opt._[0] ? readFileSync(resolve(opt._[0]), 'utf8') : '';
 let title = opt.title || (opt._[0] ? basename(opt._[0], extname(opt._[0])) : '');
+// The paid key's credit may be spent (Google answers 402 "prepayment credits are depleted"):
+// a one-token request finds out before anything starts, and the free key does the work instead
+// (its daily quota is small: enough for a short video)
+if (FREE_KEY && KEY !== FREE_KEY) {
+    try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(KEY)}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ parts: [{ text: 'ok' }] }], generationConfig: { maxOutputTokens: 1 } }), signal: AbortSignal.timeout(20000),
+        });
+        if (r.status === 402) { KEY = FREE_KEY; process.env.GEMINI_API_KEY = FREE_KEY; log('⚠ Кредитът на платения ключ е изчерпан — продължавам с безплатния ключ (стига за кратко видео).'); }
+    } catch {}
+}
 const freeFirst = [process.env.GEMINI_FREE_KEY, KEY].filter(Boolean);
 if (opt.topic) {
     log(`Пиша по сценария: ${opt.topic}`);
@@ -169,6 +196,7 @@ const voiceDone = (async () => {
             // 30 s at a time (the voice of a 10-min film costs ~0.15 $; speed matters more here)
             engine: 'gemini', voice: gemini.voice, voiceKey: Object.values(gemini).join('|'), gemini, apiKey: KEY,
             freeKey: '', cache, concurrency: 1, onIssue: (m) => log(`  ⚠ глас: ${m}`),
+            afterGemini: (r) => { if (KEY !== FREE_KEY) spend.voice += geminiCost(gemini.model, r.inTokens || 0, r.outTokens || 0); },
         });
         const idx = blockSents[b];
         const step = Math.round(RATE / 8000);
@@ -569,6 +597,12 @@ writeFileSync(join(OUT, 'scenes.json'), JSON.stringify(shots.map((s) => ({ start
 const clipsN = shots.filter((s) => s.assets[0]?.kind === 'video').length;
 log(`План: ${shots.length} кадъра (${clipsN} клипа, ${shots.length - clipsN} снимки), ${(total / 60).toFixed(1)} мин (${el()})`);
 log(`Модели: ${llmStats()}`);
+// The real cost of this video on the paid key, from the tokens Google reported
+{
+    const parts = [...spend.byModel.entries()].map(([m, v]) => `${m} ${v.toFixed(2)} $`).join(', ');
+    log(`Цена (платен ключ): ${(spend.text + spend.voice).toFixed(2)} $ — текст ${spend.text.toFixed(2)} $${parts ? ` (${parts})` : ''}, глас ${spend.voice.toFixed(2)} $`);
+    writeFileSync(join(OUT, 'cost.txt'), `${(spend.text + spend.voice).toFixed(3)}\n`);
+}
 // how many machines the render should use: ~1 per 6 minutes of film, 1–8
 writeFileSync(join(OUT, 'shards.txt'), String(Math.max(1, Math.min(8, Math.ceil(total / 360)))));
 

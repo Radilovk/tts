@@ -54,7 +54,9 @@ export const TASKS = {
     plan: { models: ['gemini-4-neon', 'gemini-4-hydrogen', 'gemini-3.8-flash'], thinking: 'medium', label: 'план' },
     write: { models: ['gemini-4-neon', 'gemini-4-hydrogen', 'gemini-3.8-flash'], thinking: 'medium', label: 'писане' },
     edit: { models: ['gemini-4-hydrogen', 'gemini-3.8-flash'], thinking: 'medium', label: 'редакция' },
-    scenes: { models: ['gemini-4-neon', 'gemini-4-hydrogen', 'gemini-3.8-flash'], thinking: 'medium', label: 'сцени' },
+    // scenes: structured English JSON — Flash (0.75/3.75 $ per 1M until 2027, 4x below Neon); Neon was
+    // the largest cost of a 40-min test video (~1.40 $)
+    scenes: { models: ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-4-neon'], thinking: 'medium', label: 'сцени' },
     look: { models: ['gemini-4-hydrogen', 'gemini-3.8-flash'], thinking: 'low', label: 'подбор на кадър' },
 };
 export const WRITER_FALLBACK = 'gemini-4-hydrogen';
@@ -120,6 +122,9 @@ const noThinkingLevel = new Set();
 // answer shows its real cause: the model, a retry, a 429, a stall.
 let logFn = null;
 export function setWriterLog(fn) { logFn = fn; }
+// Every answered request, for a cost count: ({ model, apiKey, inTokens, outTokens }) => void
+let usageFn = null;
+export function setUsageHook(fn) { usageFn = fn; }
 const log = (m) => { try { logFn?.(m); } catch {} };
 
 const FIRST_MS = 150000;    // until the first chunk (a deep think may take a while)
@@ -224,6 +229,7 @@ export async function generate({ apiKey, task = 'write', model: override = '', s
             try {
                 const r = await streamOnce(url, body(thinking), signal, (n, thinkingNow) => onDelta?.(n, thinkingNow, model));
                 log(`${name}: ${((Date.now() - t0) / 1000).toFixed(0)} сек., ${r.text.length} знака, ${r.outTokens} токена${tries > 1 ? `, опит ${tries}` : ''}`);
+                try { usageFn?.({ model, apiKey, inTokens: r.inTokens || 0, outTokens: r.outTokens || 0 }); } catch {}
                 return { ...r, model };
             } catch (e) {
                 log(`${name}: ${((Date.now() - t0) / 1000).toFixed(0)} сек. — ${e.message}`);
