@@ -613,7 +613,7 @@ writeFileSync(join(OUT, 'captions.srt'), sentences.map((s, i) => `${i + 1}\n${ts
 const intro = paras.find((p) => p.length > 120) || paras[0];
 const keep = (a) => ({ kind: a.kind, url: a.url, duration: a.duration || 0, source: a.source, page: a.page, author: a.author, license: a.license, score: a.score, why: a.why, reserve: !!a.reserve, broad: !!a.broad });
 const plan = {
-    category: CATEGORY, lang: 'bg',
+    category: CATEGORY, lang: 'bg', voice: gemini.voice, style: gemini.style,
     sentences: sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i), para: !!s.paraStart })),
     res: FAST ? 720 : 1080, crf: FAST ? 28 : 21, mode: FAST ? 'fast' : 'quality',
     title, total, intro: `${intro.slice(0, 400)}${intro.length > 400 ? '…' : ''}`, burnSubtitles: !!opt['burn-subtitles'],
