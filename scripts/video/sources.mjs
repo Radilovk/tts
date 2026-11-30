@@ -6,7 +6,10 @@
 // Footage first: Pixabay and Pexels (key), and without a key Wikimedia Commons video (archival
 // films, newsreels, microscopy, lectures — history and science), Internet Archive (public-domain
 // collections only: Prelinger, FedFlix, Universal Newsreels — history), NASA video, and
-// ESA/Hubble, ESA/Webb and ESO (CC BY 4.0 — space and physics). Photos (only when no footage fits): Wikimedia Commons, NASA, Openverse. With a free key (GitHub
+// ESA/Hubble, ESA/Webb and ESO (CC BY 4.0 — space and physics), Europeana (period film, key).
+// Photos (only when no footage fits): Wikimedia Commons, NASA, Library of Congress, Europeana,
+// Smithsonian (key), Openverse. Europeana (EUROPEANA_API_KEY) and Smithsonian (SMITHSONIAN_API_KEY,
+// api.data.gov) keys are free. With a free key (GitHub
 // secret): Pixabay (PIXABAY_API_KEY — photos and videos, no attribution required, results
 // kept 24 h), Pexels (PEXELS_API_KEY — attribution link to Pexels). Search parameters
 // follow MoneyPrinterTurbo (harry0703/MoneyPrinterTurbo, MIT): landscape, at least the
@@ -254,6 +257,71 @@ export const esaHubble = (q) => spaceSite(SPACE_SITES[0], q);
 export const esaWebb = (q) => spaceSite(SPACE_SITES[1], q);
 export const eso = (q) => spaceSite(SPACE_SITES[2], q);
 
+// ---- Europeana (EUROPEANA_API_KEY, free): Europe's archives, libraries and museums ----
+// Period film (e.g. the German Federal Archives' WWI reels as plain MP4) and photographs. Only
+// public domain, CC0 and CC BY: a share-alike or non-commercial item would bind the whole video.
+// Only direct files (a link to Vimeo or a viewer page cannot be cut).
+const OPEN_RIGHTS = /publicdomain\/(mark|zero)|licenses\/by\/\d/;
+const RIGHTS_NAME = (r) => /publicdomain\/mark/.test(r) ? 'Public domain' : /publicdomain\/zero/.test(r) ? 'CC0' : `CC BY ${r.match(/by\/([\d.]+)/)?.[1] || ''}`.trim();
+export async function europeana(query, kind, key) {
+    if (!key) return [];
+    const p = new URLSearchParams({ wskey: key, query, media: 'true', reusability: 'open', qf: `TYPE:${kind === 'video' ? 'VIDEO' : 'IMAGE'}`, rows: '15', profile: 'rich' });
+    const d = await getJson(`https://api.europeana.eu/record/v2/search.json?${p}`);
+    return (d.items || []).flatMap((it) => {
+        // (an IIIF image comes as a 512-px preview: ask for the full size)
+        const url = String(it.edmIsShownBy?.[0] || '').replace(/^http:/, 'https:').replace(/(iiif.*\/full\/)\d+,\d*\//, '$1max/');
+        const rights = String(it.rights?.[0] || '');
+        if (!url || !OPEN_RIGHTS.test(rights)) return [];
+        if (kind === 'video' ? !/\.(mp4|m4v|mov|webm)(\?|$)/i.test(url) : !/\.(jpe?g|png|tiff?)(\?|$)|\/iiif\//i.test(url)) return [];
+        const title = strip(it.dcTitleLangAware?.en?.[0] || it.title?.[0] || '').slice(0, 80);
+        return [{
+            id: `europeana-${it.id}`, source: 'Europeana', kind, url,
+            thumb: it.edmPreview?.[0] || url, width: 0, height: 0,
+            author: [it.dataProvider?.[0], title].filter(Boolean).join(' — ').slice(0, 120),
+            page: String(it.guid || '').replace(/\?.*$/, ''), license: RIGHTS_NAME(rights),
+        }];
+    });
+}
+
+// ---- Library of Congress (no key): historical photographs with no known restrictions ----
+// Stereo cards (two pictures side by side) are skipped.
+export async function libraryOfCongress(query) {
+    const p = new URLSearchParams({ q: query, fo: 'json', c: '15', fa: 'online-format:image|access-restricted:false' });
+    const d = await getJson(`https://www.loc.gov/photos/?${p}`);
+    return (d.results || []).flatMap((r) => {
+        const adv = [].concat(r.rights_advisory || r.item?.rights_advisory || []).join(' ');
+        const imgs = (r.image_url || []).filter((u) => !/\/stereo\//.test(u));
+        if (!imgs.length || !/no known restrictions/i.test(adv)) return [];
+        const best = imgs[imgs.length - 1];
+        const [w, h] = [Number(best.match(/[#&]w=(\d+)/)?.[1] || 0), Number(best.match(/[#&]h=(\d+)/)?.[1] || 0)];
+        return [{
+            id: `loc-${r.id}`, source: 'Library of Congress', kind: 'photo', url: best.replace(/#.*$/, ''),
+            thumb: imgs[0].replace(/#.*$/, ''), width: w, height: h, author: strip(r.title).slice(0, 80),
+            page: String(r.id || '').replace(/^http:/, 'https:'), license: 'No known restrictions (Library of Congress)',
+        }];
+    });
+}
+
+// ---- Smithsonian Open Access (SMITHSONIAN_API_KEY, free from api.data.gov): CC0 images ----
+// Science, natural history, medicine, the history of technology.
+export async function smithsonian(query, key) {
+    if (!key) return [];
+    const p = new URLSearchParams({ q: `${query} AND online_media_type:Images`, api_key: key, rows: '15' });
+    const d = await getJson(`https://api.si.edu/openaccess/api/v1.0/search?${p}`);
+    return (d.response?.rows || []).flatMap((r) => {
+        const dn = r.content?.descriptiveNonRepeating || {};
+        const m = (dn.online_media?.media || []).find((x) => x.type === 'Images' && x.usage?.access === 'CC0');
+        if (!m) return [];
+        const big = (m.resources || []).find((x) => /high-resolution jpeg/i.test(x.label || ''))?.url || m.content;
+        if (!big) return [];
+        return [{
+            id: `si-${r.id}`, source: 'Smithsonian', kind: 'photo', url: big, thumb: m.thumbnail || big, width: 0, height: 0,
+            author: [dn.data_source, strip(r.title)].filter(Boolean).join(' — ').slice(0, 120),
+            page: dn.record_link || `https://collections.si.edu/search/detail/${encodeURIComponent(r.id)}`, license: 'CC0 (Smithsonian Open Access)',
+        }];
+    });
+}
+
 // ---- NASA Image and Video Library (no key): space, Earth, science ----
 export async function nasa(query) {
     const d = await getJson(`https://images-api.nasa.gov/search?${new URLSearchParams({ q: query, media_type: 'image', page_size: '15' })}`);
@@ -307,12 +375,13 @@ async function searchAllNow(query, kind, keys, log, field, era) {
     if (keys.stockOnly) {
         if (kind !== 'video') return [];
         const past = !!era && !/^any$/i.test(era);
-        const [p, a] = await Promise.all([
+        const [p, a, e] = await Promise.all([
             pixabay(query, 'video', keys.pixabay, 50).catch((e) => { log(`  Pixabay: ${e.message}`); return []; }),
             past ? internetArchive(archiveQuery(query)).catch(() => []) : [],
+            past ? europeana(archiveQuery(query), 'video', keys.europeana).catch(() => []) : [],
         ]);
         const mixed = [];
-        for (let i = 0; i < Math.max(p.length, a.length); i++) { if (a[i]) mixed.push(a[i]); if (p[i]) mixed.push(p[i]); }
+        for (let i = 0; i < Math.max(p.length, a.length, e.length); i++) { if (e[i]) mixed.push(e[i]); if (a[i]) mixed.push(a[i]); if (p[i]) mixed.push(p[i]); }
         return mixed;
     }
     const space = SPACE_FIELDS.test(field);
@@ -322,11 +391,14 @@ async function searchAllNow(query, kind, keys, log, field, era) {
         // skipStock: only the archives for this term (Pixabay's 100 searches a minute are kept for the first term)
         ? [...(keys.skipStock ? [] : [['Pixabay', () => pixabay(query, 'video', keys.pixabay)], ['Pexels', () => pexels(query, 'video', keys.pexels)]]),
             ...(archive || !keys.pixabay ? [['Wikimedia video', () => wikimediaVideo(archiveQuery(query))]] : []),
-            ...(archive ? [['Internet Archive', () => internetArchive(archiveQuery(query))]] : []),
+            ...(archive ? [['Internet Archive', () => internetArchive(archiveQuery(query))], ['Europeana', () => europeana(archiveQuery(query), 'video', keys.europeana)]] : []),
             ...(space || !keys.pixabay ? [['NASA video', () => nasaVideo(query)]] : []),
             ...(space ? [['ESA/Hubble', () => esaHubble(query)], ['ESA/Webb', () => esaWebb(query)], ['ESO', () => eso(query)]] : [])]
         : [...(keys.skipStock ? [] : [['Pixabay', () => pixabay(query, 'photo', keys.pixabay)], ['Pexels', () => pexels(query, 'photo', keys.pexels)]]),
-            ['Wikimedia', () => wikimedia(archiveQuery(query))], ...(space ? [['NASA', () => nasa(query)]] : []), ['Openverse', () => openverse(query)]];
+            ['Wikimedia', () => wikimedia(archiveQuery(query))], ...(space ? [['NASA', () => nasa(query)]] : []),
+            ...(archive ? [['Europeana', () => europeana(archiveQuery(query), 'photo', keys.europeana)], ['Library of Congress', () => libraryOfCongress(archiveQuery(query))]] : []),
+            ...(keys.smithsonian && !space ? [['Smithsonian', () => smithsonian(query, keys.smithsonian)]] : []),
+            ['Openverse', () => openverse(query)]];
     const out = await Promise.all(jobs.map(async ([name, fn]) => {
         try { return await fn(); } catch (e) { log(`  ${name}: ${e.message}`); return []; }
     }));

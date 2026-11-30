@@ -75,7 +75,7 @@ setUsageHook(({ model, apiKey, inTokens, outTokens }) => {
     spend.text += usd;
     spend.byModel.set(model, (spend.byModel.get(model) || 0) + usd);
 });
-const keys = { pixabay: process.env.PIXABAY_API_KEY || '', pexels: process.env.PEXELS_API_KEY || '' };
+const keys = { pixabay: process.env.PIXABAY_API_KEY || '', pexels: process.env.PEXELS_API_KEY || '', europeana: process.env.EUROPEANA_API_KEY || '', smithsonian: process.env.SMITHSONIAN_API_KEY || '' };
 if (!KEY) { console.error('Липсва GEMINI_API_KEY.'); process.exit(2); }
 if (!opt._[0] && !opt.topic) { console.error('Дайте файл с текст или --topic "…".'); process.exit(1); }
 async function pool(items, n, fn) {

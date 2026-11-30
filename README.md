@@ -275,6 +275,7 @@ YouTube приема само видео: `--video` прави MP4 1920×1080 (�
 
 Пускане: Actions → „Make video“ → тема или текст, или файл `video/requests/<име>.json` с `{"topic": "…", "max_chars": 4000}`.
 Ключове (GitHub secrets): `GEMINI_API_KEY`; по желание `GEMINI_FREE_KEY`, `PIXABAY_API_KEY`, `PEXELS_API_KEY`,
+`EUROPEANA_API_KEY` (архивни филми и снимки от Европа), `SMITHSONIAN_API_KEY` (api.data.gov, CC0 снимки),
 `OPENROUTER_API_KEY`, `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` (токенът трябва да има право „Workers AI: Read“).
 
 ## Нощно студио — цялата книга се озвучава, докато телефонът е изключен
