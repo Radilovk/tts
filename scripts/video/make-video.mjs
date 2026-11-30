@@ -471,16 +471,18 @@ async function fastSelect() {
         'modern machines, computer screens, plastic and cars', 'a modern hospital or laboratory with new equipment'];
     const ARCHIVE = /^(Internet Archive|Europeana|Library of Congress|Wikimedia|Smithsonian)/;
     const ARCHIVE_BONUS = 0.03;
+    const CGI_TAGS = /\b(3d|3-d|render(ed|ing)?|cgi|animation|animated|computer graphics|motion graphics|illustration|digital art)\b/i;
     const abstractScene = (s) => /\b(abstract|ink|smoke|animation|3d|graphic|illustration|particles|glow)\b/i.test(s.visual);
     const past = (s) => !!s.era && !/^any$/i.test(s.era);
     const adjust = async (s, list) => {
         if (!list.length) return list;
         const sims = await textSims(NEG, list, log).catch(() => null);
         if (!sims) return list;
-        return list.map((c, k) => {
+        return list.flatMap((c, k) => {
+            if (!abstractScene(s) && CGI_TAGS.test(c.tags || '')) return [];
             const bad = Math.max(abstractScene(s) ? -1 : Math.max(sims[k][0], sims[k][1]), past(s) ? Math.max(sims[k][2], sims[k][3], sims[k][4]) : -1);
             const bonus = past(s) && ARCHIVE.test(c.source) ? ARCHIVE_BONUS : 0;
-            return { ...c, clip: c.clip - Math.max(0, bad - c.clip) + bonus };
+            return [{ ...c, clip: c.clip - Math.max(0, bad - c.clip) + bonus }];
         }).sort((a, b) => b.clip - a.clip);
     };
     for (const s of scenes) {
@@ -496,7 +498,9 @@ async function fastSelect() {
             ranked = [...ranked, ...all].sort((a, b) => b.clip - a.clip);
         }
         const uniq = [...new Map(ranked.map((c) => [c.id, c])).values()];
-        s.shortlist = uniq.slice(0, SHOW).map(({ data, thumbUrl, ...c }) => c);     // for the second look
+        const archive = past(s) ? uniq.filter((c) => ARCHIVE.test(c.source) && c.clip >= CLIP_OK).slice(0, 2) : [];
+        const short = [...new Map([...uniq.slice(0, SHOW - archive.length), ...archive].map((c) => [c.id, c])).values()];
+        s.shortlist = short.map(({ data, thumbUrl, ...c }) => c);     // for the second look
         const pick = uniq.filter((c) => c.clip >= CLIP_OK).slice(0, 3).map(({ data, thumbUrl, ...c }) => ({ ...c, score: Math.round(c.clip * 100) / 10 }));
         s.assets = pick;
         if (pick[0]) used.add(pick[0].id);

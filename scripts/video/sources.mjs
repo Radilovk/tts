@@ -42,7 +42,7 @@ async function pixabayTurn() {
 
 async function getJson(url, headers = {}) {
     for (let i = 0; i < 4; i++) {
-        const r = await fetch(url, { headers: { 'User-Agent': UA, ...headers } });
+        const r = await fetch(url, { headers: { 'User-Agent': UA, ...headers }, signal: AbortSignal.timeout(20000) });
         if (r.status === 429) { await sleep(5000 * (i + 1)); continue; }
         if (!r.ok) throw new Error(`${new URL(url).host}: HTTP ${r.status}`);
         return r.json();
@@ -69,6 +69,7 @@ export async function pixabay(query, kind, key, perPage = 20) {
             return [{
                 id: `pixabay-v-${v.id}`, source: 'Pixabay', kind: 'video', url: r.url, thumb: r.thumbnail || v.videos?.tiny?.thumbnail || '',
                 width: r.width, height: r.height, duration: v.duration, author: v.user || '', page: v.pageURL || '', license: 'Pixabay Content License',
+                tags: v.tags || '',
             }];
         }).filter((c) => c.thumb);
     }
@@ -363,6 +364,7 @@ function archiveQuery(q) {
 // Results are cached for the run: scenes of one film repeat their search terms a lot.
 const SPACE_FIELDS = /space|physics|astronomy/i;
 const cache = new Map();
+const FAST_LIMIT = 8000;
 export function searchAll(query, kind, keys, log = () => {}, field = '', era = '') {
     const k = `${kind}|${field}|${era ? 'era' : ''}|${keys.skipStock ? 'arch' : ''}|${keys.stockOnly ? 'stock' : ''}|${query.toLowerCase()}`;
     if (!cache.has(k)) cache.set(k, searchAllNow(query, kind, keys, log, field, era));
@@ -370,17 +372,17 @@ export function searchAll(query, kind, keys, log = () => {}, field = '', era = '
 }
 async function searchAllNow(query, kind, keys, log, field, era) {
     // the fast mode: Pixabay, 50 results per search (one search feeds a shared pool)
-    // (+ for a scene set in a past era: Europeana and Internet Archive film, Library of Congress and
-    // Europeana photographs — Pixabay has almost no period footage; none of these has a queue)
+    // (+ for a scene set in a past era: Europeana and Internet Archive film, Europeana photographs —
+    // Pixabay has almost no period footage; an archive slower than 8 s is skipped for that term)
     if (keys.stockOnly) {
         if (kind !== 'video') return [];
         const past = !!era && !/^any$/i.test(era);
         const aq = archiveQuery(query);
+        const within = (p) => Promise.race([p.catch(() => []), sleep(FAST_LIMIT).then(() => [])]);
         const lists = await Promise.all([
-            past ? europeana(aq, 'video', keys.europeana).catch(() => []) : [],
-            past ? internetArchive(aq).catch(() => []) : [],
-            past ? libraryOfCongress(aq).catch(() => []) : [],
-            past ? europeana(aq, 'photo', keys.europeana).catch(() => []) : [],
+            past ? within(europeana(aq, 'video', keys.europeana)) : [],
+            past ? within(internetArchive(aq)) : [],
+            past ? within(europeana(aq, 'photo', keys.europeana)) : [],
             pixabay(query, 'video', keys.pixabay, 50).catch((e) => { log(`  Pixabay: ${e.message}`); return []; }),
         ]);
         const mixed = [];
