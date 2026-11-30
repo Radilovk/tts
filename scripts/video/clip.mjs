@@ -88,3 +88,15 @@ export async function looksBlank(frames, log = () => {}) {
     return (await m.vis(await m.proc(imgs))).image_embeds.tolist().map(unit)
         .every((v) => Math.max(dot(v, blankEmb[0]), dot(v, blankEmb[1])) - dot(v, blankEmb[2]) > 0.006);
 }
+
+// Similarity of already-embedded frames (rankByClip embedded them) to some texts:
+// → [[sim(item, text) for each text] for each item]; null when CLIP is unavailable
+export async function textSims(texts, items, log = () => {}) {
+    const m = await load(log);
+    if (!m) return null;
+    const T = (await m.text(m.tok(texts, { padding: true, truncation: true }))).text_embeds.tolist().map(unit);
+    return items.map((it) => {
+        const v = embCache.get(it.thumbUrl || it.thumb);
+        return v ? T.map((t) => t.reduce((s, x, k) => s + x * v[k], 0)) : T.map(() => 0);
+    });
+}
