@@ -100,7 +100,9 @@ export async function pickWriterModel(apiKey, task = 'write') {
 function modelRefused(e) {
     const t = `${e.message} ${e.raw || ''}`;
     if (e.status === 403 || e.status === 404) return true;
-    if (e.status === 429 && /limit:\s*0\b|PerDay|billing|paid tier/i.test(t)) return true;
+    // (every 429 says "check your plan and billing details": only limit 0 or a daily quota is a refusal;
+    // a per-minute limit is waited out — retryAfter)
+    if (e.status === 429 && /limit:\s*0\b|PerDay|only available (?:on|for|with) (?:the )?paid/i.test(t)) return true;
     return e.status === 400 && /model|not (found|supported)|unsupported/i.test(t) && !/think/i.test(t);
 }
 
