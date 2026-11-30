@@ -53,11 +53,11 @@ const strip = (s) => String(s || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' '
 // Pixabay also hosts AI-generated pictures and clips (marked isAiGenerated): never used — every
 // shot must be real. Low-quality ones are skipped too.
 const real = (h) => !h.isAiGenerated && !h.isLowQuality && !/\b(ai[- ]generated|midjourney|stable diffusion|dall-?e)\b/i.test(h.tags || '');
-export async function pixabay(query, kind, key) {
+export async function pixabay(query, kind, key, perPage = 20) {
     if (!key) return [];
     await pixabayTurn();
     if (kind === 'video') {
-        const d = await getJson(`https://pixabay.com/api/videos/?${new URLSearchParams({ key, q: query, video_type: 'film', per_page: '20', safesearch: 'true' })}`);
+        const d = await getJson(`https://pixabay.com/api/videos/?${new URLSearchParams({ key, q: query, video_type: 'film', per_page: String(perPage), safesearch: 'true' })}`);
         return (d.hits || []).filter(real).flatMap((v) => {
             // smallest rendition that fills 1920×1080 (large is usually 4K)
             const r = Object.values(v.videos || {}).filter((x) => x?.url && x.width >= W && x.height >= H && x.width >= x.height)
@@ -296,11 +296,25 @@ function archiveQuery(q) {
 const SPACE_FIELDS = /space|physics|astronomy/i;
 const cache = new Map();
 export function searchAll(query, kind, keys, log = () => {}, field = '', era = '') {
-    const k = `${kind}|${field}|${era ? 'era' : ''}|${keys.skipStock ? 'arch' : ''}|${query.toLowerCase()}`;
+    const k = `${kind}|${field}|${era ? 'era' : ''}|${keys.skipStock ? 'arch' : ''}|${keys.stockOnly ? 'stock' : ''}|${query.toLowerCase()}`;
     if (!cache.has(k)) cache.set(k, searchAllNow(query, kind, keys, log, field, era));
     return cache.get(k);
 }
 async function searchAllNow(query, kind, keys, log, field, era) {
+    // the fast mode: Pixabay only, 50 results per search (one search feeds a shared pool)
+    // (+ Internet Archive for a scene set in a past era: Pixabay has almost no period footage, and
+    // the archive answers fast — no queue like Wikimedia's)
+    if (keys.stockOnly) {
+        if (kind !== 'video') return [];
+        const past = !!era && !/^any$/i.test(era);
+        const [p, a] = await Promise.all([
+            pixabay(query, 'video', keys.pixabay, 50).catch((e) => { log(`  Pixabay: ${e.message}`); return []; }),
+            past ? internetArchive(archiveQuery(query)).catch(() => []) : [],
+        ]);
+        const mixed = [];
+        for (let i = 0; i < Math.max(p.length, a.length); i++) { if (a[i]) mixed.push(a[i]); if (p[i]) mixed.push(p[i]); }
+        return mixed;
+    }
     const space = SPACE_FIELDS.test(field);
     const past = !!era && !/^any$/i.test(era);
     const archive = past || /history|society/i.test(field);

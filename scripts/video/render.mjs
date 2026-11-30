@@ -22,8 +22,18 @@ import { pipeline } from 'node:stream/promises';
 const FPS = 25;
 const UA = 'Razkazvach-video/1.0 (https://github.com/Radilovk/tts)';
 const DIP = 0.3;           // seconds of fade at a paragraph change
-const ENC = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-r', String(FPS),
-    '-g', String(FPS * 2), '-profile:v', 'high', '-video_track_timescale', '12800', '-an'];
+// Output size and quality come from the plan (fast mode: 720p, stronger compression — a 20-min
+// film ~4× smaller); set by setOutput() before rendering
+let W = 1920, H = 1080;
+let ENC = [];
+function setOutput(plan) {
+    W = plan.res === 720 ? 1280 : 1920;
+    H = plan.res === 720 ? 720 : 1080;
+    ENC = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(plan.crf || 21), '-pix_fmt', 'yuv420p', '-r', String(FPS),
+        '-g', String(FPS * 2), '-profile:v', 'high', '-video_track_timescale', '12800', '-an',
+        // 720p: a ceiling on the bitrate too — stock footage is full of motion (~5 MB a minute)
+        ...(plan.res === 720 ? ['-maxrate', '700k', '-bufsize', '1400k'] : [])];
+}
 const GRADE = 'eq=contrast=1.03:saturation=0.96';
 const MOVES = [
     ['1+0.08*on/FR', 'iw/2-(iw/zoom/2)', 'ih/2-(ih/zoom/2)'],          // slow push in
@@ -130,7 +140,7 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut) {
                 const fi = j === 0 && fadeIn ? `,fade=t=in:st=0:d=${DIP}` : '';
                 const fo = j === k - 1 && fadeOut ? `,fade=t=out:st=${(len - DIP).toFixed(3)}:d=${DIP}` : '';
                 await ff(['-ss', st.toFixed(3), '-t', (len + 0.5).toFixed(3), '-i', file, '-an',
-                    '-vf', `${detectCrop(file, st)}scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=${FPS},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=1${fi}${fo}`,
+                    '-vf', `${detectCrop(file, st)}scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=1${fi}${fo}`,
                     '-frames:v', String(f), ...ENC, sub]);
                 parts.push(sub);
             }
@@ -144,13 +154,13 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut) {
         const bars = detectCrop(file, start);
         // input-side -t: the clip's tail (outro, logo) is never read; the last good frame is held
         await ff(['-ss', start.toFixed(3), '-t', len.toFixed(3), '-i', file, '-an',
-            '-vf', `${bars}${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ''}scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=${FPS},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=${(d + 1).toFixed(3)}${fades}`,
+            '-vf', `${bars}${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ''}scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=${(d + 1).toFixed(3)}${fades}`,
             '-frames:v', String(frames), ...ENC, out]);
     } else {
         // photos move slowly (Ken Burns); 1440p is enough room for a smooth 8% move
         const [z, x, y] = MOVES[i % MOVES.length].map((e) => e.replace(/FR/g, String(frames)));
         await ff(['-loop', '1', '-i', file, '-frames:v', String(frames),
-            '-vf', `scale=2560:1440:force_original_aspect_ratio=increase,crop=2560:1440,zoompan=z='${z}':x='${x}':y='${y}':d=${frames}:s=1920x1080:fps=${FPS},setsar=1,${GRADE}${fades}`,
+            '-vf', `scale=${Math.round(W * 4 / 3)}:${Math.round(H * 4 / 3)}:force_original_aspect_ratio=increase,crop=${Math.round(W * 4 / 3)}:${Math.round(H * 4 / 3)},zoompan=z='${z}':x='${x}':y='${y}':d=${frames}:s=${W}x${H}:fps=${FPS},setsar=1,${GRADE}${fades}`,
             ...ENC, out]);
     }
 }
@@ -170,6 +180,7 @@ export function shardRange(plan, k, n) {
 export async function renderShard(dir, k, n) {
     dir = resolve(dir);     // the concat lists name files by absolute path (ffmpeg reads relative ones from the list's folder)
     const plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8'));
+    setOutput(plan);
     const shots = shardRange(plan, k, n);
     const work = join(dir, `work-${k}`);
     mkdirSync(work, { recursive: true });
@@ -207,7 +218,7 @@ export async function renderShard(dir, k, n) {
             const f = readdirSync(work).find((x) => x.startsWith(`a-${shots[near].index}-`));
             try { await renderShot(a, join(work, f), out, shots[j].frames, shots[j].index + 1, shots[j].dipIn, shots[j].dipOut); files[j] = out; } catch {}
         }
-        if (!files[j]) await ff(['-f', 'lavfi', '-i', `color=c=black:s=1920x1080:r=${FPS}`, '-frames:v', String(shots[j].frames), ...ENC, out]);
+        if (!files[j]) await ff(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=${FPS}`, '-frames:v', String(shots[j].frames), ...ENC, out]);
         files[j] = out;
     }
     const list = join(work, 'list.txt');
@@ -228,9 +239,9 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     const list = join(dir, 'parts.txt');
     writeFileSync(list, parts.map((f) => `file '${join(dir, f).replace(/'/g, "'\\''")}'`).join('\n'));
     const video = join(dir, 'video.mp4');
-    const sub = plan.burnSubtitles ? ['-vf', `subtitles=${join(dir, 'captions.srt').replace(/[:\\']/g, '\\$&')}:force_style='FontSize=20,Outline=1,MarginV=40'`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p'] : ['-c:v', 'copy'];
+    const sub = plan.burnSubtitles ? ['-vf', `subtitles=${join(dir, 'captions.srt').replace(/[:\\']/g, '\\$&')}:force_style='FontSize=20,Outline=1,MarginV=40'`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(plan.crf || 21), '-pix_fmt', 'yuv420p'] : ['-c:v', 'copy'];
     await ff(['-f', 'concat', '-safe', '0', '-i', list, '-i', join(dir, 'voice.wav'), '-map', '0:v', '-map', '1:a', ...sub,
-        '-c:a', 'aac', '-b:a', '128k', '-ac', '1', '-ar', '48000', '-shortest', '-movflags', '+faststart',
+        '-c:a', 'aac', '-b:a', plan.res === 720 ? '80k' : '128k', '-ac', '1', '-ar', '48000', '-shortest', '-movflags', '+faststart',
         '-metadata', `title=${plan.title}`, '-metadata', 'comment=Озвучено с изкуствен интелект, илюстрирано с истински кадри — Разказвач', video]);
     // Credits: the assets the parts actually used
     const used = parts.flatMap((p) => { try { return JSON.parse(readFileSync(join(dir, p.replace('.mp4', '.json')), 'utf8')); } catch { return []; } });

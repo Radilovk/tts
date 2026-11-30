@@ -27,6 +27,7 @@ on:
       style: { description: 'Стил: intriguing, warm, dramatic, clear', required: false, default: 'clear' }
       max_chars: { description: 'Само първите N знака (0 = целия текст)', required: false, default: '4000' }
       burn_subtitles: { description: 'Субтитри в картината', type: boolean, default: false }
+      mode: { description: 'fast — бързо, 720p, кадри по смисъл без проверка от модел; quality — бавно, 1080p, всеки кадър проверен', required: false, default: 'fast' }
       queue: { description: 'Само заявките от приложението', type: boolean, default: false }
   push:
     paths: ['video/requests/**.json']
@@ -65,6 +66,7 @@ jobs:
           IN_STYLE: ${{ inputs.style }}
           IN_MAX: ${{ inputs.max_chars }}
           IN_SUBS: ${{ inputs.burn_subtitles }}
+          IN_MODE: ${{ inputs.mode }}
           IN_QUEUE: ${{ inputs.queue }}
           EVENT: ${{ github.event_name }}
         run: |
@@ -81,7 +83,7 @@ jobs:
             node -e '
               const e = process.env;
               require("fs").writeFileSync("req/manual.json", JSON.stringify({ topic: e.IN_TOPIC, text: e.IN_TEXT, title: e.IN_TITLE,
-                voice: e.IN_VOICE, style: e.IN_STYLE, max_chars: Number(e.IN_MAX) || 0, burn_subtitles: e.IN_SUBS === "true" }));'
+                voice: e.IN_VOICE, style: e.IN_STYLE, max_chars: Number(e.IN_MAX) || 0, burn_subtitles: e.IN_SUBS === "true", mode: e.IN_MODE || "fast" }));'
             echo req/manual.json > req/list.txt
           fi
           cat req/list.txt
@@ -122,6 +124,7 @@ jobs:
             a.push("--voice", r.voice || "Enceladus", "--style", r.style || "clear");
             if (r.max_chars) a.push("--max-chars", String(r.max_chars));
             if (r.burn_subtitles) a.push("--burn-subtitles");
+            if ((r.mode || "fast") === "fast") a.push("--fast");
             fs.writeFileSync("req/args.json", JSON.stringify(a));' "$f"
           mkdir -p out/plan
           cp "$f" out/plan/request.json

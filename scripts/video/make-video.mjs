@@ -54,7 +54,7 @@ for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith('--')) { opt._.push(a); continue; }
     const k = a.slice(2);
-    if (['no-ai-images', 'burn-subtitles', 'upload', 'no-review', 'keep'].includes(k)) opt[k] = true;
+    if (['no-ai-images', 'burn-subtitles', 'upload', 'no-review', 'keep', 'fast'].includes(k)) opt[k] = true;
     else opt[k] = argv[++i];
 }
 const KEY = process.env.GEMINI_API_KEY || '';
@@ -71,6 +71,8 @@ const log = (m) => console.log(m);
 setWriterLog((m) => console.log(`  · ${m}`));
 setLlmLog((m) => console.log(m));
 const slug = (t) => String(t).replace(/[\\/:*?"<>|\n\r]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'видео';
+// --fast: footage from Pixabay chosen by CLIP alone (no vision model), 720p — see fastSelect()
+const FAST = !!opt.fast;
 const MAX_SHOT = 10;      // the longest one shot stays on screen (a longer scene gets several), seconds
 const FPS = 25;
 const CHARS_PER_SEC = 15; // the narrator's pace (measured: 3528 characters in 3.9 min) — for estimates only
@@ -335,7 +337,7 @@ const best = (s) => Math.max(0, ...picksOf.get(s).map((p) => p.score));
 // 1. footage for every scene (stills first only where the planner asked for a still); the two
 // specific terms only — the third, broad one is for the second round (Pixabay allows 100
 // searches a minute, and a 30-min film has ~200 scenes)
-await round(scenes, (s) => s.kind, (s) => s.queries.length ? s.queries.slice(0, 2) : [s.visual], 'клипове');
+if (!FAST) await round(scenes, (s) => s.kind, (s) => s.queries.length ? s.queries.slice(0, 2) : [s.visual], 'клипове');
 // 2. where nothing of the first kind fits: the other kind
 async function roundOther() {
     // where the first round found no clip that fits: the broad third term, still footage
@@ -364,9 +366,59 @@ function assign() {
         if (s.assets[0]) used.add(s.assets[0].id);
     }
 }
-await roundOther();
-await roundBroad();
-assign();
+// ---------- the fast mode: one search per term, a shared pool, CLIP chooses ----------
+// The idea of the keyword pipelines (MoneyPrinterTurbo & co.: search the stock site, take a clip)
+// with two changes that cost no time: the clip is chosen by MEANING (local CLIP compares the
+// scene's visual description with every candidate's frame, in milliseconds) instead of taking
+// the first hit, and every search result goes into one pool for the whole film — a scene whose
+// own search found nothing new takes the closest unused clip from the pool, with no new request.
+const CLIP_OK = 0.2;          // cosine similarity below which a clip is no fit at all (ViT-B/32)
+async function fastSelect() {
+    const t = Date.now();
+    const fk = { ...keys, stockOnly: true };
+    // 1. searches: each scene's first term, and the film's general terms — all at once (cached,
+    // paced to Pixabay's limit); a second term only where the first gave few results
+    const own = new Map();
+    await pool(scenes, 12, async (s) => {
+        const q = s.queries[0] || s.visual;
+        let l = await searchAll(q, 'video', fk, log, '', s.era || '');
+        if (l.length < 8 && s.queries[1]) l = [...l, ...(await searchAll(s.queries[1], 'video', fk, log, '', s.era || ''))];
+        own.set(s, l);
+    });
+    const general = (await Promise.all(broad.slice(0, 4).map((q) => searchAll(q, 'video', fk, log)))).flat();
+    const poolAll = [...new Map([...[...own.values()].flat(), ...general].map((c) => [c.id, c])).values()].filter((c) => c.thumb);
+    log(`Бързо: ${poolAll.length} клипа в общия пул (${Math.round((Date.now() - t) / 1000)} с)`);
+    // 2. every candidate's frame embedded once (thumbnails in parallel), CLIP ranks per scene
+    const withT = (await Promise.all(poolAll.map(async (c) => { const th = await thumbOf(c.thumb); return th && { ...c, thumbUrl: c.thumb, data: th.data }; }))).filter(Boolean);
+    log(`Бързо: ${withT.length} кадъра за преглед (${Math.round((Date.now() - t) / 1000)} с)`);
+    const byId = new Map(withT.map((c) => [c.id, c]));
+    // 3. scenes in order of how specific their own results are; each takes its best unused clip,
+    // from its own search first, then from the whole pool
+    for (const s of scenes) {
+        const dur = Math.min(s.end - s.start, MAX_SHOT);
+        const fits = (c) => !used.has(c.id) && (!c.duration || c.duration >= dur / 1.6 + 2);
+        const mine = (own.get(s) || []).map((c) => byId.get(c.id)).filter((c) => c && fits(c));
+        let ranked = (await rankByClip(s.visual, mine, log).catch(() => null)) || [];
+        // the pool only when the scene's own search has nothing good, and only clearly better clips
+        // from it (a test took "cars on a motorway" for "an old ambulance" from the pool)
+        if (!ranked.length || ranked[0].clip < CLIP_OK + 0.03) {
+            const top = ranked[0]?.clip || 0;
+            const all = ((await rankByClip(s.visual, withT.filter(fits), log).catch(() => null)) || []).filter((c) => c.clip >= Math.max(CLIP_OK + 0.04, top + 0.02));
+            ranked = [...ranked, ...all].sort((a, b) => b.clip - a.clip);
+        }
+        const pick = [...new Map(ranked.filter((c) => c.clip >= CLIP_OK).map((c) => [c.id, c])).values()].slice(0, 3)
+            .map(({ data, thumbUrl, ...c }) => ({ ...c, score: Math.round(c.clip * 100) / 10 }));
+        s.assets = pick;
+        if (pick[0]) used.add(pick[0].id);
+    }
+    log(`Кадри (бързо): ${scenes.filter((s) => s.assets.length).length} от ${scenes.length} сцени (${Math.round((Date.now() - t) / 1000)} с, ${el()})`);
+}
+if (FAST) await fastSelect();
+else {
+    await roundOther();
+    await roundBroad();
+    assign();
+}
 
 // Reserves: the runners-up of the scene and its neighbours, judged again for THIS scene, in batches
 async function reserves(needs) {
@@ -395,7 +447,7 @@ scenes.forEach(timeScene);
 // a scene with no picture: a reserve, else it merges into its neighbour
 {
     const needs = scenes.filter((s) => !s.assets.length).map((scene) => ({ scene }));
-    await reserves(needs);
+    if (!FAST) await reserves(needs);
     for (const n of needs) if (n.got) n.scene.assets = [n.got];
 }
 if (!scenes.some((s) => s.assets.length)) throw new Error('Не намерих нито един кадър — проверете ключовете и мрежата.');
@@ -414,7 +466,8 @@ for (const s of scenes) {
     const n = s.end - s.start > MAX_SHOT * 1.3 ? Math.ceil((s.end - s.start) / MAX_SHOT) : 1;
     for (let k = 1; k < n; k++) extra.push({ scene: s, k });
 }
-await reserves(extra);
+// (fast mode: no reserves — the render cuts a long shot from several moments of its clip)
+if (!FAST) await reserves(extra);
 const shots = [];
 for (const s of scenes) {
     const got = extra.filter((x) => x.scene === s && x.got).map((x) => [x.got]);
@@ -449,6 +502,7 @@ writeFileSync(join(OUT, 'captions.srt'), sentences.map((s, i) => `${i + 1}\n${ts
 const intro = paras.find((p) => p.length > 120) || paras[0];
 const keep = (a) => ({ kind: a.kind, url: a.url, duration: a.duration || 0, source: a.source, page: a.page, author: a.author, license: a.license, score: a.score, why: a.why, reserve: !!a.reserve, broad: !!a.broad });
 const plan = {
+    res: FAST ? 720 : 1080, crf: FAST ? 28 : 21, mode: FAST ? 'fast' : 'quality',
     title, total, intro: `${intro.slice(0, 400)}${intro.length > 400 ? '…' : ''}`, burnSubtitles: !!opt['burn-subtitles'],
     shots: shots.map((s) => ({ start: s.start, end: s.end, frames: s.frames, dipIn: !!s.dipIn, dipOut: !!s.dipOut, visual: s.visual, assets: s.assets.filter((a) => a.url).map(keep) })),
 };
