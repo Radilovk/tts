@@ -60,8 +60,8 @@ function announce(videos) {
 }
 
 const STATUS = {
-    queued: 'Чака ред (до 10 мин)',
-    running: 'Прави се (~15–25 мин)',
+    queued: 'Чака ред',
+    running: 'Прави се (~10 мин)',
     done: 'Готово',
     failed: 'Не се получи',
 };
@@ -93,7 +93,7 @@ export function openVideo() {
         const st = ui.settings();
         const active = (list || []).filter((v) => v.status === 'queued' || v.status === 'running').length;
         body.innerHTML = `
-            <p class="hint">Разказ с гласа на Gemini и истински видеокадри — архивни филми, научни и стокови клипове, подбрани по смисъла на всяко изречение. Прави се на сървъра за 15–25 минути; приложението може да е затворено.</p>
+            <p class="hint">Разказ с гласа на Gemini и истински видеокадри — архивни филми, научни и стокови клипове, подбрани по смисъла на всяко изречение. Прави се на сървъра на няколко машини наведнъж: около 10 минути за 30-минутно видео (720p, ~5 MB на минута). Приложението може да е затворено.</p>
             <div class="seg" id="vdSource">
                 <button data-s="topic" class="${draft.source === 'topic' ? 'on' : ''}">По тема</button>
                 <button data-s="text" class="${draft.source === 'text' ? 'on' : ''}">Мой текст</button>
@@ -171,7 +171,7 @@ async function submit(render, btn) {
                 title: draft.title.trim(), maxChars: draft.maxChars, voice: st.geminiVoice, style: st.style,
             }),
         });
-        ui.toast('Заявката е приета — видеото ще е готово след 15–25 минути. Приложението може да е затворено.', { duration: 8000 });
+        ui.toast('Заявката е приета — видеото ще е готово след около 10–15 минути. Приложението може да е затворено.', { duration: 8000 });
         draft[draft.source] = '';
         draft.title = '';
         saveDraft();
