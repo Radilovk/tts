@@ -100,3 +100,11 @@ export async function textSims(texts, items, log = () => {}) {
         return v ? T.map((t) => t.reduce((s, x, k) => s + x * v[k], 0)) : T.map(() => 0);
     });
 }
+
+// How alike two already-embedded pictures are (cosine of their CLIP image embeddings): 1 for the
+// same picture; frames of one shoot (the same scene filmed again, a series of micrographs) are
+// very close. → number, or null when either was not embedded (or CLIP is unavailable)
+export function imageSim(a, b) {
+    const x = embCache.get(a), y = embCache.get(b);
+    return x && y ? x.reduce((s, v, k) => s + v * y[k], 0) : null;
+}

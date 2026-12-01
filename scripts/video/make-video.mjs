@@ -47,7 +47,7 @@ const { geminiCost } = await import('../../js/engines.js');
 const { SCENARIO } = await import('../../js/scenario.js');
 const { searchAll, pixabay } = await import('./sources.mjs');
 const { ask, setLlmLog, llmStats } = await import('./llm.mjs');
-const { rankByClip, textSims } = await import('./clip.mjs');
+const { rankByClip, textSims, imageSim } = await import('./clip.mjs');
 const { renderShard, finish } = await import('./render.mjs');
 
 // ---------- options ----------
@@ -524,6 +524,9 @@ async function fastSelect() {
             return [{ ...c, clip: c.clip - Math.max(0, bad - c.clip) + bonus }];
         }).sort((a, b) => b.clip - a.clip);
     };
+    // measured on a real film: frames of one shoot 0.85–0.98 alike (CLIP), different shots ≤ 0.82
+    const SAME_SHOOT = 0.86;
+    const copyOfChosen = (s, c) => scenes.some((o) => o !== s && o.assets?.[0] && o.assets[0].id !== c.id && (imageSim(c.thumbUrl || c.thumb, o.assets[0].thumb) ?? 0) > SAME_SHOOT);
     for (const s of scenes) {
         const dur = Math.min(s.end - s.start, MAX_SHOT);
         const fits = (c) => !used.has(c.id) && (!c.duration || c.duration >= dur / 1.6 + 2);
@@ -536,7 +539,9 @@ async function fastSelect() {
             const all = (await adjust(s, (await rankByClip(s.visual, withT.filter(fits), log).catch(() => null)) || [])).filter((c) => c.clip >= Math.max(CLIP_OK + 0.04, top + 0.02));
             ranked = [...ranked, ...all].sort((a, b) => b.clip - a.clip);
         }
-        const uniq = [...new Map(ranked.map((c) => [c.id, c])).values()];
+        // (not a near copy of a shot already chosen: Pixabay and Wellcome hold series from one shoot
+        // under different numbers — a test film showed the same micrograph or the same lab for 20–30 s)
+        const uniq = [...new Map(ranked.map((c) => [c.id, c])).values()].filter((c) => !copyOfChosen(s, c));
         const archive = past(s) ? uniq.filter((c) => ARCHIVE.test(c.source) && c.clip >= CLIP_OK).slice(0, 2) : [];
         const short = [...new Map([...uniq.slice(0, SHOW - archive.length), ...archive].map((c) => [c.id, c])).values()];
         s.shortlist = short.map(({ data, thumbUrl, ...c }) => c);     // for the second look
@@ -558,7 +563,7 @@ async function fastSelect() {
         const t2 = Date.now();
         for (const s of unsure) if (s.assets[0]) used.delete(s.assets[0].id);      // its own pick may stay or go
         const items = (await Promise.all(unsure.map(async (scene) => {
-            const cands = (await Promise.all(scene.shortlist.filter((c) => !used.has(c.id)).map(async (c) => { const th = await thumbOf(c.thumb); return th && { ...c, t: th }; }))).filter(Boolean);
+            const cands = (await Promise.all(scene.shortlist.filter((c) => !used.has(c.id) && !copyOfChosen(scene, c)).map(async (c) => { const th = await thumbOf(c.thumb); return th && { ...c, t: th }; }))).filter(Boolean);
             return cands.length ? { scene, cands } : null;
         }))).filter(Boolean);
         const res = await judgeAll(items);
@@ -589,7 +594,7 @@ async function fastSelect() {
             const l = await pixabay(q, 'photo', keys.pixabay).catch(() => []);
             const withP = (await Promise.all(l.filter((c) => !used.has(c.id)).slice(0, 20).map(async (c) => { const th = await thumbOf(c.thumb); return th && { ...c, thumbUrl: c.thumb, data: th.data }; }))).filter(Boolean);
             const ranked = await adjust(s, (await rankByClip(s.visual, withP, log).catch(() => null)) || []);
-            const best = ranked.find((c) => c.clip >= CLIP_OK && !used.has(c.id));
+            const best = ranked.find((c) => c.clip >= CLIP_OK && !used.has(c.id) && !copyOfChosen(s, c));
             if (best) { const { data, thumbUrl, ...c } = best; s.assets = [{ ...c, score: Math.round(c.clip * 100) / 10 }]; used.add(c.id); got++; }
         });
         log(`Снимки на мястото на липсващи клипове: ${got} от ${bare.length} сцени`);
@@ -600,7 +605,7 @@ async function fastSelect() {
     // best unused clip, if one is close to fitting (≥ 90 % of the threshold).
     const isPhoto = (s) => s.assets[0]?.kind === 'photo';
     const clipFor = (s) => [...s.assets.slice(1), ...(s.shortlist || []), ...(s.clips || [])]
-        .filter((c) => c.kind === 'video' && !used.has(c.id) && (c.clip ?? 0) >= CLIP_OK * 0.9)
+        .filter((c) => c.kind === 'video' && !used.has(c.id) && (c.clip ?? 0) >= CLIP_OK * 0.9 && !copyOfChosen(s, c))
         .sort((a, b) => (b.clip ?? 0) - (a.clip ?? 0))[0];
     const toClip = (s, c) => {
         used.delete(s.assets[0].id);
