@@ -540,6 +540,7 @@ async function fastSelect() {
         const archive = past(s) ? uniq.filter((c) => ARCHIVE.test(c.source) && c.clip >= CLIP_OK).slice(0, 2) : [];
         const short = [...new Map([...uniq.slice(0, SHOW - archive.length), ...archive].map((c) => [c.id, c])).values()];
         s.shortlist = short.map(({ data, thumbUrl, ...c }) => c);     // for the second look
+        s.clips = uniq.filter((c) => c.kind === 'video').slice(0, 3).map(({ data, thumbUrl, ...c }) => c);   // for the photo rhythm
         const pick = uniq.filter((c) => c.clip >= CLIP_OK).slice(0, 3).map(({ data, thumbUrl, ...c }) => ({ ...c, score: Math.round(c.clip * 100) / 10 }));
         s.assets = pick;
         if (pick[0]) used.add(pick[0].id);
@@ -593,6 +594,37 @@ async function fastSelect() {
         });
         log(`Снимки на мястото на липсващи клипове: ${got} от ${bare.length} сцени`);
     }
+    // 6. the rhythm of clips and photos: a run of stills reads as a slideshow (YouTube does not
+    // monetize slideshows) — never more than two photos in a row, and at most ~35 % photos unless
+    // a photo is clearly the better shot (> 0.03 above the best clip). A swapped scene takes its
+    // best unused clip, if one is close to fitting (≥ 90 % of the threshold).
+    const isPhoto = (s) => s.assets[0]?.kind === 'photo';
+    const clipFor = (s) => [...s.assets.slice(1), ...(s.shortlist || []), ...(s.clips || [])]
+        .filter((c) => c.kind === 'video' && !used.has(c.id) && (c.clip ?? 0) >= CLIP_OK * 0.9)
+        .sort((a, b) => (b.clip ?? 0) - (a.clip ?? 0))[0];
+    const toClip = (s, c) => {
+        used.delete(s.assets[0].id);
+        s.assets = [{ ...c, score: Math.round((c.clip ?? 0) * 100) / 10 }, ...s.assets.filter((a) => a.id !== c.id && a.kind === 'video')].slice(0, 3);
+        used.add(c.id);
+    };
+    let swappedRun = 0, swappedCap = 0;
+    for (let i = 2; i < scenes.length; i++) {
+        if (!(isPhoto(scenes[i]) && isPhoto(scenes[i - 1]) && isPhoto(scenes[i - 2]))) continue;
+        const c = clipFor(scenes[i]);
+        if (c) { toClip(scenes[i], c); swappedRun++; }
+    }
+    const withShot = scenes.filter((s) => s.assets.length);
+    const cap = Math.floor(withShot.length * 0.35);
+    const photos = withShot.filter(isPhoto).map((s) => ({ s, c: clipFor(s) })).filter((x) => x.c)
+        .map((x) => ({ ...x, margin: (x.s.assets[0].clip ?? 0) - (x.c.clip ?? 0) })).sort((a, b) => a.margin - b.margin);
+    for (const x of photos) {
+        if (withShot.filter(isPhoto).length <= cap) break;
+        if (x.margin > 0.03 || !isPhoto(x.s) || used.has(x.c.id)) continue;
+        toClip(x.s, x.c);
+        swappedCap++;
+    }
+    const nPhotos = withShot.filter(isPhoto).length;
+    log(`Ритъм: ${withShot.length - nPhotos} клипа, ${nPhotos} снимки (${Math.round((nPhotos / Math.max(1, withShot.length)) * 100)} %)${swappedRun || swappedCap ? ` — сменени със клип: ${swappedRun} заради 3 снимки подред, ${swappedCap} заради дела` : ''}`);
     log(`Кадри (бързо): ${scenes.filter((s) => s.assets.length).length} от ${scenes.length} сцени (${Math.round((Date.now() - t) / 1000)} с, ${el()})`);
 }
 if (FAST) await fastSelect();
