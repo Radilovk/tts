@@ -242,7 +242,7 @@ async function submit(render, btn) {
         await api('/videos', {
             method: 'POST',
             body: JSON.stringify({
-                ...(draft.source === 'topic' ? { topic: `${draft.topic.trim().slice(0, 230)}${(draft.myth || '').trim() ? ` — Опростената представа, която разбиваме: ${draft.myth.trim().slice(0, 250)}` : ''}` } : { text: draft.text.trim() }),
+                ...(draft.source === 'topic' ? { topic: `${draft.topic.trim().slice(0, 7600)}${(draft.myth || '').trim() ? `\n\nОпростената представа, която разбиваме: ${draft.myth.trim().slice(0, 250)}` : ''}` } : { text: draft.text.trim() }),
                 title: draft.title.trim(), maxChars: draft.maxChars, voice: st.geminiVoice, style: st.style, category: draft.category,
             }),
         });
