@@ -88,7 +88,7 @@ const log = (m) => console.log(m);
 setWriterLog((m) => console.log(`  · ${m}`));
 setLlmLog((m) => console.log(m));
 const slug = (t) => String(t).replace(/[\\/:*?"<>|\n\r]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'видео';
-// --fast: footage from Pixabay chosen by CLIP alone (no vision model), 720p — see fastSelect()
+// --fast: footage chosen by CLIP (the vision model only for unsure scenes), 1080p — see fastSelect()
 const FAST = !!opt.fast;
 const MAX_SHOT = 10;      // the longest one shot stays on screen (a longer scene gets several), seconds
 const FPS = 25;
@@ -122,9 +122,21 @@ const HEALTH_RULES = `
 - Когато доказателствата са слаби или спорни, кажи го ясно. Където е уместно — „обсъдете с лекар“.
 - Имената на изследователи и институции — само когато са сигурни.`;
 const scenarioFor = CATEGORY === 'health' ? SCENARIO + HEALTH_RULES : SCENARIO;
+// The science first: for a biomedical topic (health, nutrition, biology, neuroscience, aging,
+// skin and beauty) real reviews and trials are found and the text is written FROM them; the
+// description lists them. An approved script brings its sources along (--sources).
+let sources = [];
+if (opt.sources) { try { sources = JSON.parse(readFileSync(opt.sources, 'utf8')); } catch {} }
+let evidence = null;
+if (opt.topic && CATEGORY !== 'politics' && CATEGORY !== 'politics-bg') {
+    const { findEvidence } = await import('./evidence.mjs');
+    evidence = await findEvidence(opt.topic, { generate, apiKey: KEY, log });
+    if (evidence) sources = evidence.sources;
+}
+const saveSources = (dir) => { if (sources.length) writeFileSync(join(dir, 'sources.json'), JSON.stringify(sources, null, 1)); };
 if (opt.topic) {
     log(`Пиша по сценария: ${opt.topic}`);
-    const w = await writeNarration({ apiKey: KEY, mode: 'topic', input: opt.topic, scenario: scenarioFor, minChars: Number(opt['max-chars']) || 25000, onProgress: (f, l) => l && process.stdout.write(`\r  ${l.slice(0, 90).padEnd(90)}`) });
+    const w = await writeNarration({ apiKey: KEY, mode: 'topic', input: evidence ? `${opt.topic}\n\n${evidence.material}` : opt.topic, scenario: scenarioFor, minChars: Number(opt['max-chars']) || 25000, onProgress: (f, l) => l && process.stdout.write(`\r  ${l.slice(0, 90).padEnd(90)}`) });
     process.stdout.write('\n');
     text = w.text;
     title ||= w.title;
@@ -145,6 +157,7 @@ if (opt.topic) {
         mkdirSync(out, { recursive: true });
         writeFileSync(join(out, 'script.txt'), text.trim() + '\n');
         writeFileSync(join(out, 'script-title.txt'), String(title || '').trim() + '\n');
+        saveSources(out);
         log(`Сценарий за одобрение: „${title}“, ${text.length} знака → ${join(out, 'script.txt')}`);
         log(`Цена (платен ключ): ${(spend.text + spend.voice).toFixed(2)} $`);
         writeFileSync(join(out, 'cost.txt'), `${(spend.text + spend.voice).toFixed(3)}\n`);
@@ -342,7 +355,7 @@ async function candidates(scene, kind, queries, seen) {
     return shown;
 }
 
-const LOOK_SYSTEM = `You choose shots for a documentary. For each scene (A, B, C…) you see what the narrator says, what the editor wants to show, and numbered candidates (for a video clip: one frame from it). For each scene pick the candidate that best matches the MEANING of the sentence and the intended visual — as a viewer would feel it fits; archival black-and-white film is welcome for history — and the second best. Reject candidates with visible text, subtitles, logos, watermarks, timestamps or camera overlays, collages, cartoons or cheap-looking illustrations, title cards, anything that looks AI-generated (too perfect, painterly, fantasy-like faces or scenes), or anything unrelated. When an era is given, reject footage that is plainly from another time (modern uniforms, camouflage, modern vehicles or equipment, digital colour video in a 1910s scene); timeless subjects (a microscope view, hands at work, nature) are fine. Score honestly: 7+ clearly fits, 5–6 fits the idea, below 5 is a stretch. Return only JSON with one entry per scene letter: {"A": {"best": <number or 0 if none fits>, "score": <0-10>, "second": <number or 0>, "second_score": <0-10>, "why": "<short>"}, "B": {…}}`;
+const LOOK_SYSTEM = `You choose shots for a documentary. For each scene (A, B, C…) you see what the narrator says, what the editor wants to show, and numbered candidates (for a video clip: one frame from it). For each scene pick the candidate that best matches the MEANING of the sentence and the intended visual — as a viewer would feel it fits; archival black-and-white film is welcome for history — and the second best. Reject candidates with visible text, subtitles, logos, watermarks, timestamps or camera overlays, collages, cartoons or cheap-looking illustrations, title cards, anything that looks AI-generated (too perfect, painterly, fantasy-like faces or scenes), or anything unrelated. A scientific 3D animation of cells, molecules or organs is acceptable only for a biology scene, only if it shows the right thing (a virus is not a bacterium, a generic glowing blob is not a neuron) and looks like a professional science illustration, not AI art. When an era is given, reject footage that is plainly from another time (modern uniforms, camouflage, modern vehicles or equipment, digital colour video in a 1910s scene); timeless subjects (a microscope view, hands at work, nature) are fine. Score honestly: 7+ clearly fits, 5–6 fits the idea, below 5 is a stretch. Return only JSON with one entry per scene letter: {"A": {"best": <number or 0 if none fits>, "score": <0-10>, "second": <number or 0>, "second_score": <0-10>, "why": "<short>"}, "B": {…}}`;
 
 // items: [{ scene, cands }] (up to 4) → for each: { pick, second } (candidates with score), or null
 async function judge(items) {
@@ -449,8 +462,8 @@ async function fastSelect() {
     const own = new Map();
     await pool(scenes, 12, async (s) => {
         const q = s.queries[0] || s.visual;
-        let l = await searchAll(q, 'video', fk, log, '', s.era || '');
-        if (l.length < 8 && s.queries[1]) l = [...l, ...(await searchAll(s.queries[1], 'video', fk, log, '', s.era || ''))];
+        let l = await searchAll(q, 'video', fk, log, s.field || '', s.era || '');
+        if (l.length < 8 && s.queries[1]) l = [...l, ...(await searchAll(s.queries[1], 'video', fk, log, s.field || '', s.era || ''))];
         own.set(s, l);
     });
     const general = (await Promise.all(broad.slice(0, 4).map((q) => searchAll(q, 'video', fk, log)))).flat();
@@ -469,17 +482,22 @@ async function fastSelect() {
     // forward — its score was within a few hundredths of the modern clip it lost to
     const NEG = ['abstract colourful ink or smoke in water', '3D computer graphics animation', 'modern contemporary people, uniforms and equipment',
         'modern machines, computer screens, plastic and cars', 'a modern hospital or laboratory with new equipment'];
-    const ARCHIVE = /^(Internet Archive|Europeana|Library of Congress|Wikimedia|Smithsonian)/;
+    const ARCHIVE = /^(Internet Archive|Europeana|Library of Congress|Wikimedia|Smithsonian|Wellcome)/;
     const ARCHIVE_BONUS = 0.03;
     const CGI_TAGS = /\b(3d|3-d|render(ed|ing)?|cgi|animation|animated|computer graphics|motion graphics|illustration|digital art)\b/i;
     const abstractScene = (s) => /\b(abstract|ink|smoke|animation|3d|graphic|illustration|particles|glow)\b/i.test(s.visual);
     const past = (s) => !!s.era && !/^any$/i.test(s.era);
+    // inside a cell there is no camera: for biology and medicine a scientific 3D animation (made by
+    // people) may show what happens there — always checked by the second look (AI look, wrong subject)
+    const BIO = /biolog|medic|neuro|health|nutrition|anatom|cell|physiolog|dermat|genetic|immun/i;
+    const bioScene = (s) => BIO.test(s.field || '') && !past(s);
+    const cgi = (c) => CGI_TAGS.test(c?.tags || '');
     const adjust = async (s, list) => {
         if (!list.length) return list;
         const sims = await textSims(NEG, list, log).catch(() => null);
         if (!sims) return list;
         return list.flatMap((c, k) => {
-            if (!abstractScene(s) && CGI_TAGS.test(c.tags || '')) return [];
+            if (!abstractScene(s) && !bioScene(s) && cgi(c)) return [];
             const bad = Math.max(abstractScene(s) ? -1 : Math.max(sims[k][0], sims[k][1]), past(s) ? Math.max(sims[k][2], sims[k][3], sims[k][4]) : -1);
             const bonus = past(s) && ARCHIVE.test(c.source) ? ARCHIVE_BONUS : 0;
             return [{ ...c, clip: c.clip - Math.max(0, bad - c.clip) + bonus }];
@@ -511,7 +529,9 @@ async function fastSelect() {
     // rejects a modern shot — up to half of the scenes in all)
     const third = [...scenes].sort((a, b) => (a.assets[0]?.clip ?? -1) - (b.assets[0]?.clip ?? -1)).slice(0, Math.ceil(scenes.length / 3));
     const modern = scenes.filter((s) => past(s) && s.assets[0] && !ARCHIVE.test(s.assets[0].source) && !third.includes(s));
-    const unsure = [...third, ...modern].slice(0, Math.ceil(scenes.length / 2)).filter((s) => s.shortlist?.length);
+    // (and every scene that ended on a 3D animation — always, whatever the cap)
+    const anim = scenes.filter((s) => cgi(s.assets[0]) && !third.includes(s) && !modern.includes(s));
+    const unsure = [...third, ...modern].slice(0, Math.ceil(scenes.length / 2)).concat(anim).filter((s) => s.shortlist?.length);
     if (unsure.length) {
         const t2 = Date.now();
         for (const s of unsure) if (s.assets[0]) used.delete(s.assets[0].id);      // its own pick may stay or go
@@ -628,9 +648,9 @@ writeFileSync(join(OUT, 'captions.srt'), sentences.map((s, i) => `${i + 1}\n${ts
 const intro = paras.find((p) => p.length > 120) || paras[0];
 const keep = (a) => ({ kind: a.kind, url: a.url, duration: a.duration || 0, source: a.source, page: a.page, author: a.author, license: a.license, score: a.score, why: a.why, reserve: !!a.reserve, broad: !!a.broad });
 const plan = {
-    category: CATEGORY, lang: 'bg', voice: gemini.voice, style: gemini.style,
+    category: CATEGORY, lang: 'bg', voice: gemini.voice, style: gemini.style, sources,
     sentences: sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i), para: !!s.paraStart })),
-    res: FAST ? 720 : 1080, crf: FAST ? 28 : 21, mode: FAST ? 'fast' : 'quality',
+    res: 1080, crf: FAST ? 22 : 21, mode: FAST ? 'fast' : 'quality',
     title, total, intro: `${intro.slice(0, 400)}${intro.length > 400 ? '…' : ''}`, burnSubtitles: !!opt['burn-subtitles'],
     shots: shots.map((s) => ({ start: s.start, end: s.end, frames: s.frames, dipIn: !!s.dipIn, dipOut: !!s.dipOut, visual: s.visual, assets: s.assets.filter((a) => a.url).map(keep) })),
 };

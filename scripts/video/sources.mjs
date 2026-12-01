@@ -284,6 +284,31 @@ export async function europeana(query, kind, key) {
     });
 }
 
+// ---- Wellcome Collection (no key): medicine and life science — micrographs (neurons, cells,
+// tissues), anatomy, the history of medicine. CC BY, CC0 and public domain only. ----
+// (every word must match: "neurons firing" finds nothing, "neurons" finds plenty — fewer words then)
+export async function wellcome(query) {
+    const w = String(query).split(/\s+/).filter(Boolean);
+    let d = {};
+    for (const q of [...new Set([w.join(' '), w.slice(0, 2).join(' '), w[0]])].filter(Boolean)) {
+        const p = new URLSearchParams({ query: q, 'locations.license': 'cc-by,cc-0,pdm', pageSize: '20', include: 'source.contributors' });
+        d = await getJson(`https://api.wellcomecollection.org/catalogue/v2/images?${p}`);
+        if ((d.results || []).length >= 4) break;
+    }
+    return (d.results || []).flatMap((r) => {
+        const loc = (r.locations || []).find((l) => /iiif\.wellcomecollection\.org\/image\//.test(l.url || ''));
+        if (!loc || (r.aspectRatio && r.aspectRatio < 0.75)) return [];
+        const base = loc.url.replace(/\/info\.json$/, '');
+        const lic = loc.license?.id || '';
+        const who = r.source?.contributors?.[0]?.agent?.label || 'Wellcome Collection';
+        return [{
+            id: `wellcome-${r.id}`, source: 'Wellcome Collection', kind: 'photo', url: `${base}/full/1920,/0/default.jpg`, thumb: `${base}/full/400,/0/default.jpg`,
+            width: 0, height: 0, author: [who, strip(r.source?.title)].filter(Boolean).join(' — ').slice(0, 120),
+            page: `https://wellcomecollection.org/works/${r.source?.id || ''}`, license: lic === 'cc-by' ? 'CC BY 4.0' : lic === 'cc-0' ? 'CC0' : 'Public domain',
+        }];
+    });
+}
+
 // ---- Library of Congress (no key): historical photographs with no known restrictions ----
 // Stereo cards (two pictures side by side) are skipped.
 export async function libraryOfCongress(query) {
@@ -365,6 +390,7 @@ function archiveQuery(q) {
 const SPACE_FIELDS = /space|physics|astronomy/i;
 const cache = new Map();
 const FAST_LIMIT = 8000;
+const BIO_FIELDS = /biolog|medic|neuro|health|nutrition|anatom|cell|physiolog|dermat|genetic|immun|psycholog/i;
 export function searchAll(query, kind, keys, log = () => {}, field = '', era = '') {
     const k = `${kind}|${field}|${era ? 'era' : ''}|${keys.skipStock ? 'arch' : ''}|${keys.stockOnly ? 'stock' : ''}|${query.toLowerCase()}`;
     if (!cache.has(k)) cache.set(k, searchAllNow(query, kind, keys, log, field, era));
@@ -380,6 +406,7 @@ async function searchAllNow(query, kind, keys, log, field, era) {
         const aq = archiveQuery(query);
         const within = (p) => Promise.race([p.catch(() => []), sleep(FAST_LIMIT).then(() => [])]);
         const lists = await Promise.all([
+            BIO_FIELDS.test(field) ? within(wellcome(query)) : [],
             past ? within(europeana(aq, 'video', keys.europeana)) : [],
             past ? within(internetArchive(aq)) : [],
             past ? within(europeana(aq, 'photo', keys.europeana)) : [],
@@ -403,6 +430,7 @@ async function searchAllNow(query, kind, keys, log, field, era) {
             ['Wikimedia', () => wikimedia(archiveQuery(query))], ...(space ? [['NASA', () => nasa(query)]] : []),
             ...(archive ? [['Europeana', () => europeana(archiveQuery(query), 'photo', keys.europeana)], ['Library of Congress', () => libraryOfCongress(archiveQuery(query))]] : []),
             ...(keys.smithsonian && !space ? [['Smithsonian', () => smithsonian(query, keys.smithsonian)]] : []),
+            ...(BIO_FIELDS.test(field) ? [['Wellcome', () => wellcome(query)]] : []),
             ['Openverse', () => openverse(query)]];
     const out = await Promise.all(jobs.map(async ([name, fn]) => {
         try { return await fn(); } catch (e) { log(`  ${name}: ${e.message}`); return []; }

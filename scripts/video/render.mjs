@@ -22,8 +22,8 @@ import { pipeline } from 'node:stream/promises';
 const FPS = 25;
 const UA = 'Razkazvach-video/1.0 (https://github.com/Radilovk/tts)';
 const DIP = 0.3;           // seconds of fade at a paragraph change
-// Output size and quality come from the plan (fast mode: 720p, stronger compression — a 20-min
-// film ~4× smaller); set by setOutput() before rendering
+// Output size and quality come from the plan (1080p; 720p only for an old plan); set by
+// setOutput() before rendering
 let W = 1920, H = 1080;
 let ENC = [];
 function setOutput(plan) {
@@ -31,8 +31,9 @@ function setOutput(plan) {
     H = plan.res === 720 ? 720 : 1080;
     ENC = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(plan.crf || 21), '-pix_fmt', 'yuv420p', '-r', String(FPS),
         '-g', String(FPS * 2), '-profile:v', 'high', '-video_track_timescale', '12800', '-an',
-        // 720p: a ceiling on the bitrate too — stock footage is full of motion (~5 MB a minute)
-        ...(plan.res === 720 ? ['-maxrate', '700k', '-bufsize', '1400k'] : [])];
+        // a ceiling on the bitrate: stock footage is full of motion. 1080p ≤6 Mbit/s (YouTube's own
+        // recommendation is ~8; it re-encodes anyway) — ≤45 MB a minute; 720p ≤0.7 Mbit/s
+        ...(plan.res === 720 ? ['-maxrate', '700k', '-bufsize', '1400k'] : ['-maxrate', '6M', '-bufsize', '12M'])];
 }
 const GRADE = 'eq=contrast=1.03:saturation=0.96';
 const MOVES = [
@@ -270,7 +271,24 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
         if (a && !credits.has(a.page || a.source)) credits.set(a.page || a.source, `${a.source}${a.author ? ` — ${a.author}` : ''}${a.license ? ` (${a.license})` : ''}${a.page ? `: ${a.page}` : ''}`);
     }
     const creditLines = [...credits.values()].map((c) => `• ${c}`).join('\n');
-    writeFileSync(join(dir, 'description.txt'), `${plan.title}\n\n${plan.intro}\n\nОзвучено с изкуствен интелект (Gemini), илюстрирано със свободни видеокадри и архивни материали.\n\nКадри:\n${creditLines}\n`);
+    // the research the text stands on (evidence.mjs): the same list in every language
+    const SRC_HEAD = { bg: 'Научни източници', en: 'Scientific sources', de: 'Wissenschaftliche Quellen', es: 'Fuentes científicas', fr: 'Sources scientifiques', it: 'Fonti scientifiche', pl: 'Źródła naukowe', ja: '科学的出典' };
+    const MORE = { bg: 'Пълният списък с кадри — в закрепения коментар.', en: 'Full list of footage in the pinned comment.', de: 'Vollständige Liste des Bildmaterials im angepinnten Kommentar.', es: 'Lista completa de imágenes en el comentario fijado.', fr: 'Liste complète des images dans le commentaire épinglé.', it: 'Elenco completo dei filmati nel commento fissato.', pl: 'Pełna lista materiałów w przypiętym komentarzu.', ja: '映像の全リストは固定コメントにあります。' };
+    // YouTube takes at most 5000 characters: the study titles are shortened first, then the footage
+    // list moves to credits.txt (for a pinned comment) — the sources and the AI note always stay
+    const srcLinesOf = (cut) => (plan.sources || []).map((s) => `• ${s.title.length > cut ? `${s.title.slice(0, cut - 1)}…` : s.title}${s.url ? ` ${s.url}` : ''}`).join('\n');
+    const describe = (l, top, note, head) => {
+        for (const cut of [400, 110, 70]) {
+            const src = srcLinesOf(cut);
+            const block = src ? `${SRC_HEAD[l] || SRC_HEAD.en}:\n${src}\n\n` : '';
+            const full = `${top}\n\n${block}${note}\n\n${head}:\n${creditLines}\n`;
+            if (full.length <= 4900) return full;
+            if (cut === 70) return `${top}\n\n${block}${note}\n\n${MORE[l] || MORE.en}\n`.slice(0, 4900);
+        }
+    };
+    const bgText = describe('bg', `${plan.title}\n\n${plan.intro}`, 'Озвучено с изкуствен интелект (Gemini), илюстрирано със свободни видеокадри и архивни материали.', 'Кадри');
+    writeFileSync(join(dir, 'description.txt'), bgText);
+    if (!bgText.includes(creditLines.slice(0, 200))) writeFileSync(join(dir, 'credits.txt'), `${creditLines}\n`);
     // Each dubbed language: its own description (title, text, the AI disclosure, the same credits)
     // and its subtitles, plus youtube.txt — everything to paste into YouTube Studio in one place
     const metas = existsSync(dubs) ? readdirSync(dubs).filter((f) => /^meta-[a-z]{2}\.json$/.test(f)).sort() : [];
@@ -290,7 +308,7 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
             let m = {};
             try { m = JSON.parse(readFileSync(join(dubs, f), 'utf8')); } catch {}
             const [note, head] = AI[l] || AI.en;
-            const text = `${m.title || plan.title}\n\n${m.description || ''}\n\n${note}\n\n${head}:\n${creditLines}\n`;
+            const text = describe(l, `${m.title || plan.title}\n\n${m.description || ''}`, note, head);
             writeFileSync(join(dir, `description-${l}.txt`), text);
             const srt = join(dubs, `captions-${l}.srt`);
             if (existsSync(srt)) writeFileSync(join(dir, `captions-${l}.srt`), readFileSync(srt));
@@ -305,8 +323,35 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
         const API = (process.env.LIBRARY_API || readFileSync(new URL('../../js/config.js', import.meta.url), 'utf8').match(/LIBRARY_API\s*=\s*'([^']+)'/)?.[1] || '').replace(/\/$/, '');
         const body = readFileSync(video);
         const name = `${String(plan.title).replace(/[\\/:*?"<>|\n\r]+/g, ' ').trim().slice(0, 60) || 'видео'}.mp4`;
-        const r = await fetch(`${API}/files?name=${encodeURIComponent(name)}`, { method: 'PUT', headers: { 'X-Rz-Key': key, 'Content-Type': 'video/mp4', 'Content-Length': String(body.length) }, body });
-        const d = await r.json().catch(() => ({}));
+        const H = { 'X-Rz-Key': key };
+        let r, d;
+        if (body.length <= 90e6) {
+            r = await fetch(`${API}/files?name=${encodeURIComponent(name)}`, { method: 'PUT', headers: { ...H, 'Content-Type': 'video/mp4', 'Content-Length': String(body.length) }, body });
+            d = await r.json().catch(() => ({}));
+        } else {
+            // a 1080p film is hundreds of MB: in 90-MB parts (one request may carry at most 100 MB)
+            r = await fetch(`${API}/files?name=${encodeURIComponent(name)}&multipart=1`, { method: 'POST', headers: { ...H, 'Content-Type': 'video/mp4' } });
+            d = await r.json().catch(() => ({}));
+            if (r.ok) {
+                const parts = [];
+                const PART = 90e6;
+                for (let i = 0, n = 1; i < body.length; i += PART, n++) {
+                    const chunk = body.subarray(i, Math.min(body.length, i + PART));
+                    let p = null;
+                    for (let t = 0; t < 3 && !p; t++) {
+                        const pr = await fetch(`${API}/files/${d.id}?upload=${encodeURIComponent(d.upload)}&part=${n}`, { method: 'PUT', headers: { ...H, 'Content-Type': 'application/octet-stream', 'Content-Length': String(chunk.length) }, body: chunk }).catch(() => null);
+                        if (pr?.ok) p = await pr.json();
+                    }
+                    if (!p) { r = { ok: false, status: 'част ' + n }; d = {}; break; }
+                    parts.push(p);
+                    log(`Качване: ${Math.min(100, Math.round(((i + chunk.length) / body.length) * 100))} %`);
+                }
+                if (r.ok) {
+                    r = await fetch(`${API}/files/${d.id}?upload=${encodeURIComponent(d.upload)}`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ parts, size: body.length }) });
+                    d = await r.json().catch(() => ({}));
+                }
+            }
+        }
         if (r.ok) { log(`Линк: ${d.url}`); writeFileSync(join(dir, 'link.txt'), d.url + '\n'); } else log(`Качването не успя: ${d.error || r.status}`);
     }
     return video;

@@ -60,6 +60,7 @@ if (cmd === 'take') {
             // a topic: first only the text, for the owner's approval; an approved text: the video
             // from exactly that text (no second edit), dubbed into the topic's languages
             script_only: v.phase === 'script', approved: !!r.approved, category: r.category || '', languages: r.languages || [],
+            sources: Array.isArray(r.sources) ? r.sources : [],
         }));
         appendFileSync(join('req', 'list.txt'), `${file}\n`);
         await put(v, { status: 'running', progress: v.phase === 'script' ? 'Пише се сценарият…' : 'Прави се видеото…' });
@@ -78,7 +79,9 @@ if (cmd === 'take') {
         if (Number(code) === 0 && existsSync(f)) {
             const title = existsSync(join(outDir, 'script-title.txt')) ? readFileSync(join(outDir, 'script-title.txt'), 'utf8').trim() : '';
             const cost = existsSync(join(outDir, 'cost.txt')) ? Number(readFileSync(join(outDir, 'cost.txt'), 'utf8')) || 0 : 0;
-            await api(`/videos/${v.id}/script?o=${v.owner}`, { method: 'PUT', body: JSON.stringify({ title, text: readFileSync(f, 'utf8'), cost }) });
+            let sources = [];
+            try { sources = JSON.parse(readFileSync(join(outDir, 'sources.json'), 'utf8')); } catch {}
+            await api(`/videos/${v.id}/script?o=${v.owner}`, { method: 'PUT', body: JSON.stringify({ title, text: readFileSync(f, 'utf8'), cost, sources }) });
             console.log('Отчетено: сценарият чака одобрение');
         } else {
             await put(v, { status: 'failed', progress: '', error: 'Сценарият не се написа — вижте лога на GitHub Actions.' });
