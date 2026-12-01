@@ -121,7 +121,14 @@ const HEALTH_RULES = `
 - Нищо не „лекува“, „спира стареенето“ или „гарантира“; без препоръки за лечение, дозировки и спиране на лекарства. Без противоречие с позициите на здравните власти.
 - Когато доказателствата са слаби или спорни, кажи го ясно. Където е уместно — „обсъдете с лекар“.
 - Имената на изследователи и институции — само когато са сигурни.`;
-const scenarioFor = CATEGORY === 'health' ? SCENARIO + HEALTH_RULES : SCENARIO;
+// The channel's signature (video/channel.md, with the author's manifesto when written): every
+// script takes an oversimplified idea apart and shows the fuller truth — for every topic except
+// Bulgarian politics, which keeps the plain scenario
+const CHANNEL = CATEGORY !== 'politics-bg' && existsSync(new URL('../../video/channel.md', import.meta.url))
+    ? `\n\n${readFileSync(new URL('../../video/channel.md', import.meta.url), 'utf8').trim()}` : '';
+const MANIFESTO = CATEGORY !== 'politics-bg' && existsSync(new URL('../../video/manifesto.md', import.meta.url))
+    ? `\n\nМАНИФЕСТ НА АВТОРА (неговите възгледи — разказът ги следва):\n${readFileSync(new URL('../../video/manifesto.md', import.meta.url), 'utf8').trim()}` : '';
+const scenarioFor = (CATEGORY === 'health' ? SCENARIO + HEALTH_RULES : SCENARIO) + CHANNEL + MANIFESTO;
 // The science first: for a biomedical topic (health, nutrition, biology, neuroscience, aging,
 // skin and beauty) real reviews and trials are found and the text is written FROM them; the
 // description lists them. An approved script brings its sources along (--sources).

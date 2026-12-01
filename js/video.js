@@ -13,7 +13,7 @@ const LENGTHS = [
     { n: 10000, label: 'Средно', note: '~10 мин' },
     { n: 0, label: 'Пълно', note: '~25 мин' },
 ];
-const DEFAULT_DRAFT = { source: 'topic', topic: '', text: '', title: '', maxChars: 4000, category: 'science' };
+const DEFAULT_DRAFT = { source: 'topic', topic: '', myth: '', text: '', title: '', maxChars: 4000, category: 'science' };
 // The topic decides the rules for writing and the languages of the dubbed tracks (see README)
 const CATEGORIES = [
     { id: 'health', label: 'Здраве, красота, хранене, anti-aging', langs: ['en', 'de', 'es'] },
@@ -115,7 +115,7 @@ export function openVideo() {
         const active = (list || []).filter((v) => v.status === 'queued' || v.status === 'running').length;
         const cat = CATEGORIES.find((c) => c.id === draft.category) || CATEGORIES[1];
         body.innerHTML = `
-            <p class="hint">Разказ с гласа на Gemini и истински видеокадри — архивни филми, научни и стокови клипове, подбрани по смисъла на всяко изречение. Прави се на сървъра на няколко машини наведнъж: около 10 минути за 30-минутно видео (720p, ~5 MB на минута). Приложението може да е затворено.</p>
+            <p class="hint">Разказ с гласа на Gemini и истински видеокадри — архивни филми, научни и стокови клипове, подбрани по смисъла на всяко изречение. Прави се на сървъра на няколко машини наведнъж: около 10–15 минути за 30-минутно видео (1080p). Приложението може да е затворено.</p>
             <div class="seg" id="vdSource">
                 <button data-s="topic" class="${draft.source === 'topic' ? 'on' : ''}">По тема</button>
                 <button data-s="text" class="${draft.source === 'text' ? 'on' : ''}">Мой текст</button>
@@ -123,6 +123,7 @@ export function openVideo() {
             <div class="group">
                 <textarea id="vdText" class="input lt-text ${draft.source === 'topic' ? 'lt-topic' : ''}" spellcheck="false"
                     placeholder="${draft.source === 'topic' ? 'Тема, напр. „Как Първата световна война промени медицината“' : 'Поставете текста за разказа (поне няколко изречения)'}">${ui.esc(draft.source === 'topic' ? draft.topic : draft.text)}</textarea>
+                ${draft.source === 'topic' ? `<input class="input" id="vdMyth" maxlength="250" placeholder="Опростената представа, която разбиваме (по желание), напр. „Инсулиновата резистентност идва от захарта“" value="${ui.esc(draft.myth || '')}" style="margin-top:8px">` : ''}
                 <input class="input" id="vdTitle" placeholder="Заглавие (по желание)" value="${ui.esc(draft.title)}" style="margin-top:8px">
             </div>
             <div class="group">
@@ -146,6 +147,8 @@ export function openVideo() {
         can();
         $('#vdText', body).oninput = (e) => { draft[draft.source] = e.target.value; saveDraft(); can(); };
         $('#vdTitle', body).oninput = (e) => { draft.title = e.target.value; saveDraft(); };
+        const myth = $('#vdMyth', body);
+        if (myth) myth.oninput = (e) => { draft.myth = e.target.value; saveDraft(); };
         body.onclick = async (e) => {
             const src = e.target.closest('#vdSource [data-s]');
             if (src && src.dataset.s !== draft.source) { draft.source = src.dataset.s; saveDraft(); return ui.rerenderSheet(render); }
@@ -239,7 +242,7 @@ async function submit(render, btn) {
         await api('/videos', {
             method: 'POST',
             body: JSON.stringify({
-                ...(draft.source === 'topic' ? { topic: draft.topic.trim() } : { text: draft.text.trim() }),
+                ...(draft.source === 'topic' ? { topic: `${draft.topic.trim().slice(0, 230)}${(draft.myth || '').trim() ? ` — Опростената представа, която разбиваме: ${draft.myth.trim().slice(0, 250)}` : ''}` } : { text: draft.text.trim() }),
                 title: draft.title.trim(), maxChars: draft.maxChars, voice: st.geminiVoice, style: st.style, category: draft.category,
             }),
         });
