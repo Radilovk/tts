@@ -25,9 +25,11 @@ if (!globalThis.localStorage) {
 const { narrateBlocks, geminiMaxBytes, RATE } = await import('../../js/narrate.js');
 const { GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_VOICE, geminiCost } = await import('../../js/engines.js');
 const { findPauses, alignSentences } = await import('../../js/align.js');
-const { generate, parseJson, setWriterLog, setUsageHook } = await import('../../js/writer.js');
+const { generate, parseJson, setWriterLog, setUsageHook, SPOKEN_RULES } = await import('../../js/writer.js');
 
 const LANGS = {
+    // Bulgarian: the track of an English-first video — from the author's own original
+    bg: { name: 'Bulgarian', cps: 15, model: 'gemini-4-hydrogen' },
     en: { name: 'English', cps: 15.5, model: 'gemini-4-hydrogen' },
     de: { name: 'German', cps: 14.5, model: 'gemini-3.8-flash' },
     es: { name: 'Spanish', cps: 16, model: 'gemini-3.8-flash' },
@@ -62,29 +64,36 @@ const SPOKEN = {
     es: 'Números, años y unidades escritos como se pronuncian («mil novecientos catorce», «veinticinco por ciento»); sin símbolos ni abreviaturas.',
     fr: 'Nombres, années et unités écrits comme on les prononce (« mille neuf cent quatorze », « vingt-cinq pour cent ») ; ni symboles ni abréviations.',
 };
-function systemFor(lang, category) {
+function systemFor(lang, category, from = 'bg', original = false) {
     const L = LANGS[lang];
-    return `You translate a Bulgarian documentary narration into ${L.name} for a voice-over. The translation is read aloud by a narrator over the same pictures, sentence for sentence.
+    const F = LANGS[from]?.name || from;
+    return `You translate a ${F} documentary narration into ${L.name} for a voice-over. The translation is read aloud by a narrator over the same pictures, sentence for sentence.${original ? `
+- The ${L.name} ORIGINAL of these passages is given: it is the author's own text, and the narration was translated from it. Use the author's wording wherever it fits the length budget — shorten it, do not rewrite it in other words.` : ''}
 Rules:
 - Translate each numbered sentence into exactly one ${L.name} sentence or phrase — the same number of items, the same order. Never merge or split items.
 - Natural, vivid spoken ${L.name}, as a native documentary narrator would say it — not a word-for-word rendering. Keep every fact, name, number and nuance; add nothing.
 - Each item has a length budget in characters: stay within it (shorter is fine). It is the time the narrator has before the next picture.
-- ${SPOKEN[lang] || 'Numbers and units as spoken words; no symbols.'}
-- Bulgarian names of people and places in their usual ${L.name} form.${category === 'health' ? `
+- ${lang === 'bg' ? SPOKEN_RULES : SPOKEN[lang] || 'Numbers and units as spoken words; no symbols.'}
+- Names of people and places in their usual ${L.name} form.${category === 'health' ? `
 - Health content: keep every hedge and limit exactly ("studies suggest", "in mice", "not proven"); never make a claim stronger than the original.` : ''}
 Return only JSON: {"items": ["…", "…"]}`;
 }
-async function translate(lang, sentences, category) {
+async function translate(lang, sentences, category, from = 'bg', source = null) {
     const L = LANGS[lang];
+    // the paragraph of each sentence (the source has one paragraph per translated paragraph)
+    const original = source?.lang === lang && Array.isArray(source.paragraphs) ? source.paragraphs : null;
+    const paraOf = [];
+    { let p = -1; for (const s of sentences) { if (s.para || p < 0) p++; paraOf.push(p); } }
     const out = new Array(sentences.length);
     const chunks = [];
     for (let i = 0; i < sentences.length; i += 40) chunks.push([i, Math.min(sentences.length, i + 40)]);
     await pool(chunks, 4, async ([a, b]) => {
         const items = sentences.slice(a, b).map((s, k) => `${k + 1}. [≤ ${Math.max(20, Math.round((s.end - s.start) * L.cps))} chars] ${s.text}`);
         const before = sentences.slice(Math.max(0, a - 3), a).map((s) => s.text).join(' ');
-        const prompt = `${before ? `(Context — the narration just before: ${before})\n\n` : ''}Translate these ${b - a} sentences into ${L.name}:\n${items.join('\n')}`;
+        const orig = original ? [...new Set(paraOf.slice(a, b))].map((p) => original[p]).filter(Boolean).join('\n\n') : '';
+        const prompt = `${orig ? `The author's ${L.name} original of these passages:\n${orig}\n\n` : ''}${before ? `(Context — the narration just before: ${before})\n\n` : ''}Translate these ${b - a} sentences into ${L.name}:\n${items.join('\n')}`;
         for (let attempt = 0; attempt < 3; attempt++) {
-            const r = await generate({ apiKey: KEY, task: 'edit', model: L.model, system: systemFor(lang, category), prompt, json: true, maxTokens: 16384, what: `превод ${lang} ${a + 1}–${b}` });
+            const r = await generate({ apiKey: KEY, task: 'edit', model: L.model, system: systemFor(lang, category, from, !!original), prompt, json: true, maxTokens: 16384, what: `превод ${lang} ${a + 1}–${b}` });
             const arr = parseJson(r.text).items;
             if (Array.isArray(arr) && arr.length === b - a && arr.every((x) => typeof x === 'string' && x.trim())) {
                 arr.forEach((x, k) => { out[a + k] = x.replace(/\s+/g, ' ').trim(); });
@@ -132,7 +141,9 @@ export async function dub(dir, lang) {
     mkdirSync(out, { recursive: true });
     const t0 = Date.now();
     log(`Дублаж ${lang}: ${S.length} изречения`);
-    const text = await translate(lang, S, plan.category);
+    const from = plan.lang || 'bg';
+    if (lang === from) throw new Error(`${lang} е основният език на видеото.`);
+    const text = await translate(lang, S, plan.category, from, plan.source);
     log(`  преведено (${Math.round((Date.now() - t0) / 1000)} с)`);
 
     // the voice: blocks of whole items (never a translated sentence split), paragraphs kept
@@ -199,10 +210,14 @@ export async function dub(dir, lang) {
 
     // title and description for YouTube in that language
     let meta = { title: plan.title, description: plan.intro || '' };
-    try {
+    // the author's own title and opening, when this is the language the script was written in
+    if (plan.source?.lang === lang) {
+        const op = plan.source.paragraphs.find((p) => p.length > 120) || plan.source.paragraphs[0] || '';
+        meta = { title: plan.source.title, description: `${op.slice(0, 400)}${op.length > 400 ? '…' : ''}` };
+    } else try {
         const r = await generate({
             apiKey: KEY, task: 'edit', model: LANGS[lang].model, json: true, maxTokens: 4096, what: `заглавие ${lang}`,
-            system: `Translate a YouTube title and description from Bulgarian into ${LANGS[lang].name}. The title: natural and inviting, at most 90 characters, no clickbait beyond the content. Return only JSON {"title": "…", "description": "…"}.`,
+            system: `Translate a YouTube title and description from ${LANGS[from]?.name || from} into ${LANGS[lang].name}. The title: natural and inviting, at most 90 characters, no clickbait beyond the content. Return only JSON {"title": "…", "description": "…"}.`,
             prompt: `Title: ${plan.title}\n\nDescription: ${plan.intro || ''}`,
         });
         const j = parseJson(r.text);

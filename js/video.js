@@ -128,7 +128,7 @@ export function openVideo() {
             <div class="group">
                 <div class="group-title">Тема</div>
                 <div class="seg vd-cats" id="vdCat">${CATEGORIES.map((c) => `<button data-c="${c.id}" class="${cat.id === c.id ? 'on' : ''}">${c.label}</button>`).join('')}</div>
-                <p class="hint">Езици: български${cat.langs.length ? ', ' + cat.langs.map((l) => LANG_NAMES[l]).join(', ') : ' (само)'}.${draft.source === 'topic' ? ' Първо идва сценарият — четете го, поправяте и одобрявате; видеото се прави след това.' : ''}</p>
+                <p class="hint">${cat.id === 'politics-bg' ? 'Език: само български.' : 'Видеото е на английски (пишете и одобрявате на български), с българска писта; на немски, испански, френски и др. го дублира YouTube безплатно.'}${draft.source === 'topic' ? ' Първо идва сценарият — четете го, поправяте и одобрявате; видеото се прави след това.' : ''}</p>
             </div>
             <div class="group">
                 <div class="group-title">Дължина</div>
