@@ -88,7 +88,7 @@ const log = (m) => console.log(m);
 setWriterLog((m) => console.log(`  · ${m}`));
 setLlmLog((m) => console.log(m));
 const slug = (t) => String(t).replace(/[\\/:*?"<>|\n\r]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'видео';
-// --fast: footage from Pixabay chosen by CLIP alone (no vision model), 720p — see fastSelect()
+// --fast: footage chosen by CLIP (the vision model only for unsure scenes), 1080p — see fastSelect()
 const FAST = !!opt.fast;
 const MAX_SHOT = 10;      // the longest one shot stays on screen (a longer scene gets several), seconds
 const FPS = 25;
@@ -650,7 +650,7 @@ const keep = (a) => ({ kind: a.kind, url: a.url, duration: a.duration || 0, sour
 const plan = {
     category: CATEGORY, lang: 'bg', voice: gemini.voice, style: gemini.style, sources,
     sentences: sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i), para: !!s.paraStart })),
-    res: FAST ? 720 : 1080, crf: FAST ? 28 : 21, mode: FAST ? 'fast' : 'quality',
+    res: 1080, crf: FAST ? 22 : 21, mode: FAST ? 'fast' : 'quality',
     title, total, intro: `${intro.slice(0, 400)}${intro.length > 400 ? '…' : ''}`, burnSubtitles: !!opt['burn-subtitles'],
     shots: shots.map((s) => ({ start: s.start, end: s.end, frames: s.frames, dipIn: !!s.dipIn, dipOut: !!s.dipOut, visual: s.visual, assets: s.assets.filter((a) => a.url).map(keep) })),
 };

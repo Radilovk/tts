@@ -58,6 +58,10 @@
 //   PUT    /files?name=…                 → store a file (audio/*, video/mp4); → { id, url }
 //   GET    /files                        → the key's files: [{ id, name, size, at, url }]
 //   DELETE /files/:id                    → remove one of the key's files
+//   A file over 95 MB (a 1080p video) goes in parts (R2 multipart; a Workers request is ≤100 MB):
+//   POST /files?name=…&multipart=1        → { id, upload }
+//   PUT  /files/:id?upload=…&part=N       → { part, etag }   (each part ≤95 MB, all but the last ≥5 MB)
+//   POST /files/:id?upload=…  {parts,size} → { id, url }
 //   GET    /f/:id/:name   HEAD …         → the file itself, public, with Range (seeking)
 //
 // Only public-domain books use the shared store (the app decides; see js/library.js).
@@ -370,6 +374,42 @@ async function files(req, env, id) {
     if (!env.AUDIO) return json(req, { error: 'Сървърът няма хранилище (R2).' }, 503);
     const owner = await studioOwner(req);
     if (!owner) return json(req, { error: 'Нужен е API ключ.' }, 403);
+    const sp = new URL(req.url).searchParams;
+    // ---- a large file, in parts ----
+    if (!id && req.method === 'POST' && sp.get('multipart')) {
+        const type = (req.headers.get('Content-Type') || '').split(';')[0].trim();
+        if (type !== 'video/mp4') return json(req, { error: 'bad type' }, 415);
+        const name = fileName(sp.get('name'));
+        const fid = [...crypto.getRandomValues(new Uint8Array(10))].map((b) => b.toString(16).padStart(2, '0')).join('');
+        const at = new Date().toISOString();
+        const mp = await env.AUDIO.createMultipartUpload(`f/${fid}`, {
+            httpMetadata: { contentType: type, contentDisposition: `inline; filename*=UTF-8''${encodeURIComponent(name)}` },
+            customMetadata: { owner, name, at },
+        });
+        await env.AUDIO.put(`fu/${owner}/${fid}`, mp.uploadId, { customMetadata: { name, at } });
+        return json(req, { id: fid, upload: mp.uploadId });
+    }
+    if (id && sp.get('upload') && (req.method === 'PUT' || req.method === 'POST')) {
+        const mark = await env.AUDIO.get(`fu/${owner}/${id}`);
+        if (!mark || (await mark.text()) !== sp.get('upload')) return json(req, { error: 'not found' }, 404);
+        const mp = env.AUDIO.resumeMultipartUpload(`f/${id}`, sp.get('upload'));
+        if (req.method === 'PUT') {
+            const n = Number(sp.get('part'));
+            const len = Number(req.headers.get('Content-Length') || 0);
+            if (!(n >= 1 && n <= 100) || !len || len > MAX_FILE_BYTES) return json(req, { error: 'bad part' }, 400);
+            const p = await mp.uploadPart(n, req.body);
+            return json(req, { part: p.partNumber, etag: p.etag });
+        }
+        let d = {};
+        try { d = await req.json(); } catch { return json(req, { error: 'bad json' }, 400); }
+        const parts = (Array.isArray(d.parts) ? d.parts : []).map((p) => ({ partNumber: Number(p.part), etag: String(p.etag || '') }));
+        if (!parts.length) return json(req, { error: 'no parts' }, 400);
+        await mp.complete(parts);
+        const m = mark.customMetadata || {};
+        await env.AUDIO.put(`fo/${owner}/${id}`, '', { customMetadata: { name: m.name || 'video', at: m.at || new Date().toISOString(), size: String(Number(d.size) || 0) } });
+        await env.AUDIO.delete(`fu/${owner}/${id}`);
+        return json(req, { id, url: fileUrl(req, id, m.name || 'video') });
+    }
     if (!id && req.method === 'PUT') {
         const type = (req.headers.get('Content-Type') || '').split(';')[0].trim();
         if (!/^(audio\/(mpeg|ogg|wav|mp4|aac|x-m4a)|video\/mp4)$/.test(type)) return json(req, { error: 'bad type' }, 415);
