@@ -1,0 +1,77 @@
+// The publishing package of a video — what makes it interactive on YouTube, made from the final
+// narration with its real times (one cheap Flash request):
+//   chapters      — timed by the episode's dramaturgy (YouTube reads them from the description:
+//                   the first at 0:00, at least three, each at least 10 s)
+//   titles        — three, for YouTube's A/B test of titles; thumbs — three short thumbnail texts
+//   pinnedComment — the sharp question of the finale + three candidate next topics
+//   poll          — a Community poll: which belief to take apart next
+//   shorts        — three moments for Shorts (a peak of realisation or the shareable formula),
+//                   20–58 s, cut at sentence boundaries
+// Everything in the video's language and in Bulgarian (for the author and the Bulgarian track).
+
+const fmt = (t) => {
+    const s = Math.max(0, Math.floor(t)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;
+    return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`;
+};
+const NAMES = { en: 'English', bg: 'Bulgarian', de: 'German', es: 'Spanish', fr: 'French' };
+
+const SYSTEM = (lang) => `You are the YouTube producer of a documentary science channel whose signature is taking oversimplified beliefs apart (a common belief is built up, collapses, and is rebuilt on a deeper mechanism; the episode ends with a sharp question, a share prompt and a vote on the next topic). From the narration with its sentence numbers and start times, prepare the publishing package. Write every text in ${NAMES[lang] || lang} ("main") and in Bulgarian ("bg"). No clickbait beyond what the video delivers, no medical advice, no emojis.
+- chapters: 5–8, following the episode's turns (the trap of the obvious, the breaking point, the collapse, the deeper mechanism, the provocation, the finale). Each starts at a sentence: give its number. The first chapter starts at sentence 0. Titles 2–6 words, intriguing but honest.
+- titles: 3 genuinely different video titles for an A/B test (≤ 70 characters): one names the belief, one the paradox, one the deeper mechanism. Searchable words.
+- thumbs: 3 thumbnail texts, 2–5 words each, readable at a glance.
+- pinned: the pinned comment — the sharp question of the finale in one or two sentences, then "Next:" and three concrete candidate topics (beliefs to take apart) as a short list.
+- poll: a Community poll — a question and 4 options (≤ 60 characters each), next beliefs to take apart.
+- shorts: 3 moments for Shorts, each 20–58 seconds of consecutive sentences that stand alone (a peak of realisation, the collapse, or the shareable formula): first and last sentence numbers, and a hook line for the first second on screen.
+Return only JSON:
+{"chapters":[{"s":0,"main":"…","bg":"…"}],"titles":[{"main":"…","bg":"…"}],"thumbs":[{"main":"…","bg":"…"}],"pinned":{"main":"…","bg":"…"},"poll":{"main":{"q":"…","options":["…"]},"bg":{"q":"…","options":["…"]}},"shorts":[{"from":0,"to":0,"hook":{"main":"…","bg":"…"}}]}`;
+
+export async function makePackage({ sentences, total, title, lang = 'en', generate, parseJson, apiKey, log = () => {}, model = 'gemini-3.8-flash' }) {
+    const lines = sentences.map((s, i) => `${i} [${fmt(s.start)}] ${s.text}`).join('\n');
+    let j;
+    try {
+        const r = await generate({ apiKey, task: 'edit', model, system: SYSTEM(lang), prompt: `Title: ${title}\nLength: ${fmt(total)}\n\n${lines}`, json: true, maxTokens: 8192, what: 'пакет за YouTube' });
+        j = parseJson(r.text);
+    } catch (e) {
+        log(`Пакет за YouTube: не се получи (${e.message})`);
+        return null;
+    }
+    const at = (i) => sentences[Math.max(0, Math.min(sentences.length - 1, Number(i) || 0))]?.start || 0;
+    // chapters by YouTube's rules: from 0:00, in order, at least 10 s apart, at least three
+    let chapters = (Array.isArray(j.chapters) ? j.chapters : []).map((c) => ({ t: at(c.s), main: String(c.main || '').trim(), bg: String(c.bg || '').trim() }))
+        .filter((c) => c.main).sort((a, b) => a.t - b.t);
+    if (chapters.length) chapters[0].t = 0;
+    chapters = chapters.filter((c, k, a) => k === 0 || c.t - a[k - 1].t >= 10);
+    if (chapters.length < 3) chapters = [];
+    const shorts = (Array.isArray(j.shorts) ? j.shorts : []).map((x) => {
+        const a = Math.max(0, Math.min(sentences.length - 1, Number(x.from) || 0));
+        let b = Math.max(a, Math.min(sentences.length - 1, Number(x.to) || a));
+        const end = (k) => (k + 1 < sentences.length ? sentences[k + 1].start : total);
+        while (b > a && end(b) - sentences[a].start > 58) b--;
+        return { start: sentences[a].start, end: end(b), hook: x.hook || {}, text: sentences.slice(a, b + 1).map((s) => s.text).join(' ') };
+    }).filter((x) => x.end - x.start >= 15).slice(0, 3);
+    const pack = {
+        chapters, shorts,
+        titles: (j.titles || []).slice(0, 3), thumbs: (j.thumbs || []).slice(0, 3),
+        pinned: j.pinned || {}, poll: j.poll || {},
+    };
+    log(`Пакет за YouTube: ${chapters.length} глави, ${pack.titles.length} заглавия, ${shorts.length} момента за Shorts`);
+    return pack;
+}
+
+// Plain text for youtube.txt (the author reads it; the parts go into YouTube Studio)
+export function packageText(p, k, labels) {
+    if (!p) return '';
+    const L = labels;
+    const out = [];
+    if (p.titles?.length) out.push(`${L.titles}:\n${p.titles.map((t, i) => `${i + 1}. ${t[k] || t.main}`).join('\n')}`);
+    if (p.thumbs?.length) out.push(`${L.thumbs}:\n${p.thumbs.map((t, i) => `${i + 1}. ${t[k] || t.main}`).join('\n')}`);
+    if (p.chapters?.length) out.push(`${L.chapters}:\n${p.chapters.map((c) => `${fmt(c.t)} ${c[k] || c.main}`).join('\n')}`);
+    if (p.pinned?.[k] || p.pinned?.main) out.push(`${L.pinned}:\n${p.pinned[k] || p.pinned.main}`);
+    const poll = p.poll?.[k] || p.poll?.main;
+    if (poll?.q) out.push(`${L.poll}:\n${poll.q}\n${(poll.options || []).map((o) => `○ ${o}`).join('\n')}`);
+    if (p.shorts?.length) out.push(`${L.shorts}:\n${p.shorts.map((x, i) => `${i + 1}. ${fmt(x.start)}–${fmt(x.end)} — ${x.hook?.[k] || x.hook?.main || ''}`).join('\n')}`);
+    return out.join('\n\n');
+}
+// the chapter list for a description (k: 'main' or 'bg')
+export const chaptersText = (p, k) => (p?.chapters?.length ? p.chapters.map((c) => `${fmt(c.t)} ${c[k] || c.main}`).join('\n') : '');
+export { fmt as fmtTime };

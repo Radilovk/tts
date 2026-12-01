@@ -45,7 +45,7 @@ const { findPauses, alignSentences } = await import('../../js/align.js');
 const { setWriterLog, writeNarration, editForVoice, leftovers, generate, parseJson, SPOKEN_RULES, setUsageHook } = await import('../../js/writer.js');
 const { geminiCost } = await import('../../js/engines.js');
 const { SCENARIO } = await import('../../js/scenario.js');
-const { searchAll } = await import('./sources.mjs');
+const { searchAll, pixabay } = await import('./sources.mjs');
 const { ask, setLlmLog, llmStats } = await import('./llm.mjs');
 const { rankByClip, textSims } = await import('./clip.mjs');
 const { renderShard, finish } = await import('./render.mjs');
@@ -540,6 +540,7 @@ async function fastSelect() {
         const archive = past(s) ? uniq.filter((c) => ARCHIVE.test(c.source) && c.clip >= CLIP_OK).slice(0, 2) : [];
         const short = [...new Map([...uniq.slice(0, SHOW - archive.length), ...archive].map((c) => [c.id, c])).values()];
         s.shortlist = short.map(({ data, thumbUrl, ...c }) => c);     // for the second look
+        s.clips = uniq.filter((c) => c.kind === 'video').slice(0, 3).map(({ data, thumbUrl, ...c }) => c);   // for the photo rhythm
         const pick = uniq.filter((c) => c.clip >= CLIP_OK).slice(0, 3).map(({ data, thumbUrl, ...c }) => ({ ...c, score: Math.round(c.clip * 100) / 10 }));
         s.assets = pick;
         if (pick[0]) used.add(pick[0].id);
@@ -578,6 +579,52 @@ async function fastSelect() {
         for (const s of unsure) if (s.assets[0]) used.add(s.assets[0].id);
         log(`Втори поглед (модел): ${items.length} несигурни сцени, сменени ${changed} (${Math.round((Date.now() - t2) / 1000)} с)`);
     }
+    // 5. a scene no clip fits: a photo (it moves — render.mjs) instead of merging the scene into
+    // its neighbour (that left one clip on screen for too long); one Pixabay photo search each
+    const bare = scenes.filter((s) => !s.assets.length);
+    if (bare.length && keys.pixabay) {
+        let got = 0;
+        await pool(bare, 6, async (s) => {
+            const q = s.queries[0] || s.visual;
+            const l = await pixabay(q, 'photo', keys.pixabay).catch(() => []);
+            const withP = (await Promise.all(l.filter((c) => !used.has(c.id)).slice(0, 20).map(async (c) => { const th = await thumbOf(c.thumb); return th && { ...c, thumbUrl: c.thumb, data: th.data }; }))).filter(Boolean);
+            const ranked = await adjust(s, (await rankByClip(s.visual, withP, log).catch(() => null)) || []);
+            const best = ranked.find((c) => c.clip >= CLIP_OK && !used.has(c.id));
+            if (best) { const { data, thumbUrl, ...c } = best; s.assets = [{ ...c, score: Math.round(c.clip * 100) / 10 }]; used.add(c.id); got++; }
+        });
+        log(`Снимки на мястото на липсващи клипове: ${got} от ${bare.length} сцени`);
+    }
+    // 6. the rhythm of clips and photos: a run of stills reads as a slideshow (YouTube does not
+    // monetize slideshows) — never more than two photos in a row, and at most ~35 % photos unless
+    // a photo is clearly the better shot (> 0.03 above the best clip). A swapped scene takes its
+    // best unused clip, if one is close to fitting (≥ 90 % of the threshold).
+    const isPhoto = (s) => s.assets[0]?.kind === 'photo';
+    const clipFor = (s) => [...s.assets.slice(1), ...(s.shortlist || []), ...(s.clips || [])]
+        .filter((c) => c.kind === 'video' && !used.has(c.id) && (c.clip ?? 0) >= CLIP_OK * 0.9)
+        .sort((a, b) => (b.clip ?? 0) - (a.clip ?? 0))[0];
+    const toClip = (s, c) => {
+        used.delete(s.assets[0].id);
+        s.assets = [{ ...c, score: Math.round((c.clip ?? 0) * 100) / 10 }, ...s.assets.filter((a) => a.id !== c.id && a.kind === 'video')].slice(0, 3);
+        used.add(c.id);
+    };
+    let swappedRun = 0, swappedCap = 0;
+    for (let i = 2; i < scenes.length; i++) {
+        if (!(isPhoto(scenes[i]) && isPhoto(scenes[i - 1]) && isPhoto(scenes[i - 2]))) continue;
+        const c = clipFor(scenes[i]);
+        if (c) { toClip(scenes[i], c); swappedRun++; }
+    }
+    const withShot = scenes.filter((s) => s.assets.length);
+    const cap = Math.floor(withShot.length * 0.35);
+    const photos = withShot.filter(isPhoto).map((s) => ({ s, c: clipFor(s) })).filter((x) => x.c)
+        .map((x) => ({ ...x, margin: (x.s.assets[0].clip ?? 0) - (x.c.clip ?? 0) })).sort((a, b) => a.margin - b.margin);
+    for (const x of photos) {
+        if (withShot.filter(isPhoto).length <= cap) break;
+        if (x.margin > 0.03 || !isPhoto(x.s) || used.has(x.c.id)) continue;
+        toClip(x.s, x.c);
+        swappedCap++;
+    }
+    const nPhotos = withShot.filter(isPhoto).length;
+    log(`Ритъм: ${withShot.length - nPhotos} клипа, ${nPhotos} снимки (${Math.round((nPhotos / Math.max(1, withShot.length)) * 100)} %)${swappedRun || swappedCap ? ` — сменени със клип: ${swappedRun} заради 3 снимки подред, ${swappedCap} заради дела` : ''}`);
     log(`Кадри (бързо): ${scenes.filter((s) => s.assets.length).length} от ${scenes.length} сцени (${Math.round((Date.now() - t) / 1000)} с, ${el()})`);
 }
 if (FAST) await fastSelect();
@@ -667,9 +714,12 @@ const ts = (t) => {
 };
 writeFileSync(join(OUT, 'captions.srt'), sentences.map((s, i) => `${i + 1}\n${ts(s.start)} --> ${ts(Math.max(s.start + 0.5, sentEnd(i) - 0.05))}\n${s.text}\n`).join('\n'));
 const intro = paras.find((p) => p.length > 120) || paras[0];
+// The publishing package: chapters, A/B titles, thumbnail texts, pinned comment, poll, Shorts
+const { makePackage } = await import('./package.mjs');
+const pack = await makePackage({ sentences: sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i) })), total, title, lang: LANG, generate, parseJson, apiKey: KEY, log });
 const keep = (a) => ({ kind: a.kind, url: a.url, duration: a.duration || 0, source: a.source, page: a.page, author: a.author, license: a.license, score: a.score, why: a.why, reserve: !!a.reserve, broad: !!a.broad });
 const plan = {
-    category: CATEGORY, lang: LANG, source, voice: gemini.voice, style: gemini.style, sources,
+    category: CATEGORY, lang: LANG, source, voice: gemini.voice, style: gemini.style, sources, package: pack,
     sentences: sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i), para: !!s.paraStart })),
     res: 1080, crf: FAST ? 22 : 21, mode: FAST ? 'fast' : 'quality',
     title, total, intro: `${intro.slice(0, 400)}${intro.length > 400 ? '…' : ''}`, burnSubtitles: !!opt['burn-subtitles'],

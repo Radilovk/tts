@@ -41,11 +41,19 @@ const GRADE = 'eq=contrast=1.03:saturation=0.96';
 // JPEG) came out with different colour parameters, and the joined film changed them mid-stream —
 // phone and browser players froze the picture there (the sound went on). Converted to BT.709 TV range.
 const NORM = 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p';
+// Photo moves: eased (slow start and end, P = smoothstep of the shot's progress), and larger the
+// longer the photo stays (a still frame holds attention only while it moves) — push in and pull
+// out toward points off the centre, pans, diagonals, a rise. ZA = the zoom range of the shot.
+const P = '(on/FR)*(on/FR)*(3-2*(on/FR))';
 const MOVES = [
-    ['1+0.08*on/FR', 'iw/2-(iw/zoom/2)', 'ih/2-(ih/zoom/2)'],          // slow push in
-    ['1.08-0.08*on/FR', 'iw/2-(iw/zoom/2)', 'ih/2-(ih/zoom/2)'],       // slow pull out
-    ['1.08', '(iw-iw/zoom)*on/FR', 'ih/2-(ih/zoom/2)'],                // pan left → right
-    ['1.08', '(iw-iw/zoom)*(1-on/FR)', 'ih/2-(ih/zoom/2)'],            // pan right → left
+    [`1+ZA*${P}`, 'iw/2-(iw/zoom/2)', 'ih/2-(ih/zoom/2)'],                                  // push in, centre
+    [`1+ZA-ZA*${P}`, 'iw/2-(iw/zoom/2)', 'ih/2-(ih/zoom/2)'],                               // pull out
+    ['1+ZA', `(iw-iw/zoom)*${P}`, 'ih/2-(ih/zoom/2)'],                                      // pan left → right
+    [`1+ZA*${P}`, '(iw-iw/zoom)*0.3', '(ih-ih/zoom)*0.3'],                                  // push in, upper left third
+    ['1+ZA', `(iw-iw/zoom)*(1-${P})`, `(ih-ih/zoom)*${P}`],                                 // diagonal
+    [`1+ZA*${P}`, '(iw-iw/zoom)*0.7', '(ih-ih/zoom)*0.6'],                                  // push in, lower right
+    ['1+ZA', 'iw/2-(iw/zoom/2)', `(ih-ih/zoom)*(1-${P})`],                                  // rise bottom → top
+    [`1+ZA-ZA*${P}`, `(iw-iw/zoom)*(0.2+0.6*${P})`, 'ih/2-(ih/zoom/2)'],                    // pull out while panning
 ];
 const log = (m) => console.log(m);
 
@@ -163,10 +171,12 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut) {
             '-vf', `${bars}${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ''}scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=${(d + 1).toFixed(3)}${fades},${NORM}`,
             '-frames:v', String(frames), ...ENC, out]);
     } else {
-        // photos move slowly (Ken Burns); 1440p is enough room for a smooth 8% move
-        const [z, x, y] = MOVES[i % MOVES.length].map((e) => e.replace(/FR/g, String(frames)));
+        // photos move (Ken Burns): 10–20 % over the shot, eased; drawn from a 2× canvas so the
+        // move is smooth (zoompan places the crop on whole pixels — at 1× a slow move shook)
+        const za = Math.min(0.2, 0.1 + 0.01 * (frames / FPS)).toFixed(3);
+        const [z, x, y] = MOVES[i % MOVES.length].map((e) => e.replace(/FR/g, String(frames)).replace(/ZA/g, za));
         await ff(['-loop', '1', '-i', file, '-frames:v', String(frames),
-            '-vf', `scale=${Math.round(W * 4 / 3)}:${Math.round(H * 4 / 3)}:force_original_aspect_ratio=increase,crop=${Math.round(W * 4 / 3)}:${Math.round(H * 4 / 3)},zoompan=z='${z}':x='${x}':y='${y}':d=${frames}:s=${W}x${H}:fps=${FPS},setsar=1,${GRADE}${fades},${NORM}`,
+            '-vf', `scale=${W * 2}:${H * 2}:force_original_aspect_ratio=increase,crop=${W * 2}:${H * 2},zoompan=z='${z}':x='${x}':y='${y}':d=${frames}:s=${W}x${H}:fps=${FPS},setsar=1,${GRADE}${fades},${NORM}`,
             ...ENC, out]);
     }
 }
@@ -303,11 +313,18 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
         ja: ['AI（Gemini）によるナレーション。フリー素材とアーカイブ映像を使用。', '映像'],
     };
     const [mainNote, mainHead] = AI[main] || AI.en;
-    const bgText = describe(main, `${plan.title}\n\n${plan.intro}`, mainNote, mainHead);
+    // chapters right under the opening (YouTube reads the timestamps from the description)
+    const { chaptersText, packageText } = await import('./package.mjs');
+    const CH = { bg: 'Глави', en: 'Chapters', de: 'Kapitel', es: 'Capítulos', fr: 'Chapitres', it: 'Capitoli', pl: 'Rozdziały', ja: 'チャプター' };
+    const withChapters = (top, l) => { const c = chaptersText(plan.package, l === 'bg' && main !== 'bg' ? 'bg' : 'main'); return c ? `${top}\n\n${CH[l] || CH.en}:\n${c}` : top; };
+    const bgText = describe(main, withChapters(`${plan.title}\n\n${plan.intro}`, main), mainNote, mainHead);
     writeFileSync(join(dir, 'description.txt'), bgText);
     if (!bgText.includes(creditLines.slice(0, 200))) writeFileSync(join(dir, 'credits.txt'), `${creditLines}\n`);
     // Each dubbed language: its own description (title, text, the AI disclosure, the same credits)
     // and its subtitles, plus youtube.txt — everything to paste into YouTube Studio in one place
+    const LBL = { titles: 'Заглавия за A/B тест', thumbs: 'Текст за миниатюри', chapters: 'Глави', pinned: 'Закрепен коментар', poll: 'Анкета (Community)', shorts: 'Моменти за Shorts' };
+    const pkgBlock = plan.package ? `\n== ПАКЕТ ЗА ПУБЛИКУВАНЕ — ${NAME_OF[main] || main} ==\n${packageText(plan.package, 'main', LBL)}\n${main !== 'bg' ? `\n== ПАКЕТ ЗА ПУБЛИКУВАНЕ — Български ==\n${packageText(plan.package, 'bg', LBL)}\n` : ''}` : '';
+    if (plan.package && !(existsSync(dubs) && readdirSync(dubs).some((f) => /^meta-[a-z]{2}\.json$/.test(f) && f.slice(5, 7) !== main))) writeFileSync(join(dir, 'youtube.txt'), `== ${main} ==\nTitle: ${plan.title}\n\n${bgText}${pkgBlock}`);
     const metas = existsSync(dubs) ? readdirSync(dubs).filter((f) => /^meta-[a-z]{2}\.json$/.test(f) && f.slice(5, 7) !== main).sort() : [];
     if (metas.length) {
 
@@ -317,13 +334,13 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
             let m = {};
             try { m = JSON.parse(readFileSync(join(dubs, f), 'utf8')); } catch {}
             const [note, head] = AI[l] || AI.en;
-            const text = describe(l, `${m.title || plan.title}\n\n${m.description || ''}`, note, head);
+            const text = describe(l, withChapters(`${m.title || plan.title}\n\n${m.description || ''}`, l), note, head);
             writeFileSync(join(dir, `description-${l}.txt`), text);
             const srt = join(dubs, `captions-${l}.srt`);
             if (existsSync(srt)) writeFileSync(join(dir, `captions-${l}.srt`), readFileSync(srt));
             all.push(`== ${l} — ${NAME_OF[l] || l} ==\nTitle: ${m.title || plan.title}\nSubtitles: captions-${l}.srt\n\n${text}`);
         }
-        writeFileSync(join(dir, 'youtube.txt'), all.join('\n\n') + '\n');
+        writeFileSync(join(dir, 'youtube.txt'), all.join('\n\n') + '\n' + pkgBlock);
         log(`Заглавия, описания и субтитри: ${main} + ${metas.map((f) => f.slice(5, 7)).join(', ')} (youtube.txt)`);
     }
     const clips = used.filter((u) => u.used?.kind === 'video').length;
