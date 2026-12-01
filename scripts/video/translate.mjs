@@ -16,6 +16,7 @@ function systemFor(lang, category) {
     return `You are the translator and voice editor of a documentary YouTube channel. You receive the author's approved script in Bulgarian and write it in ${L} for the narrator.
 - Write as a native ${L} science documentary would: natural, vivid, rhythmic; idioms and sentence structure of ${L}, not of Bulgarian. Similar length.
 - Keep the author's voice, opinions, emphasis, examples and the order of ideas. Every fact, name, number and nuance stays; add nothing, drop nothing.
+- Keep the rhetoric of the episode: the trap of the obvious, the moment of collapse, the held silence of an open question, the shareable formula, and the ritual ending (the sharp question to the viewer, the invitation to share it with a specific person, to subscribe for the next unravelling, to suggest the next topic). Render them as a native English narrator would say them — not word for word.
 - ${SPOKEN[lang] || 'Numbers and units as spoken words; no symbols.'}
 - Names of people, places and studies in their usual ${L} form.${category === 'health' ? `
 - Health content: keep every hedge and every statement of evidence strength exactly ("studies suggest", "in mice", "one small trial", "not proven"); never make a claim stronger than the original; no advice the original does not give.` : ''}

@@ -45,7 +45,7 @@ const { findPauses, alignSentences } = await import('../../js/align.js');
 const { setWriterLog, writeNarration, editForVoice, leftovers, generate, parseJson, SPOKEN_RULES, setUsageHook } = await import('../../js/writer.js');
 const { geminiCost } = await import('../../js/engines.js');
 const { SCENARIO } = await import('../../js/scenario.js');
-const { searchAll } = await import('./sources.mjs');
+const { searchAll, pixabay } = await import('./sources.mjs');
 const { ask, setLlmLog, llmStats } = await import('./llm.mjs');
 const { rankByClip, textSims } = await import('./clip.mjs');
 const { renderShard, finish } = await import('./render.mjs');
@@ -578,6 +578,21 @@ async function fastSelect() {
         for (const s of unsure) if (s.assets[0]) used.add(s.assets[0].id);
         log(`Втори поглед (модел): ${items.length} несигурни сцени, сменени ${changed} (${Math.round((Date.now() - t2) / 1000)} с)`);
     }
+    // 5. a scene no clip fits: a photo (it moves — render.mjs) instead of merging the scene into
+    // its neighbour (that left one clip on screen for too long); one Pixabay photo search each
+    const bare = scenes.filter((s) => !s.assets.length);
+    if (bare.length && keys.pixabay) {
+        let got = 0;
+        await pool(bare, 6, async (s) => {
+            const q = s.queries[0] || s.visual;
+            const l = await pixabay(q, 'photo', keys.pixabay).catch(() => []);
+            const withP = (await Promise.all(l.filter((c) => !used.has(c.id)).slice(0, 20).map(async (c) => { const th = await thumbOf(c.thumb); return th && { ...c, thumbUrl: c.thumb, data: th.data }; }))).filter(Boolean);
+            const ranked = await adjust(s, (await rankByClip(s.visual, withP, log).catch(() => null)) || []);
+            const best = ranked.find((c) => c.clip >= CLIP_OK && !used.has(c.id));
+            if (best) { const { data, thumbUrl, ...c } = best; s.assets = [{ ...c, score: Math.round(c.clip * 100) / 10 }]; used.add(c.id); got++; }
+        });
+        log(`Снимки на мястото на липсващи клипове: ${got} от ${bare.length} сцени`);
+    }
     log(`Кадри (бързо): ${scenes.filter((s) => s.assets.length).length} от ${scenes.length} сцени (${Math.round((Date.now() - t) / 1000)} с, ${el()})`);
 }
 if (FAST) await fastSelect();
@@ -667,9 +682,12 @@ const ts = (t) => {
 };
 writeFileSync(join(OUT, 'captions.srt'), sentences.map((s, i) => `${i + 1}\n${ts(s.start)} --> ${ts(Math.max(s.start + 0.5, sentEnd(i) - 0.05))}\n${s.text}\n`).join('\n'));
 const intro = paras.find((p) => p.length > 120) || paras[0];
+// The publishing package: chapters, A/B titles, thumbnail texts, pinned comment, poll, Shorts
+const { makePackage } = await import('./package.mjs');
+const pack = await makePackage({ sentences: sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i) })), total, title, lang: LANG, generate, parseJson, apiKey: KEY, log });
 const keep = (a) => ({ kind: a.kind, url: a.url, duration: a.duration || 0, source: a.source, page: a.page, author: a.author, license: a.license, score: a.score, why: a.why, reserve: !!a.reserve, broad: !!a.broad });
 const plan = {
-    category: CATEGORY, lang: LANG, source, voice: gemini.voice, style: gemini.style, sources,
+    category: CATEGORY, lang: LANG, source, voice: gemini.voice, style: gemini.style, sources, package: pack,
     sentences: sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i), para: !!s.paraStart })),
     res: 1080, crf: FAST ? 22 : 21, mode: FAST ? 'fast' : 'quality',
     title, total, intro: `${intro.slice(0, 400)}${intro.length > 400 ? '…' : ''}`, burnSubtitles: !!opt['burn-subtitles'],
