@@ -133,7 +133,8 @@ async function junk(file, seg, visual) {
 }
 
 // One shot → an MP4 of exactly `frames` frames (the timeline is in frames, so nothing drifts)
-async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut) {
+// at: a start time forced by the caller (a stand-in shot takes a part of the clip not yet shown)
+async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null) {
     const d = frames / FPS;
     const fades = `${fadeIn ? `,fade=t=in:st=0:d=${DIP}` : ''}${fadeOut ? `,fade=t=out:st=${(d - DIP).toFixed(3)}:d=${DIP}` : ''}`;
     if (shot.kind === 'video') {
@@ -141,7 +142,7 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut) {
         // A long shot (a scene with no second clip) is cut from several moments of the same
         // footage, ~8 s each — a sequence, not one take held for half a minute
         const head = Math.min(1.5, D * 0.1), avail = D - head - Math.min(4, D * 0.15);
-        const k = d > 13 && avail >= d ? Math.min(5, Math.ceil(d / 8)) : 1;
+        const k = at == null && d > 13 && avail >= d ? Math.min(5, Math.ceil(d / 8)) : 1;
         if (k > 1) {
             const parts = [];
             let done = 0;
@@ -164,7 +165,7 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut) {
             for (const x of [...parts, list]) rmSync(x, { force: true });
             return;
         }
-        const { start, len, slow } = segment(D, d);
+        const { start, len, slow } = at != null ? { start: at, len: Math.min(d, D - at), slow: 1 } : segment(D, d);
         const bars = detectCrop(file, start);
         // input-side -t: the clip's tail (outro, logo) is never read; the last good frame is held
         await ff(['-ss', start.toFixed(3), '-t', len.toFixed(3), '-i', file, '-an',
@@ -224,15 +225,27 @@ export async function renderShard(dir, k, n) {
         process.stdout.write(`\rЧаст ${k + 1}/${n}: ${++done} от ${shots.length} кадъра   `);
     });
     process.stdout.write('\n');
-    // A shot whose every asset failed: the neighbouring shot's picture continues, later part of it
+    // A shot whose every asset failed: a neighbour's footage stands in — but only a part of it
+    // that was NOT shown (it used to cut the very same part, so the same footage played twice in a
+    // row). A clip with no unshown part long enough is skipped; a photo moves differently.
     for (let j = 0; j < shots.length; j++) {
         if (files[j]) continue;
-        const near = [j - 1, j + 1, j - 2, j + 2].find((x) => files[x] && shots[x].used);
         const out = join(work, `s-${String(shots[j].index).padStart(4, '0')}.mp4`);
-        if (near != null) {
-            const a = shots[near].used;
-            const f = readdirSync(work).find((x) => x.startsWith(`a-${shots[near].index}-`));
-            try { await renderShot(a, join(work, f), out, shots[j].frames, shots[j].index + 1, shots[j].dipIn, shots[j].dipOut); files[j] = out; } catch {}
+        const d = shots[j].frames / FPS;
+        for (const x of shots.map((_, k) => k).filter((k) => k !== j).sort((p, q) => Math.abs(p - j) - Math.abs(q - j))) {
+            if (!files[x] || !shots[x].used || files[j]) continue;
+            const a = shots[x].used;
+            const f = readdirSync(work).find((n) => n.startsWith(`a-${shots[x].index}-`));
+            if (!f) continue;
+            let at = null;
+            if (a.kind === 'video') {
+                const D = probeDuration(join(work, f));
+                const shown = segment(D, shots[x].frames / FPS);
+                if (D - (shown.start + shown.len) - 0.5 >= d) at = shown.start + shown.len + 0.5;
+                else if (shown.start - 0.5 >= d) at = shown.start - 0.5 - d;
+                else continue;
+            }
+            try { await renderShot(a, join(work, f), out, shots[j].frames, shots[j].index + 3, shots[j].dipIn, shots[j].dipOut, at); files[j] = out; } catch {}
         }
         if (!files[j]) await ff(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=${FPS}`, '-frames:v', String(shots[j].frames), '-vf', NORM, ...ENC, out]);
         files[j] = out;
