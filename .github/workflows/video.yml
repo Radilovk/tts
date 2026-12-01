@@ -27,8 +27,9 @@ on:
       style: { description: 'Стил: intriguing, warm, dramatic, clear', required: false, default: 'clear' }
       max_chars: { description: 'Само първите N знака (0 = целия текст)', required: false, default: '4000' }
       burn_subtitles: { description: 'Субтитри в картината', type: boolean, default: false }
-      mode: { description: 'fast — бързо, 720p, кадри по смисъл без проверка от модел; quality — бавно, 1080p, всеки кадър проверен', required: false, default: 'fast' }
-      languages: { description: 'Дублаж: езици през запетая (en,de,es,fr) — празно = без', required: false, default: '' }
+      mode: { description: 'fast — бързо, 1080p, кадри по смисъл (моделът гледа само несигурните); quality — бавно, всеки кадър проверен', required: false, default: 'fast' }
+      lang: { description: 'Основен език на видеото: en (сценарият се пише на български и се превежда) или bg', required: false, default: 'en' }
+      languages: { description: 'Наш дублаж: езици през запетая — празно = само български писта при en (другите езици ги прави YouTube)', required: false, default: '' }
       queue: { description: 'Само заявките от приложението', type: boolean, default: false }
   push:
     paths: ['video/requests/**.json']
@@ -73,6 +74,7 @@ jobs:
           IN_SUBS: ${{ inputs.burn_subtitles }}
           IN_MODE: ${{ inputs.mode }}
           IN_LANGS: ${{ inputs.languages }}
+          IN_LANG: ${{ inputs.lang }}
           IN_QUEUE: ${{ inputs.queue }}
           EVENT: ${{ github.event_name }}
         run: |
@@ -90,7 +92,7 @@ jobs:
               const e = process.env;
               require("fs").writeFileSync("req/manual.json", JSON.stringify({ topic: e.IN_TOPIC, text: e.IN_TEXT, title: e.IN_TITLE,
                 voice: e.IN_VOICE, style: e.IN_STYLE, max_chars: Number(e.IN_MAX) || 0, burn_subtitles: e.IN_SUBS === "true", mode: e.IN_MODE || "fast",
-                languages: String(e.IN_LANGS || "").split(",").map((x) => x.trim()).filter((x) => /^[a-z]{2}$/.test(x)) }));'
+                languages: String(e.IN_LANGS || "").split(",").map((x) => x.trim()).filter((x) => /^[a-z]{2}$/.test(x)), lang: e.IN_LANG || "en" }));'
             echo req/manual.json > req/list.txt
           fi
           cat req/list.txt
@@ -135,6 +137,9 @@ jobs:
             if (r.burn_subtitles) a.push("--burn-subtitles");
             if ((r.mode || "fast") === "fast") a.push("--fast");
             if (r.category) a.push("--category", r.category);
+            // the main language: English, except Bulgarian politics (and a request that says bg)
+            const main = r.lang || (r.category === "politics-bg" ? "bg" : "en");
+            a.push("--lang", main);
             // the sources of an approved script (found when it was written)
             if (Array.isArray(r.sources) && r.sources.length) { fs.writeFileSync("req/sources.json", JSON.stringify(r.sources)); a.push("--sources", "req/sources.json"); }
             // an approved script is used exactly as approved (no second edit)
@@ -159,7 +164,14 @@ jobs:
           st=$(cat req/stage.txt 2>/dev/null || echo video)
           echo "video=$([ "$st" = script ] && echo false || echo true)" >> "$GITHUB_OUTPUT"
           # the dubbed languages of this video (one machine each, in parallel with the render)
-          echo "langs=$(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(JSON.stringify((r.languages || []).filter((x) => /^[a-z]{2}$/.test(x) && x !== "bg")))' "$(head -1 req/list.txt)")" >> "$GITHUB_OUTPUT"
+          # (English main: our dub is the author's Bulgarian; YouTube auto-dubs the rest for free —
+          # a language is dubbed by us only when asked for by hand)
+          echo "langs=$(node -e '
+            const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            const main = r.lang || (r.category === "politics-bg" ? "bg" : "en");
+            const asked = r._job ? [] : (r.languages || []);
+            const l = main === "en" ? ["bg", ...asked] : (r.languages || []);
+            console.log(JSON.stringify([...new Set(l)].filter((x) => /^[a-z]{2}$/.test(x) && x !== main)))' "$(head -1 req/list.txt)")" >> "$GITHUB_OUTPUT"
           if [ "$st" = script ]; then node scripts/video/queue.mjs report "$(head -1 req/list.txt)" out/plan 0; fi
 
       - name: Machines for the render

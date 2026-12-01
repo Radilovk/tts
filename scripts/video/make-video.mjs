@@ -42,7 +42,7 @@ const { prepareLongText, planBlocks, narrateBlocks, geminiMaxBytes, RATE } = awa
 const { pcmToWav, GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_VOICE } = await import('../../js/engines.js');
 const { splitSentences } = await import('../../js/text.js');
 const { findPauses, alignSentences } = await import('../../js/align.js');
-const { setWriterLog, writeNarration, editForVoice, leftovers, generate, SPOKEN_RULES, setUsageHook } = await import('../../js/writer.js');
+const { setWriterLog, writeNarration, editForVoice, leftovers, generate, parseJson, SPOKEN_RULES, setUsageHook } = await import('../../js/writer.js');
 const { geminiCost } = await import('../../js/engines.js');
 const { SCENARIO } = await import('../../js/scenario.js');
 const { searchAll } = await import('./sources.mjs');
@@ -121,7 +121,14 @@ const HEALTH_RULES = `
 - Нищо не „лекува“, „спира стареенето“ или „гарантира“; без препоръки за лечение, дозировки и спиране на лекарства. Без противоречие с позициите на здравните власти.
 - Когато доказателствата са слаби или спорни, кажи го ясно. Където е уместно — „обсъдете с лекар“.
 - Имената на изследователи и институции — само когато са сигурни.`;
-const scenarioFor = CATEGORY === 'health' ? SCENARIO + HEALTH_RULES : SCENARIO;
+// The channel's signature (video/channel.md, with the author's manifesto when written): every
+// script takes an oversimplified idea apart and shows the fuller truth — for every topic except
+// Bulgarian politics, which keeps the plain scenario
+const CHANNEL = CATEGORY !== 'politics-bg' && existsSync(new URL('../../video/channel.md', import.meta.url))
+    ? `\n\n${readFileSync(new URL('../../video/channel.md', import.meta.url), 'utf8').trim()}` : '';
+const MANIFESTO = CATEGORY !== 'politics-bg' && existsSync(new URL('../../video/manifesto.md', import.meta.url))
+    ? `\n\nМАНИФЕСТ НА АВТОРА (неговите възгледи — разказът ги следва):\n${readFileSync(new URL('../../video/manifesto.md', import.meta.url), 'utf8').trim()}` : '';
+const scenarioFor = (CATEGORY === 'health' ? SCENARIO + HEALTH_RULES : SCENARIO) + CHANNEL + MANIFESTO;
 // The science first: for a biomedical topic (health, nutrition, biology, neuroscience, aging,
 // skin and beauty) real reviews and trials are found and the text is written FROM them; the
 // description lists them. An approved script brings its sources along (--sources).
@@ -193,6 +200,20 @@ if (maxChars && !opt.topic) {
     }
 }
 title ||= paras[0].slice(0, 60);
+// The video's main language (--lang en): the author writes and approves in Bulgarian; the voice,
+// the shots, the captions and the title are made from a free translation; the Bulgarian original
+// becomes the Bulgarian track (dub.mjs keeps its wording). Other languages: YouTube's own
+// auto-dubbing (free, from English into ~20 languages) or our dubs.
+const LANG = String(opt.lang || 'bg').toLowerCase();
+const LANG_NAME = { bg: 'Bulgarian', en: 'English', de: 'German', es: 'Spanish', fr: 'French' }[LANG] || LANG;
+let source = null;
+if (LANG !== 'bg') {
+    const { translateScript } = await import('./translate.mjs');
+    source = { lang: 'bg', title, paragraphs: paras };
+    const r = await translateScript({ paras, title, lang: LANG, category: CATEGORY, generate, parseJson, apiKey: KEY, log });
+    paras = r.paras;
+    title = r.title;
+}
 const OUT = resolve(opt.out || join('out', slug(title)));
 mkdirSync(OUT, { recursive: true });
 log(`„${title}“: ${paras.length} абзаца, ${paras.reduce((a, p) => a + p.length, 0)} знака → ${OUT} (${el()})`);
@@ -203,7 +224,7 @@ const sentences = [];
 const blockSents = blocks.map((block) => {
     const out = [];
     for (const p of block.split('\n')) {
-        splitSentences(p, 'bg', 450).filter((s) => /\p{L}/u.test(s)).forEach((s, j) => { out.push(sentences.length); sentences.push({ text: s, paraStart: j === 0 }); });
+        splitSentences(p, LANG, 450).filter((s) => /\p{L}/u.test(s)).forEach((s, j) => { out.push(sentences.length); sentences.push({ text: s, paraStart: j === 0 }); });
     }
     return out;
 });
@@ -213,7 +234,7 @@ let total = sentences.length ? sentences[sentences.length - 1].start + sentences
 const sentEnd = (i) => (i + 1 < sentences.length ? sentences[i + 1].start : total);
 
 // ---------- 2a. the voice (runs while the footage is chosen) ----------
-const gemini = { model: opt.model || GEMINI_DEFAULT_MODEL, voice: opt.voice || GEMINI_DEFAULT_VOICE, style: opt.style || 'clear', customStyle: '', lang: 'bg' };
+const gemini = { model: opt.model || GEMINI_DEFAULT_MODEL, voice: opt.voice || GEMINI_DEFAULT_VOICE, style: opt.style || 'clear', customStyle: '', lang: LANG };
 const cacheDir = join(OUT, '.cache');
 mkdirSync(cacheDir, { recursive: true });
 const cache = {
@@ -258,7 +279,7 @@ const voiceDone = (async () => {
 voiceDone.catch(() => {});
 
 // ---------- 2b. scenes: what each one shows ----------
-const SCENE_SYSTEM = `You are a documentary film editor and footage researcher. You cut a narrated Bulgarian documentary (social sciences, history, biology, medicine, philosophy, psychology, mathematics, physics) into shots and decide what each shot shows, so that the picture always matches the MEANING of what the narrator is saying at that moment. The film is made of real VIDEO CLIPS from stock and archive libraries; still photos are the exception.
+const SCENE_SYSTEM = `You are a documentary film editor and footage researcher. You cut a narrated ${LANG_NAME} documentary (social sciences, history, biology, medicine, philosophy, psychology, mathematics, physics) into shots and decide what each shot shows, so that the picture always matches the MEANING of what the narrator is saying at that moment. The film is made of real VIDEO CLIPS from stock and archive libraries; still photos are the exception.
 Rules:
 - Every sentence belongs to exactly one scene; scenes are consecutive and cover all sentences given.
 - A scene lasts about 5–10 seconds (use the durations); one long sentence may be one scene; never more than ~12 s.
@@ -363,7 +384,7 @@ async function judge(items) {
     const parts = [];
     items.forEach(({ scene, cands }, n) => {
         const era = scene.era && !/^any$/i.test(scene.era) ? ` Era: ${scene.era}.` : '';
-        parts.push({ text: `\nScene ${L[n]} — narration (Bulgarian): "${scene.text.slice(0, 500)}"\nIntended visual: ${scene.visual}. Preferred: ${scene.kind}.${era}` });
+        parts.push({ text: `\nScene ${L[n]} — narration (${LANG_NAME}): "${scene.text.slice(0, 500)}"\nIntended visual: ${scene.visual}. Preferred: ${scene.kind}.${era}` });
         cands.forEach((c, k) => parts.push({ text: `${L[n]}${k + 1} (${c.kind}${c.duration ? `, ${c.duration} s` : ''}):` }, { inline_data: { mime_type: c.t.mime, data: c.t.data } }));
     });
     let j;
@@ -648,7 +669,7 @@ writeFileSync(join(OUT, 'captions.srt'), sentences.map((s, i) => `${i + 1}\n${ts
 const intro = paras.find((p) => p.length > 120) || paras[0];
 const keep = (a) => ({ kind: a.kind, url: a.url, duration: a.duration || 0, source: a.source, page: a.page, author: a.author, license: a.license, score: a.score, why: a.why, reserve: !!a.reserve, broad: !!a.broad });
 const plan = {
-    category: CATEGORY, lang: 'bg', voice: gemini.voice, style: gemini.style, sources,
+    category: CATEGORY, lang: LANG, source, voice: gemini.voice, style: gemini.style, sources,
     sentences: sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i), para: !!s.paraStart })),
     res: 1080, crf: FAST ? 22 : 21, mode: FAST ? 'fast' : 'quality',
     title, total, intro: `${intro.slice(0, 400)}${intro.length > 400 ? '…' : ''}`, burnSubtitles: !!opt['burn-subtitles'],

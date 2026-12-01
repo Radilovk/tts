@@ -245,23 +245,24 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
         '-c:a', 'aac', '-b:a', plan.res === 720 ? '80k' : '128k', '-ac', '1', '-ar', '48000', '-shortest', '-movflags', '+faststart',
         '-metadata', `title=${plan.title}`, '-metadata', 'comment=Озвучено с изкуствен интелект, илюстрирано с истински кадри — Разказвач', video]);
     // Dubbed tracks (scripts/video/dub.mjs), if any: added to the same file as more audio
-    // streams with their language, Bulgarian first and default — one file for every platform;
+    // streams with their language, the main language first and default — one file for every platform;
     // YouTube takes them as separate files too (dubs/audio-<lang>.m4a, in YouTube Studio)
     const dubs = join(dir, 'dubs');
     const NAME_OF = { bg: 'Български', en: 'English', de: 'Deutsch', es: 'Español', fr: 'Français', it: 'Italiano', pl: 'Polski', ja: '日本語' };
-    const tracks = existsSync(dubs) ? readdirSync(dubs).filter((f) => /^audio-[a-z]{2}\.m4a$/.test(f)).sort() : [];
+    const main = plan.lang || 'bg';
+    const tracks = existsSync(dubs) ? readdirSync(dubs).filter((f) => /^audio-[a-z]{2}\.m4a$/.test(f) && f.slice(6, 8) !== main).sort() : [];
     if (tracks.length) {
         const ISO = { bg: 'bul', en: 'eng', de: 'ger', es: 'spa', fr: 'fre', it: 'ita', pl: 'pol', ja: 'jpn' };
         const NAME = { bg: 'Български', en: 'English', de: 'Deutsch', es: 'Español', fr: 'Français', it: 'Italiano', pl: 'Polski', ja: '日本語' };
         const multi = join(dir, 'video-multi.mp4');
         const langs = tracks.map((f) => f.slice(6, 8));
         await ff(['-i', video, ...tracks.flatMap((f) => ['-i', join(dubs, f)]), '-map', '0:v', '-map', '0:a', ...tracks.flatMap((_, k) => ['-map', `${k + 1}:a`]),
-            '-c', 'copy', '-metadata:s:a:0', 'language=bul', '-metadata:s:a:0', `handler_name=${NAME.bg}`, '-disposition:a:0', 'default',
+            '-c', 'copy', '-metadata:s:a:0', `language=${ISO[main] || main}`, '-metadata:s:a:0', `handler_name=${NAME[main] || main}`, '-disposition:a:0', 'default',
             // (an MP4 keeps a track's name in handler_name)
             ...langs.flatMap((l, k) => [`-metadata:s:a:${k + 1}`, `language=${ISO[l] || l}`, `-metadata:s:a:${k + 1}`, `handler_name=${NAME[l] || l}`, `-disposition:a:${k + 1}`, '0']),
             '-movflags', '+faststart', multi]);
         renameSync(multi, video);
-        log(`Езици: български + ${langs.join(', ')} (${tracks.length + 1} аудио писти в едно видео)`);
+        log(`Езици: ${main} (основен) + ${langs.join(', ')} (${langs.length + 1} аудио писти в едно видео)`);
     }
     // Credits: the assets the parts actually used
     const used = parts.flatMap((p) => { try { return JSON.parse(readFileSync(join(dir, p.replace('.mp4', '.json')), 'utf8')); } catch { return []; } });
@@ -286,23 +287,26 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
             if (cut === 70) return `${top}\n\n${block}${note}\n\n${MORE[l] || MORE.en}\n`.slice(0, 4900);
         }
     };
-    const bgText = describe('bg', `${plan.title}\n\n${plan.intro}`, 'Озвучено с изкуствен интелект (Gemini), илюстрирано със свободни видеокадри и архивни материали.', 'Кадри');
+    const AI = {
+        bg: ['Озвучено с изкуствен интелект (Gemini), илюстрирано със свободни видеокадри и архивни материали.', 'Кадри'],
+        en: ['Narrated with AI (Gemini), illustrated with free stock footage and archive material.', 'Footage'],
+        de: ['Mit KI (Gemini) vertont, illustriert mit freiem Filmmaterial und Archivaufnahmen.', 'Bildmaterial'],
+        es: ['Narrado con inteligencia artificial (Gemini), ilustrado con imágenes libres y material de archivo.', 'Imágenes'],
+        fr: ['Narration par intelligence artificielle (Gemini), illustrée d’images libres et d’archives.', 'Images'],
+        it: ['Narrato con intelligenza artificiale (Gemini), illustrato con filmati liberi e materiale d’archivio.', 'Filmati'],
+        pl: ['Narracja AI (Gemini), ilustrowana wolnymi nagraniami i materiałami archiwalnymi.', 'Materiały'],
+        ja: ['AI（Gemini）によるナレーション。フリー素材とアーカイブ映像を使用。', '映像'],
+    };
+    const [mainNote, mainHead] = AI[main] || AI.en;
+    const bgText = describe(main, `${plan.title}\n\n${plan.intro}`, mainNote, mainHead);
     writeFileSync(join(dir, 'description.txt'), bgText);
     if (!bgText.includes(creditLines.slice(0, 200))) writeFileSync(join(dir, 'credits.txt'), `${creditLines}\n`);
     // Each dubbed language: its own description (title, text, the AI disclosure, the same credits)
     // and its subtitles, plus youtube.txt — everything to paste into YouTube Studio in one place
-    const metas = existsSync(dubs) ? readdirSync(dubs).filter((f) => /^meta-[a-z]{2}\.json$/.test(f)).sort() : [];
+    const metas = existsSync(dubs) ? readdirSync(dubs).filter((f) => /^meta-[a-z]{2}\.json$/.test(f) && f.slice(5, 7) !== main).sort() : [];
     if (metas.length) {
-        const AI = {
-            en: ['Narrated with AI (Gemini), illustrated with free stock footage and archive material.', 'Footage'],
-            de: ['Mit KI (Gemini) vertont, illustriert mit freiem Filmmaterial und Archivaufnahmen.', 'Bildmaterial'],
-            es: ['Narrado con inteligencia artificial (Gemini), ilustrado con imágenes libres y material de archivo.', 'Imágenes'],
-            fr: ['Narration par intelligence artificielle (Gemini), illustrée d’images libres et d’archives.', 'Images'],
-            it: ['Narrato con intelligenza artificiale (Gemini), illustrato con filmati liberi e materiale d’archivio.', 'Filmati'],
-            pl: ['Narracja AI (Gemini), ilustrowana wolnymi nagraniami i materiałami archiwalnymi.', 'Materiały'],
-            ja: ['AI（Gemini）によるナレーション。フリー素材とアーカイブ映像を使用。', '映像'],
-        };
-        const all = [`== bg — Български ==\nЗаглавие: ${plan.title}\nСубтитри: captions.srt\n\n${readFileSync(join(dir, 'description.txt'), 'utf8')}`];
+
+        const all = [`== ${main} — ${NAME_OF[main] || main} (основен език) ==\nTitle: ${plan.title}\nSubtitles: captions.srt\n\n${readFileSync(join(dir, 'description.txt'), 'utf8')}`];
         for (const f of metas) {
             const l = f.slice(5, 7);
             let m = {};
@@ -315,7 +319,7 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
             all.push(`== ${l} — ${NAME_OF[l] || l} ==\nTitle: ${m.title || plan.title}\nSubtitles: captions-${l}.srt\n\n${text}`);
         }
         writeFileSync(join(dir, 'youtube.txt'), all.join('\n\n') + '\n');
-        log(`Заглавия, описания и субтитри: български + ${metas.map((f) => f.slice(5, 7)).join(', ')} (youtube.txt)`);
+        log(`Заглавия, описания и субтитри: ${main} + ${metas.map((f) => f.slice(5, 7)).join(', ')} (youtube.txt)`);
     }
     const clips = used.filter((u) => u.used?.kind === 'video').length;
     log(`Готово: ${video} (${(statSync(video).size / 1048576).toFixed(1)} MB, ${(plan.total / 60).toFixed(1)} мин, ${used.length} кадъра: ${clips} клипа, ${used.length - clips} снимки)`);
