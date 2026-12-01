@@ -647,7 +647,9 @@ async function videos(req, env, ctx, id, sub) {
         if (runner) return json(req, { error: 'method' }, 405);
         let d;
         try { d = await req.json(); } catch { return json(req, { error: 'bad json' }, 400); }
-        const topic = cleanStr(d.topic, 500), text = String(d.text || '').slice(0, 80000).trim();
+        // a topic may be a whole outline (lines kept): up to 8000 characters
+        const topic = String(d.topic ?? '').replace(/\r/g, '').replace(/[\u0000-\u0009\u000b-\u001f]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 8000);
+        const text = String(d.text || '').slice(0, 80000).trim();
         if (!topic && text.length < 200) return json(req, { error: 'Дайте тема или текст (поне няколко изречения).' }, 400);
         const mine = await videoList(env, owner);
         if (mine.filter((v) => v.status === 'queued' || v.status === 'running').length >= VIDEO_ACTIVE_MAX) {
@@ -667,7 +669,7 @@ async function videos(req, env, ctx, id, sub) {
         // a topic is written first and waits for the owner's approval; a given text goes straight to video
         const phase = topic && !text ? 'script' : 'video';
         const state = {
-            id: vid, created: now, updated: now, status: 'queued', phase, category, languages, title: request.title || topic.slice(0, 120) || text.slice(0, 80),
+            id: vid, created: now, updated: now, status: 'queued', phase, category, languages, title: request.title || topic.split('\n').map((l) => l.replace(/[*#_>`]+/g, '').trim()).find(Boolean)?.slice(0, 120) || text.slice(0, 80),
             topic: topic.slice(0, 200), chars: text.length, maxChars: request.maxChars, progress: '', url: '', error: '',
         };
         await env.AUDIO.put(`v/b/${owner}/${vid}`, JSON.stringify(request), { httpMetadata: { contentType: 'application/json' } });
