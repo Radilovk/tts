@@ -31,11 +31,16 @@ function setOutput(plan) {
     H = plan.res === 720 ? 720 : 1080;
     ENC = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(plan.crf || 21), '-pix_fmt', 'yuv420p', '-r', String(FPS),
         '-g', String(FPS * 2), '-profile:v', 'high', '-video_track_timescale', '12800', '-an',
+        '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
         // a ceiling on the bitrate: stock footage is full of motion. 1080p ≤6 Mbit/s (YouTube's own
         // recommendation is ~8; it re-encodes anyway) — ≤45 MB a minute; 720p ≤0.7 Mbit/s
         ...(plan.res === 720 ? ['-maxrate', '700k', '-bufsize', '1400k'] : ['-maxrate', '6M', '-bufsize', '12M'])];
 }
 const GRADE = 'eq=contrast=1.03:saturation=0.96';
+// Every piece in the SAME colour space: archive film (BT.601), stock (BT.709) and photos (full-range
+// JPEG) came out with different colour parameters, and the joined film changed them mid-stream —
+// phone and browser players froze the picture there (the sound went on). Converted to BT.709 TV range.
+const NORM = 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p';
 const MOVES = [
     ['1+0.08*on/FR', 'iw/2-(iw/zoom/2)', 'ih/2-(ih/zoom/2)'],          // slow push in
     ['1.08-0.08*on/FR', 'iw/2-(iw/zoom/2)', 'ih/2-(ih/zoom/2)'],       // slow pull out
@@ -141,7 +146,7 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut) {
                 const fi = j === 0 && fadeIn ? `,fade=t=in:st=0:d=${DIP}` : '';
                 const fo = j === k - 1 && fadeOut ? `,fade=t=out:st=${(len - DIP).toFixed(3)}:d=${DIP}` : '';
                 await ff(['-ss', st.toFixed(3), '-t', (len + 0.5).toFixed(3), '-i', file, '-an',
-                    '-vf', `${detectCrop(file, st)}scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=1${fi}${fo}`,
+                    '-vf', `${detectCrop(file, st)}scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=1${fi}${fo},${NORM}`,
                     '-frames:v', String(f), ...ENC, sub]);
                 parts.push(sub);
             }
@@ -155,13 +160,13 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut) {
         const bars = detectCrop(file, start);
         // input-side -t: the clip's tail (outro, logo) is never read; the last good frame is held
         await ff(['-ss', start.toFixed(3), '-t', len.toFixed(3), '-i', file, '-an',
-            '-vf', `${bars}${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ''}scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=${(d + 1).toFixed(3)}${fades}`,
+            '-vf', `${bars}${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ''}scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=${(d + 1).toFixed(3)}${fades},${NORM}`,
             '-frames:v', String(frames), ...ENC, out]);
     } else {
         // photos move slowly (Ken Burns); 1440p is enough room for a smooth 8% move
         const [z, x, y] = MOVES[i % MOVES.length].map((e) => e.replace(/FR/g, String(frames)));
         await ff(['-loop', '1', '-i', file, '-frames:v', String(frames),
-            '-vf', `scale=${Math.round(W * 4 / 3)}:${Math.round(H * 4 / 3)}:force_original_aspect_ratio=increase,crop=${Math.round(W * 4 / 3)}:${Math.round(H * 4 / 3)},zoompan=z='${z}':x='${x}':y='${y}':d=${frames}:s=${W}x${H}:fps=${FPS},setsar=1,${GRADE}${fades}`,
+            '-vf', `scale=${Math.round(W * 4 / 3)}:${Math.round(H * 4 / 3)}:force_original_aspect_ratio=increase,crop=${Math.round(W * 4 / 3)}:${Math.round(H * 4 / 3)},zoompan=z='${z}':x='${x}':y='${y}':d=${frames}:s=${W}x${H}:fps=${FPS},setsar=1,${GRADE}${fades},${NORM}`,
             ...ENC, out]);
     }
 }
@@ -219,7 +224,7 @@ export async function renderShard(dir, k, n) {
             const f = readdirSync(work).find((x) => x.startsWith(`a-${shots[near].index}-`));
             try { await renderShot(a, join(work, f), out, shots[j].frames, shots[j].index + 1, shots[j].dipIn, shots[j].dipOut); files[j] = out; } catch {}
         }
-        if (!files[j]) await ff(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=${FPS}`, '-frames:v', String(shots[j].frames), ...ENC, out]);
+        if (!files[j]) await ff(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=${FPS}`, '-frames:v', String(shots[j].frames), '-vf', NORM, ...ENC, out]);
         files[j] = out;
     }
     const list = join(work, 'list.txt');
