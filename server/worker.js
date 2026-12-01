@@ -662,6 +662,10 @@ async function videos(req, env, ctx, id, sub) {
             if (!runner) return json(req, { error: 'forbidden' }, 403);
             request.script = text;
             request.scriptTitle = cleanStr(d.title, 200);
+            // the research the script stands on (listed in the video's description)
+            request.sources = (Array.isArray(d.sources) ? d.sources : []).slice(0, 40).map((s) => ({
+                title: cleanStr(s?.title, 400), url: /^https:\/\/[^\s"<>]{4,300}$/.test(String(s?.url || '')) ? String(s.url) : '', note: cleanStr(s?.note, 40),
+            })).filter((s) => s.title);
             Object.assign(st, { status: 'script', phase: 'review', progress: '', title: request.scriptTitle || st.title, chars: text.length, cost: Number(d.cost) || 0 });
             await save();
             return json(req, st);

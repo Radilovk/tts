@@ -135,6 +135,8 @@ jobs:
             if (r.burn_subtitles) a.push("--burn-subtitles");
             if ((r.mode || "fast") === "fast") a.push("--fast");
             if (r.category) a.push("--category", r.category);
+            // the sources of an approved script (found when it was written)
+            if (Array.isArray(r.sources) && r.sources.length) { fs.writeFileSync("req/sources.json", JSON.stringify(r.sources)); a.push("--sources", "req/sources.json"); }
             // an approved script is used exactly as approved (no second edit)
             if (r.approved) a.push("--no-review");
             // a topic from the app: first only the script, for approval in the app
@@ -312,6 +314,7 @@ jobs:
             out/plan/description*.txt
             out/plan/captions-*.srt
             out/plan/youtube.txt
+            out/plan/credits.txt
             out/plan/dubs/audio-*.m4a
             out/plan/scenes.json
           retention-days: 30

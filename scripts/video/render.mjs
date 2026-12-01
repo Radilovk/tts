@@ -270,7 +270,24 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
         if (a && !credits.has(a.page || a.source)) credits.set(a.page || a.source, `${a.source}${a.author ? ` — ${a.author}` : ''}${a.license ? ` (${a.license})` : ''}${a.page ? `: ${a.page}` : ''}`);
     }
     const creditLines = [...credits.values()].map((c) => `• ${c}`).join('\n');
-    writeFileSync(join(dir, 'description.txt'), `${plan.title}\n\n${plan.intro}\n\nОзвучено с изкуствен интелект (Gemini), илюстрирано със свободни видеокадри и архивни материали.\n\nКадри:\n${creditLines}\n`);
+    // the research the text stands on (evidence.mjs): the same list in every language
+    const SRC_HEAD = { bg: 'Научни източници', en: 'Scientific sources', de: 'Wissenschaftliche Quellen', es: 'Fuentes científicas', fr: 'Sources scientifiques', it: 'Fonti scientifiche', pl: 'Źródła naukowe', ja: '科学的出典' };
+    const MORE = { bg: 'Пълният списък с кадри — в закрепения коментар.', en: 'Full list of footage in the pinned comment.', de: 'Vollständige Liste des Bildmaterials im angepinnten Kommentar.', es: 'Lista completa de imágenes en el comentario fijado.', fr: 'Liste complète des images dans le commentaire épinglé.', it: 'Elenco completo dei filmati nel commento fissato.', pl: 'Pełna lista materiałów w przypiętym komentarzu.', ja: '映像の全リストは固定コメントにあります。' };
+    // YouTube takes at most 5000 characters: the study titles are shortened first, then the footage
+    // list moves to credits.txt (for a pinned comment) — the sources and the AI note always stay
+    const srcLinesOf = (cut) => (plan.sources || []).map((s) => `• ${s.title.length > cut ? `${s.title.slice(0, cut - 1)}…` : s.title}${s.url ? ` ${s.url}` : ''}`).join('\n');
+    const describe = (l, top, note, head) => {
+        for (const cut of [400, 110, 70]) {
+            const src = srcLinesOf(cut);
+            const block = src ? `${SRC_HEAD[l] || SRC_HEAD.en}:\n${src}\n\n` : '';
+            const full = `${top}\n\n${block}${note}\n\n${head}:\n${creditLines}\n`;
+            if (full.length <= 4900) return full;
+            if (cut === 70) return `${top}\n\n${block}${note}\n\n${MORE[l] || MORE.en}\n`.slice(0, 4900);
+        }
+    };
+    const bgText = describe('bg', `${plan.title}\n\n${plan.intro}`, 'Озвучено с изкуствен интелект (Gemini), илюстрирано със свободни видеокадри и архивни материали.', 'Кадри');
+    writeFileSync(join(dir, 'description.txt'), bgText);
+    if (!bgText.includes(creditLines.slice(0, 200))) writeFileSync(join(dir, 'credits.txt'), `${creditLines}\n`);
     // Each dubbed language: its own description (title, text, the AI disclosure, the same credits)
     // and its subtitles, plus youtube.txt — everything to paste into YouTube Studio in one place
     const metas = existsSync(dubs) ? readdirSync(dubs).filter((f) => /^meta-[a-z]{2}\.json$/.test(f)).sort() : [];
@@ -290,7 +307,7 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
             let m = {};
             try { m = JSON.parse(readFileSync(join(dubs, f), 'utf8')); } catch {}
             const [note, head] = AI[l] || AI.en;
-            const text = `${m.title || plan.title}\n\n${m.description || ''}\n\n${note}\n\n${head}:\n${creditLines}\n`;
+            const text = describe(l, `${m.title || plan.title}\n\n${m.description || ''}`, note, head);
             writeFileSync(join(dir, `description-${l}.txt`), text);
             const srt = join(dubs, `captions-${l}.srt`);
             if (existsSync(srt)) writeFileSync(join(dir, `captions-${l}.srt`), readFileSync(srt));

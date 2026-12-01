@@ -16,8 +16,8 @@ const LENGTHS = [
 const DEFAULT_DRAFT = { source: 'topic', topic: '', text: '', title: '', maxChars: 4000, category: 'science' };
 // The topic decides the rules for writing and the languages of the dubbed tracks (see README)
 const CATEGORIES = [
-    { id: 'health', label: 'Здраве, хранене, anti-aging', langs: ['en', 'de', 'es'] },
-    { id: 'science', label: 'История, философия, наука', langs: ['en', 'de', 'es', 'fr'] },
+    { id: 'health', label: 'Здраве, красота, хранене, anti-aging', langs: ['en', 'de', 'es'] },
+    { id: 'science', label: 'Наука, биология, история, философия', langs: ['en', 'de', 'es', 'fr'] },
     { id: 'politics', label: 'Политика: идеи и история', langs: ['en'] },
     { id: 'politics-bg', label: 'Политика: България', langs: [] },
 ];
