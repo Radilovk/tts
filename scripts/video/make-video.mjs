@@ -615,7 +615,7 @@ async function fastSelect() {
         log(`Снимки на мястото на липсващи клипове: ${got} от ${bare.length} сцени`);
     }
     // 6. the rhythm of clips and photos: a run of stills reads as a slideshow (YouTube does not
-    // monetize slideshows) — never more than two photos in a row, and at most ~35 % photos unless
+    // monetize slideshows) — never more than two photos in a row, and at most ~50 % photos unless
     // a photo is clearly the better shot (> 0.03 above the best clip). A swapped scene takes its
     // best unused clip, if one is close to fitting (≥ 90 % of the threshold).
     const isPhoto = (s) => s.assets[0]?.kind === 'photo';
@@ -634,7 +634,7 @@ async function fastSelect() {
         if (c) { toClip(scenes[i], c); swappedRun++; }
     }
     const withShot = scenes.filter((s) => s.assets.length);
-    const cap = Math.floor(withShot.length * 0.35);
+    const cap = Math.floor(withShot.length * 0.5);
     const photos = withShot.filter(isPhoto).map((s) => ({ s, c: clipFor(s) })).filter((x) => x.c)
         .map((x) => ({ ...x, margin: (x.s.assets[0].clip ?? 0) - (x.c.clip ?? 0) })).sort((a, b) => a.margin - b.margin);
     for (const x of photos) {
