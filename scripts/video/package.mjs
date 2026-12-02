@@ -29,7 +29,7 @@ export async function makePackage({ sentences, total, title, lang = 'en', genera
     const lines = sentences.map((s, i) => `${i} [${fmt(s.start)}] ${s.text}`).join('\n');
     let j;
     try {
-        const r = await generate({ apiKey, task: 'edit', model, system: SYSTEM(lang), prompt: `Title: ${title}\nLength: ${fmt(total)}\n\n${lines}`, json: true, maxTokens: 8192, what: 'пакет за YouTube' });
+        const r = await generate({ apiKey, task: 'translate', model, system: SYSTEM(lang), prompt: `Title: ${title}\nLength: ${fmt(total)}\n\n${lines}`, json: true, maxTokens: 16384, what: 'пакет за YouTube' });
         j = parseJson(r.text);
     } catch (e) {
         log(`Пакет за YouTube: не се получи (${e.message})`);

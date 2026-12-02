@@ -58,6 +58,9 @@ export const TASKS = {
     // the largest cost of a 40-min test video (~1.40 $)
     scenes: { models: ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-4-neon'], thinking: 'medium', label: 'сцени' },
     look: { models: ['gemini-4-hydrogen', 'gemini-3.8-flash'], thinking: 'low', label: 'подбор на кадър' },
+    // translation: little thinking — a dub's Flash spent its whole output budget thinking and the
+    // JSON came back cut off
+    translate: { models: ['gemini-3.8-flash', 'gemini-4-hydrogen'], thinking: 'low', label: 'превод' },
 };
 export const WRITER_FALLBACK = 'gemini-4-hydrogen';
 const unusable = new Set();     // models this key cannot use (this session)

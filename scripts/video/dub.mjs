@@ -95,8 +95,12 @@ async function translate(lang, sentences, category, from = 'bg', source = null) 
         const orig = original ? [...new Set(paraOf.slice(a, b))].map((p) => original[p]).filter(Boolean).join('\n\n') : '';
         const prompt = `${orig ? `The author's ${L.name} original of these passages:\n${orig}\n\n` : ''}${before ? `(Context — the narration just before: ${before})\n\n` : ''}Translate these ${b - a} sentences into ${L.name}:\n${items.join('\n')}`;
         for (let attempt = 0; attempt < 3; attempt++) {
-            const r = await generate({ apiKey: KEY, task: 'edit', model: L.model, system: systemFor(lang, category, from, !!original), prompt, json: true, maxTokens: 16384, what: `превод ${lang} ${a + 1}–${b}` });
-            const arr = parseJson(r.text).items;
+            // the last try with the stronger model; an answer cut off is tried again, not fatal
+            let arr = null;
+            try {
+                const r = await generate({ apiKey: KEY, task: 'translate', model: attempt < 2 ? L.model : 'gemini-4-hydrogen', system: systemFor(lang, category, from, !!original), prompt, json: true, maxTokens: 32768, what: `превод ${lang} ${a + 1}–${b}` });
+                arr = parseJson(r.text).items;
+            } catch (e) { log(`  превод ${lang} ${a + 1}–${b}: ${e.message} — опитвам отново`); continue; }
             if (Array.isArray(arr) && arr.length === b - a && arr.every((x) => typeof x === 'string' && x.trim())) {
                 arr.forEach((x, k) => { out[a + k] = x.replace(/\s+/g, ' ').trim(); });
                 return;
@@ -260,7 +264,7 @@ export async function dub(dir, lang) {
         meta = { title: plan.source.title, description: `${op.slice(0, 400)}${op.length > 400 ? '…' : ''}` };
     } else try {
         const r = await generate({
-            apiKey: KEY, task: 'edit', model: LANGS[lang].model, json: true, maxTokens: 4096, what: `заглавие ${lang}`,
+            apiKey: KEY, task: 'translate', model: LANGS[lang].model, json: true, maxTokens: 8192, what: `заглавие ${lang}`,
             system: `Translate a YouTube title and description from ${LANGS[from]?.name || from} into ${LANGS[lang].name}. The title: natural and inviting, at most 90 characters, no clickbait beyond the content. Return only JSON {"title": "…", "description": "…"}.`,
             prompt: `Title: ${plan.title}\n\nDescription: ${plan.intro || ''}`,
         });
