@@ -218,7 +218,7 @@ jobs:
         with:
           node-version: '22'
       - name: ffmpeg
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null && ffmpeg -version | head -1
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg tesseract-ocr > /dev/null && ffmpeg -version | head -1
       - name: CLIP (logo / title-card check of the used part)
         continue-on-error: true
         run: npm install --no-save --no-package-lock --no-audit --no-fund --prefix scripts/video @huggingface/transformers@4

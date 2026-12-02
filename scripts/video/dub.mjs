@@ -29,7 +29,8 @@ const { generate, parseJson, setWriterLog, setUsageHook, SPOKEN_RULES } = await 
 
 const LANGS = {
     // Bulgarian: the track of an English-first video — from the author's own original
-    bg: { name: 'Bulgarian', cps: 15, model: 'gemini-4-hydrogen' },
+    // (Flash: the Bulgarian track mostly takes the author's own wording — Hydrogen cost 3× more)
+    bg: { name: 'Bulgarian', cps: 15, model: 'gemini-3.8-flash' },
     en: { name: 'English', cps: 15.5, model: 'gemini-4-hydrogen' },
     de: { name: 'German', cps: 14.5, model: 'gemini-3.8-flash' },
     es: { name: 'Spanish', cps: 16, model: 'gemini-3.8-flash' },
@@ -149,7 +150,8 @@ export async function dub(dir, lang) {
 
     // the voice: blocks of whole items (never a translated sentence split), paragraphs kept
     // together where they fit (the melody of a paragraph), ~6000 bytes a block
-    const maxBytes = geminiMaxBytes(6000) * 0.95;
+    // ~1800 characters a request (a long take may repeat a passage), cut at whole items
+    const maxBytes = (lang === 'bg' || lang === 'ja' ? geminiMaxBytes(1800) : 1800) * 0.95;
     const blockIdx = [];
     { let cur = [], bytes = 0;
       S.forEach((s, i) => {
@@ -167,16 +169,31 @@ export async function dub(dir, lang) {
     const groups = [];        // { sents: [i…], pcm, offs: [s from the group start] }
     let voiceCost = 0;
     await pool(blocks, 8, async (block, b) => {
-        const res = await narrateBlocks([block], {
-            engine: 'gemini', voice: gemini.voice, voiceKey: `${lang}|${Object.values(gemini).join('|')}`, gemini, apiKey: KEY, freeKey: '',
-            cache: null, concurrency: 1, onIssue: (m) => log(`  ⚠ глас ${lang}: ${m}`),
-            afterGemini: (r) => { voiceCost += geminiCost(gemini.model, r.inTokens || 0, r.outTokens || 0); },
-        });
         const idx = blockIdx[b];
-        const step = Math.round(RATE / 8000);
-        const f = new Float32Array(Math.floor(res.pcm.length / step));
-        for (let i = 0; i < f.length; i++) f[i] = res.pcm[i * step] / 32768;
-        const marks = alignSentences(idx.map((i) => text[i].length), findPauses(f));
+        // a sentence far longer than its words (≥ 1.7× and ≥ 3 s over): a repeated passage —
+        // voiced again (twice at most), the shortest take kept
+        let res = null, marks = null;
+        for (let take = 0; take < 3; take++) {
+            const r = await narrateBlocks([block], {
+                engine: 'gemini', voice: gemini.voice, voiceKey: `${lang}|${Object.values(gemini).join('|')}`, gemini, apiKey: KEY, freeKey: '',
+                cache: null, concurrency: 1, onIssue: (m) => log(`  ⚠ глас ${lang}: ${m}`),
+                afterGemini: (x) => { voiceCost += geminiCost(gemini.model, x.inTokens || 0, x.outTokens || 0); },
+            });
+            const step = Math.round(RATE / 8000);
+            const f = new Float32Array(Math.floor(r.pcm.length / step));
+            for (let i = 0; i < f.length; i++) f[i] = r.pcm[i * step] / 32768;
+            const m = alignSentences(idx.map((i) => text[i].length), findPauses(f));
+            const dur = r.pcm.length / RATE;
+            const cps = idx.reduce((a, i) => a + text[i].length, 0) / Math.max(1, dur);
+            const bad = idx.findIndex((i, j) => {
+                const len = (j + 1 < idx.length ? m[j + 1] : dur) - m[j];
+                const want = text[i].length / cps;
+                return len > want * 1.7 && len > want + 3;
+            });
+            if (!res || dur < res.pcm.length / RATE) { res = r; marks = m; }
+            if (bad < 0) break;
+            log(`  ⚠ глас ${lang}, част ${b + 1}: изречение звучи твърде дълго (повторение?) — озвучавам отново`);
+        }
         // the paragraphs of this block (a paragraph split over two blocks is two groups)
         let k = 0;
         while (k < idx.length) {

@@ -28,12 +28,12 @@ const env = process.env;
 const CF_BASE = env.CLOUDFLARE_ACCOUNT_ID ? `https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/ai` : '';
 
 const ROUTES = {
-    scenes: ['gemini-paid', 'gemini-free', 'openrouter', 'cloudflare'],
-    // the look decides whether a shot carries the MEANING of the passage — the strongest vision
-    // model first (the free ones matched keywords, not ideas: a film's shots felt unrelated);
-    // Hydrogen gets 35 s (Google overload), then Flash, then the free ones
-    look: ['gemini-paid', 'gemini-paid-flash', 'gemini-free', 'openrouter', 'cloudflare'],
-    edit: ['gemini-free', 'gemini-paid'],
+    // paid Gemini only: the free key (5 requests a minute) made a film wait or fail, the free
+    // OpenRouter models judged pictures by keywords, Cloudflare had no key at all — they cost time,
+    // not money, and gave worse shots
+    scenes: ['gemini-paid'],
+    look: ['gemini-paid', 'gemini-paid-flash'],
+    edit: ['gemini-paid'],
 };
 
 // Preferred models, best first; the first one the provider actually lists is used

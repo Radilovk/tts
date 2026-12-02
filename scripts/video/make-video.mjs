@@ -100,16 +100,17 @@ let title = opt.title || (opt._[0] ? basename(opt._[0], extname(opt._[0])) : '')
 // The paid key's credit may be spent (Google answers 402 "prepayment credits are depleted"):
 // a one-token request finds out before anything starts, and the free key does the work instead
 // (its daily quota is small: enough for a short video)
-if (FREE_KEY && KEY !== FREE_KEY) {
+if (KEY) {
     try {
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(KEY)}`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ contents: [{ parts: [{ text: 'ok' }] }], generationConfig: { maxOutputTokens: 1 } }), signal: AbortSignal.timeout(20000),
         });
-        if (r.status === 402) { KEY = FREE_KEY; process.env.GEMINI_API_KEY = FREE_KEY; log('⚠ Кредитът на платения ключ е изчерпан — продължавам с безплатния ключ (стига за кратко видео).'); }
+        // no silent fallback to the free key (5 requests a minute: the film waited or failed)
+        if (r.status === 402) { console.error('Кредитът на платения Gemini ключ е изчерпан — заредете го в Google AI Studio (Billing) и пуснете отново.'); process.exit(3); }
     } catch {}
 }
-const freeFirst = [process.env.GEMINI_FREE_KEY, KEY].filter(Boolean);
+const freeFirst = [KEY];      // (the paid key only — see the 402 check above)
 // Health topics (anti-aging, nutrition): YouTube removes content that contradicts health authorities
 // and pays nothing for unproven remedies — so the writer reports what research shows, names the
 // kind of evidence, and gives no medical advice (support.google.com/youtube/answer/13813322)
@@ -219,7 +220,11 @@ mkdirSync(OUT, { recursive: true });
 log(`„${title}“: ${paras.length} абзаца, ${paras.reduce((a, p) => a + p.length, 0)} знака → ${OUT} (${el()})`);
 
 // The sentences, exactly as the voice stage will split them (per block, per paragraph)
-const blocks = planBlocks(paras, { maxBytes: geminiMaxBytes(6000), keepParagraphs: true });
+// ~1800 characters (~2 minutes) per voice request, cut at paragraphs: in one 5-minute request
+// Gemini's voice repeated a passage (the words of 110–121 s again at 126–137 s). Shorter takes do
+// not drift, and they are voiced in parallel. (bytes: Cyrillic takes ~1.9 per character)
+const VOICE_BYTES = LANG === 'bg' ? geminiMaxBytes(1800) : 1800;
+const blocks = planBlocks(paras, { maxBytes: VOICE_BYTES, keepParagraphs: true });
 const sentences = [];
 const blockSents = blocks.map((block) => {
     const out = [];
@@ -250,29 +255,47 @@ const voiceDone = (async () => {
     const parts = new Array(blocks.length);
     let n = 0;
     await pool(blocks, 8, async (block, b) => {
-        const res = await narrateBlocks([block], {
-            // straight on the paid key: the free key's per-minute limit made 8 parallel parts wait
-            // 30 s at a time (the voice of a 10-min film costs ~0.15 $; speed matters more here)
-            engine: 'gemini', voice: gemini.voice, voiceKey: Object.values(gemini).join('|'), gemini, apiKey: KEY,
-            freeKey: '', cache, concurrency: 1, onIssue: (m) => log(`  ⚠ глас: ${m}`),
-            afterGemini: (r) => { if (KEY !== FREE_KEY) spend.voice += geminiCost(gemini.model, r.inTokens || 0, r.outTokens || 0); },
-        });
         const idx = blockSents[b];
-        const step = Math.round(RATE / 8000);
-        const f = new Float32Array(Math.floor(res.pcm.length / step));
-        for (let i = 0; i < f.length; i++) f[i] = res.pcm[i * step] / 32768;
-        parts[b] = { pcm: res.pcm, marks: alignSentences(idx.map((i) => sentences[i].text.length), findPauses(f)) };
+        // a take where a sentence lasts far longer than its words (≥ 1.7× and ≥ 3 s over) has a
+        // repeated or stalled passage: voiced again (twice at most), the shortest take kept
+        let best = null;
+        for (let take = 0; take < 3; take++) {
+            const res = await narrateBlocks([block], {
+                engine: 'gemini', voice: gemini.voice, voiceKey: Object.values(gemini).join('|'), gemini, apiKey: KEY,
+                freeKey: '', cache: take ? null : cache, concurrency: 1, onIssue: (m) => log(`  ⚠ глас: ${m}`),
+                afterGemini: (r) => { if (KEY !== FREE_KEY) spend.voice += geminiCost(gemini.model, r.inTokens || 0, r.outTokens || 0); },
+            });
+            const step = Math.round(RATE / 8000);
+            const f = new Float32Array(Math.floor(res.pcm.length / step));
+            for (let i = 0; i < f.length; i++) f[i] = res.pcm[i * step] / 32768;
+            const marks = alignSentences(idx.map((i) => sentences[i].text.length), findPauses(f));
+            const dur = res.pcm.length / RATE;
+            const chars = idx.reduce((a, i) => a + sentences[i].text.length, 0);
+            const cps = chars / Math.max(1, dur);
+            const bad = idx.findIndex((i, j) => {
+                const len = (j + 1 < idx.length ? marks[j + 1] : dur) - marks[j];
+                const want = sentences[i].text.length / cps;
+                return len > want * 1.7 && len > want + 3;
+            });
+            if (!best || dur < best.pcm.length / RATE) best = { pcm: res.pcm, marks };
+            if (bad < 0) break;
+            log(`  ⚠ глас, част ${b + 1}: изречението „${sentences[idx[bad]].text.slice(0, 60)}…“ звучи твърде дълго (повторение?) — озвучавам частта отново`);
+        }
+        parts[b] = best;
         log(`Глас: ${++n} от ${blocks.length} части (${el()})`);
     });
+    // parts meet at a paragraph break: each take keeps 0.3 s of quiet at both ends, + 0.15 s
+    // here ≈ the pause a paragraph has inside a take
+    const GAP = new Int16Array(Math.round(RATE * 0.15));
     let offset = 0;
     parts.forEach((part, b) => {
         blockSents[b].forEach((i, j) => { sentences[i].start = offset + (part.marks[j] ?? 0); });
-        offset += part.pcm.length / RATE;
+        offset += part.pcm.length / RATE + (b < parts.length - 1 ? GAP.length / RATE : 0);
     });
     sentences[0].start = 0;
     total = offset;
-    const pcm = new Int16Array(parts.reduce((a, p) => a + p.pcm.length, 0));
-    { let o = 0; for (const p of parts) { pcm.set(p.pcm, o); o += p.pcm.length; } }
+    const pcm = new Int16Array(parts.reduce((a, p) => a + p.pcm.length, 0) + GAP.length * (parts.length - 1));
+    { let o = 0; parts.forEach((p, b) => { pcm.set(p.pcm, o); o += p.pcm.length + (b < parts.length - 1 ? GAP.length : 0); }); }
     writeFileSync(join(OUT, 'voice.wav'), Buffer.from(await pcmToWav(pcm, RATE).arrayBuffer()));
     log(`Глас готов: ${(total / 60).toFixed(1)} мин, ${sentences.length} изречения (${el()})`);
 })();

@@ -158,6 +158,17 @@ async function junk(file, seg, visual) {
     return !!(await clip.looksLikeJunk(frames, visual).catch(() => null));
 }
 
+// A photo with words on it (a labelled scan, a diagram, a chart, a screenshot): Tesseract OCR reads
+// it — at least 3 words read with confidence. The vision model is told to reject text, but a photo
+// that comes in as a fallback is never shown to it (a test film had an ultrasound with labels).
+// → true / false (false when Tesseract is not installed)
+function hasText(file) {
+    const r = spawnSync('tesseract', [file, 'stdout', '--psm', '11', 'tsv'], { encoding: 'utf8', timeout: 30000 });
+    if (r.status !== 0 || !r.stdout) return false;
+    const words = r.stdout.split('\n').slice(1).map((l) => l.split('\t')).filter((c) => c.length >= 12 && Number(c[10]) >= 75 && /[A-Za-zА-Яа-я]{2,}|\d{2,}/.test(c[11] || ''));
+    return words.length >= 3;
+}
+
 // One shot → an MP4 of exactly `frames` frames (the timeline is in frames, so nothing drifts)
 // at: a start time forced by the caller (a stand-in shot takes a part of the clip not yet shown)
 async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null) {
@@ -241,7 +252,7 @@ export async function renderShard(dir, k, n) {
                     const D = probeDuration(f);
                     if (!D) continue;
                     if (await junk(f, segment(D, shot.frames / FPS), shot.visual || '')) { log(`  отхвърлен (лого/надпис): ${a.page}`); continue; }
-                }
+                } else if (hasText(f)) { log(`  отхвърлена снимка (надписи): ${a.page}`); continue; }
                 await renderShot(a, f, out, shot.frames, shot.index, shot.dipIn, shot.dipOut);
                 files[j] = out;
                 shot.used = a;
