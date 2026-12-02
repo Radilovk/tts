@@ -42,8 +42,11 @@ export async function translateScript({ paras, title, lang = 'en', category = ''
             const prompt = `${a > 0 ? `(Context — the paragraph before, already translated elsewhere: ${paras[a - 1].slice(0, 600)})\n\n` : ''}Translate these ${b - a} paragraphs:\n\n${paras.slice(a, b).map((p, k) => `${k + 1}. ${p}`).join('\n\n')}`;
             let ok = false;
             for (let attempt = 0; attempt < 3 && !ok; attempt++) {
-                const r = await generate({ apiKey, task: 'edit', model, system: sys, prompt, json: true, maxTokens: 16384, what: `сценарий ${lang} ${a + 1}–${b}` });
-                const arr = parseJson(r.text).paragraphs;
+                let arr = null;
+                try {
+                    const r = await generate({ apiKey, task: 'translate', model, system: sys, prompt, json: true, maxTokens: 32768, what: `сценарий ${lang} ${a + 1}–${b}` });
+                    arr = parseJson(r.text).paragraphs;
+                } catch (e) { log(`  превод ${lang} ${a + 1}–${b}: ${e.message} — опитвам отново`); continue; }
                 if (Array.isArray(arr) && arr.length === b - a && arr.every((x) => typeof x === 'string' && x.trim())) {
                     arr.forEach((x, k) => { out[a + k] = x.replace(/\s+/g, ' ').trim(); });
                     ok = true;
@@ -55,7 +58,7 @@ export async function translateScript({ paras, title, lang = 'en', category = ''
     let t = title;
     try {
         const r = await generate({
-            apiKey, task: 'edit', model, json: true, maxTokens: 2048, what: `заглавие ${lang}`,
+            apiKey, task: 'translate', model, json: true, maxTokens: 4096, what: `заглавие ${lang}`,
             system: `Write the ${NAMES[lang] || lang} YouTube title for a documentary whose Bulgarian title is given, using the opening of the ${NAMES[lang] || lang} script for context. Natural and inviting, searchable (the words people type), at most 90 characters, no clickbait beyond what the video delivers. Return only JSON {"title": "…"}.`,
             prompt: `Bulgarian title: ${title}\n\nOpening: ${out.slice(0, 2).join(' ').slice(0, 1200)}`,
         });

@@ -91,7 +91,7 @@ export async function findEvidence(topic, { generate, apiKey, model = 'gemini-3.
     const t0 = Date.now();
     let plan;
     try {
-        const r = await generate({ apiKey, task: 'edit', model, system: PLAN_SYSTEM, prompt: `Topic: ${topic}`, json: true, maxTokens: 2048, what: 'научни търсения' });
+        const r = await generate({ apiKey, task: 'translate', model, system: PLAN_SYSTEM, prompt: `Topic: ${topic}`, json: true, maxTokens: 8192, what: 'научни търсения' });
         plan = JSON.parse(String(r.text).replace(/^```(?:json)?|```$/g, '').trim());
     } catch (e) {
         log(`Научни източници: търсенията не се съставиха (${e.message})`);
