@@ -133,7 +133,9 @@ jobs:
             else { console.error("Няма topic или text"); process.exit(1); }
             if (r.title) a.push("--title", r.title);
             a.push("--voice", r.voice || "Enceladus", "--style", r.style || "clear");
-            if (r.max_chars) a.push("--max-chars", String(r.max_chars));
+            // an approved script is made exactly as approved: never cut to the length (the cut took
+            // the ritual finale — the question, the share and the next-topic vote)
+            if (r.max_chars && !r.approved) a.push("--max-chars", String(r.max_chars));
             if (r.burn_subtitles) a.push("--burn-subtitles");
             if ((r.mode || "fast") === "fast") a.push("--fast");
             if (r.category) a.push("--category", r.category);
