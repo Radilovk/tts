@@ -322,7 +322,8 @@ Rules:
 - "era": when what is shown happens, if it matters for the picture ("1914-1918", "ancient Greece", "1950s"); "any" when the shot is timeless (a microscope view, a heart beating, a galaxy, a forest). For an era, add the era to the queries ("ww1 …", "1920s …", "vintage …").
 - Keep a visual thread: a recurring subject looks consistent; avoid faces in close-up unless the text is about a person.
 - Also give "broad": 4 general footage terms for the WHOLE film (era, place, field: "ww1 soldiers", "vintage hospital", "old surgery", "microscope bacteria") — used when a scene finds nothing of its own.
-Return only JSON: {"broad":["…"],"scenes":[{"from":0,"to":2,"visual":"…","queries":["neurons firing","brain cells signals","microscope cells"],"kind":"video","field":"biology","era":"any"}]}`;
+- "genre", once for the whole film: history | politics | society | philosophy | health | biology | psychology | physics | space | technology | nature. Every scene's "field" and its pictures stay within that genre: a war, an election or a revolution is told with pictures of its time and place, not with laboratories, microscopes or hospitals, unless the sentence itself is plainly about medicine; a health or biology film is not illustrated with battles or politicians.
+Return only JSON: {"genre":"biology","broad":["…"],"scenes":[{"from":0,"to":2,"visual":"…","queries":["neurons firing","brain cells signals","microscope cells"],"kind":"video","field":"biology","era":"any"}]}`;
 
 // Strip camera / style words a model sometimes still slips into a query, and keep the noun
 const CAMERA = /\b(ultra|extreme|slow[- ]?motion|slow|motion|time[- ]?lapse|timelapse|high[- ]?speed|tracking|handheld|steadicam|dolly|pan(ning)?|zoom|aerial|drone|overhead|top[- ]?down|close[- ]?up|macro|wide|medium|establishing|cinematic|editorial|archival|footage|b[- ]?roll|4k|8k|hd|shot|clip|view|animation|visualization|visualisation|render|3d|still|photograph|photo|portrait|side|front|rear|dark|bright|minimalist|sudden|intense)\b/gi;
@@ -338,6 +339,7 @@ async function planScenes(first, last, depth = 0) {
     const prompt = `Title: ${title}\nThe story so far (for context): ${paras.slice(0, 3).join(' ').slice(0, 1500)}\n\nSentences ${first}–${last} (index, duration, text):\n${lines.join('\n')}\n\nCut sentences ${first}–${last} into scenes.`;
     const r = await ask({ task: 'scenes', system: SCENE_SYSTEM, prompt, json: true, maxTokens: 32768, what: `сцени ${first}–${last}` });
     for (const q of (r.json.broad || []).map(cleanQuery)) if (q.length > 1 && !broad.includes(q)) broad.push(q);
+    if (r.json.genre) genres.push(String(r.json.genre).toLowerCase());
     let sc = (r.json.scenes || []).filter((s) => Number.isInteger(s.from) && Number.isInteger(s.to) && s.to >= s.from).sort((a, b) => a.from - b.from);
     // numbered from 0 instead of from the given index (it happened: the whole second half of a film
     // became one scene of 163 s — one clip cut five times)
@@ -367,6 +369,7 @@ async function planScenes(first, last, depth = 0) {
     }
     return out;
 }
+const genres = [];
 // Chunks of 30 sentences, all at once (a 60-sentence chunk took Neon 86 s; smaller ones in parallel)
 const chunks = [];
 for (let i = 0; i < sentences.length; i += 30) chunks.push([i, Math.min(sentences.length - 1, i + 29)]);
@@ -374,7 +377,22 @@ log(`Сцени: ${chunks.length} ${chunks.length === 1 ? 'заявка' : 'за
 const scenes = (await Promise.all(chunks.map(([a, b]) => planScenes(a, b)))).flat();
 const timeScene = (s) => { s.start = sentences[s.from].start; s.end = sentEnd(s.to); s.text = sentences.slice(s.from, s.to + 1).map((x) => x.text).join(' '); };
 scenes.forEach((s, i) => { s.idx = i; timeScene(s); });
-log(`${scenes.length} сцени (${el()})`);
+// The film's genre decides where pictures may come from: a scene's own field stays inside it. A
+// history or politics film got laboratory and microscope pictures (one scene marked "medicine"
+// sent its search to the medical collection), a health film got battle footage.
+const FAMILY = { health: 'bio', biology: 'bio', psychology: 'bio', nature: 'bio', history: 'hist', politics: 'hist', society: 'hist', philosophy: 'hist', physics: 'phys', space: 'phys', technology: 'phys' };
+const GENRE = CATEGORY === 'health' ? 'health' : /^politics/.test(CATEGORY) ? 'politics'
+    : Object.entries(genres.reduce((a, g) => (FAMILY[g] ? { ...a, [g]: (a[g] || 0) + 1 } : a), {})).sort((a, b) => b[1] - a[1])[0]?.[0] || 'society';
+const FAM = FAMILY[GENRE];
+let reset = 0;
+for (const s of scenes) {
+    const f = String(s.field || '');
+    const bio = /biolog|medic|neuro|health|nutrition|anatom|cell|physiolog|dermat|genetic|immun|psycholog/i.test(f);
+    const phys = /space|physics|astronom/i.test(f);
+    const hist = /history|politic|society|war/i.test(f);
+    if ((bio && FAM !== 'bio') || (phys && FAM !== 'phys') || (hist && FAM === 'bio' && /^any$/i.test(s.era || 'any'))) { s.field = GENRE; reset++; }
+}
+log(`${scenes.length} сцени (${el()}) — жанр на филма: ${GENRE}${reset ? `, ${reset} сцени върнати в жанра` : ''}`);
 
 // ---------- 3. footage: search everything, CLIP ranks, the vision model judges 4 scenes at once ----------
 const used = new Set();
@@ -411,12 +429,13 @@ async function candidates(scene, kind, queries, seen) {
     return shown;
 }
 
-const LOOK_SYSTEM = `You choose shots for a documentary. For each scene (A, B, C…) you see what the narrator says, what the editor wants to show, and numbered candidates (for a video clip: one frame from it). For each scene pick the candidate that best carries the MEANING of what is being said at that moment — the idea the passage develops, its mood and what the picture symbolises to a viewer — not merely an object named in the sentence (when the narrator speaks of the body's hidden regulation, a kitchen scale is a keyword match, not the idea). A picture whose feeling contradicts the passage (cheerful stock smiles over a grave point, a generic office over a biological mechanism) is a poor fit even if it shows a named object; archival black-and-white film is welcome for history — and the second best. Reject candidates with visible text, subtitles, logos, watermarks, timestamps or camera overlays, collages, cartoons or cheap-looking illustrations, title cards, anything that looks AI-generated (too perfect, painterly, fantasy-like faces or scenes), or anything unrelated. A scientific 3D animation of cells, molecules or organs is acceptable only for a biology scene, only if it shows the right thing (a virus is not a bacterium, a generic glowing blob is not a neuron) and looks like a professional science illustration, not AI art. When an era is given, reject footage that is plainly from another time (modern uniforms, camouflage, modern vehicles or equipment, digital colour video in a 1910s scene); timeless subjects (a microscope view, hands at work, nature) are fine. Score honestly: 7+ clearly fits, 5–6 fits the idea, below 5 is a stretch. Return only JSON with one entry per scene letter: {"A": {"best": <number or 0 if none fits>, "score": <0-10>, "second": <number or 0>, "second_score": <0-10>, "why": "<short>"}, "B": {…}}`;
+const LOOK_SYSTEM = `You choose shots for a documentary. For each scene (A, B, C…) you see what the narrator says, what the editor wants to show, and numbered candidates (for a video clip: one frame from it). For each scene pick the candidate that best carries the MEANING of what is being said at that moment — the idea the passage develops, its mood and what the picture symbolises to a viewer — not merely an object named in the sentence (when the narrator speaks of the body's hidden regulation, a kitchen scale is a keyword match, not the idea). A picture whose feeling contradicts the passage (cheerful stock smiles over a grave point, a generic office over a biological mechanism) is a poor fit even if it shows a named object; archival black-and-white film is welcome for history — and the second best. Reject candidates with visible text, subtitles, logos, watermarks, timestamps or camera overlays, collages, cartoons or cheap-looking illustrations, title cards, anything that looks AI-generated (too perfect, painterly, fantasy-like faces or scenes), or anything unrelated. The film's genre is given: a picture from another domain is wrong unless the narration is plainly about that domain (a laboratory, microscope, hospital or body picture in a history, politics or society film; a battle, politician or protest in a health or biology film). A scientific 3D animation of cells, molecules or organs is acceptable only for a biology scene, only if it shows the right thing (a virus is not a bacterium, a generic glowing blob is not a neuron) and looks like a professional science illustration, not AI art. When an era is given, reject footage that is plainly from another time (modern uniforms, camouflage, modern vehicles or equipment, digital colour video in a 1910s scene); timeless subjects (a microscope view, hands at work, nature) are fine. Score honestly: 7+ clearly fits, 5–6 fits the idea, below 5 is a stretch. Return only JSON with one entry per scene letter: {"A": {"best": <number or 0 if none fits>, "score": <0-10>, "second": <number or 0>, "second_score": <0-10>, "why": "<short>"}, "B": {…}}`;
 
 // items: [{ scene, cands }] (up to 4) → for each: { pick, second } (candidates with score), or null
 async function judge(items) {
     const L = 'ABCDEFGH';
     const parts = [];
+    parts.push({ text: `Film: "${title}" — genre: ${GENRE}.` });
     items.forEach(({ scene, cands }, n) => {
         const era = scene.era && !/^any$/i.test(scene.era) ? ` Era: ${scene.era}.` : '';
         parts.push({ text: `\nScene ${L[n]} — narration (${LANG_NAME}): "${scene.text.slice(0, 500)}"\nIntended visual: ${scene.visual}. Preferred: ${scene.kind}.${era}` });
