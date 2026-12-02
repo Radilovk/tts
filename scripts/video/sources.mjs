@@ -411,6 +411,9 @@ async function searchAllNow(query, kind, keys, log, field, era) {
             past ? within(internetArchive(aq)) : [],
             past ? within(europeana(aq, 'photo', keys.europeana)) : [],
             pixabay(query, 'video', keys.pixabay, 50).catch((e) => { log(`  Pixabay: ${e.message}`); return []; }),
+            // photos for every scene too: a fitting photo that moves beats a clip that only
+            // shares a keyword (the owner's choice: more moving photos when they fit)
+            pixabay(query, 'photo', keys.pixabay).catch(() => []),
         ]);
         const mixed = [];
         for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (l[i]) mixed.push(l[i]);

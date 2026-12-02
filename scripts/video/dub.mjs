@@ -159,7 +159,11 @@ export async function dub(dir, lang) {
       if (cur.length) blockIdx.push(cur); }
     const blocks = blockIdx.map((idx) => idx.map((i, k) => text[i] + (k < idx.length - 1 ? (S[idx[k + 1]].para ? '\n' : ' ') : '')).join(''));
     const gemini = { model: GEMINI_DEFAULT_MODEL, voice: plan.voice || GEMINI_DEFAULT_VOICE, style: plan.style || 'clear', customStyle: '', lang };
-    const pieces = new Array(S.length);
+    // The voice is kept whole per PARAGRAPH (with its own pauses and melody); cutting it into
+    // sentences and placing each on its own made the track stop and restart between sentences
+    // (pauses of 2.4 s, then a sped-up line). Dubbing syncs per phrase or paragraph: a paragraph
+    // starts where the original one starts and is sped up evenly (≤ 15 %) if it runs long.
+    const groups = [];        // { sents: [i…], pcm, offs: [s from the group start] }
     let voiceCost = 0;
     await pool(blocks, 8, async (block, b) => {
         const res = await narrateBlocks([block], {
@@ -172,34 +176,52 @@ export async function dub(dir, lang) {
         const f = new Float32Array(Math.floor(res.pcm.length / step));
         for (let i = 0; i < f.length; i++) f[i] = res.pcm[i * step] / 32768;
         const marks = alignSentences(idx.map((i) => text[i].length), findPauses(f));
-        idx.forEach((si, k) => {
-            const a = Math.round((marks[k] ?? 0) * RATE), e = k + 1 < idx.length ? Math.round((marks[k + 1] ?? res.pcm.length / RATE) * RATE) : res.pcm.length;
-            pieces[si] = speech(res.pcm.slice(a, e));
-        });
+        // the paragraphs of this block (a paragraph split over two blocks is two groups)
+        let k = 0;
+        while (k < idx.length) {
+            let e = k + 1;
+            while (e < idx.length && !S[idx[e]].para) e++;
+            const a = Math.round((marks[k] ?? 0) * RATE);
+            const z = e < idx.length ? Math.round((marks[e] ?? res.pcm.length / RATE) * RATE) : res.pcm.length;
+            const whole = res.pcm.slice(a, z);
+            // trim the silence at the ends only (the pauses inside stay)
+            const thr = 500, edge = Math.round(RATE * 0.04);
+            let lo = 0, hi = whole.length - 1;
+            while (lo < hi && Math.abs(whole[lo]) < thr) lo++;
+            while (hi > lo && Math.abs(whole[hi]) < thr) hi--;
+            const from = Math.max(0, lo - edge);
+            groups.push({ sents: idx.slice(k, e), pcm: whole.slice(from, Math.min(whole.length, hi + edge)),
+                offs: idx.slice(k, e).map((_, q) => Math.max(0, (marks[k + q] ?? 0) - (marks[k] ?? 0) - from / RATE)) });
+            k = e;
+        }
     });
+    groups.sort((x, y) => x.sents[0] - y.sents[0]);
     log(`  озвучено (${Math.round((Date.now() - t0) / 1000)} с)`);
 
-    // placing: each sentence where the Bulgarian one starts; too long → up to 15 % faster, and
-    // what is still left pushes the next one (the drift closes at the next pause)
     const total = plan.total + 0.3;
     const track = new Int16Array(Math.ceil((total + 5) * RATE));
     const subs = [];
     let cursor = 0, sped = 0, late = 0;
-    S.forEach((s, i) => {
-        let p = pieces[i];
-        const slot = (i + 1 < S.length ? S[i + 1].start : total) - s.start;
-        let len = p.length / RATE;
-        if (len > slot - 0.15 && len > 0.3) {
-            const f = Math.min(MAX_TEMPO, len / Math.max(0.3, slot - 0.15));
-            if (f > 1.01) { p = tempo(p, f); len = p.length / RATE; sped++; }
+    groups.forEach((g, n) => {
+        const s0 = S[g.sents[0]];
+        const next = groups[n + 1] ? S[groups[n + 1].sents[0]].start : total;
+        const slot = next - s0.start;
+        let p = g.pcm, len = p.length / RATE, factor = 1;
+        if (len > slot - 0.25 && len > 0.5) {
+            factor = Math.min(MAX_TEMPO, len / Math.max(0.5, slot - 0.25));
+            if (factor > 1.01) { p = tempo(p, factor); len = p.length / RATE; sped++; } else factor = 1;
         }
-        const at = Math.max(s.start, cursor);
-        if (at > s.start + 0.05) late++;
+        const at = Math.max(s0.start, cursor);
+        if (at > s0.start + 0.05) late++;
         const o = Math.round(at * RATE);
         if (o + p.length > track.length) return;
         track.set(p, o);
-        subs.push(`${subs.length + 1}\n${ts(at)} --> ${ts(at + len)}\n${text[i]}\n`);
-        cursor = at + len + 0.12;
+        g.sents.forEach((si, q) => {
+            const a = at + g.offs[q] / factor;
+            const b = q + 1 < g.sents.length ? at + g.offs[q + 1] / factor : at + len;
+            subs.push(`${subs.length + 1}\n${ts(a)} --> ${ts(Math.max(a + 0.5, b - 0.05))}\n${text[si]}\n`);
+        });
+        cursor = at + len + 0.3;
     });
     const end = Math.max(total, cursor);
     const pcm = track.subarray(0, Math.ceil(end * RATE));
@@ -226,7 +248,7 @@ export async function dub(dir, lang) {
     writeFileSync(join(out, `meta-${lang}.json`), JSON.stringify(meta, null, 2));
     const all = cost + voiceCost;
     writeFileSync(join(out, `cost-${lang}.txt`), `${all.toFixed(3)}\n`);
-    log(`Дублаж ${lang}: ${(pcm.length / RATE / 60).toFixed(1)} мин, ${sped} изречения ускорени (≤${Math.round((MAX_TEMPO - 1) * 100)} %), ${late} закъснели; ${Math.round((Date.now() - t0) / 1000)} с; цена ${all.toFixed(2)} $ (превод ${cost.toFixed(2)}, глас ${voiceCost.toFixed(2)})`);
+    log(`Дублаж ${lang}: ${(pcm.length / RATE / 60).toFixed(1)} мин, ${sped} абзаца ускорени (≤${Math.round((MAX_TEMPO - 1) * 100)} %), ${late} закъснели; ${Math.round((Date.now() - t0) / 1000)} с; цена ${all.toFixed(2)} $ (превод ${cost.toFixed(2)}, глас ${voiceCost.toFixed(2)})`);
     return out;
 }
 

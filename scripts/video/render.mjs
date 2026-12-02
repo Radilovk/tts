@@ -97,8 +97,33 @@ function framesAt(file, times) {
 
 // Download an asset; a long film (archive reels run up to an hour) only as the piece at 45%
 // (ffmpeg seeks over HTTP — Internet Archive's preview frame is that same place)
+// At most 3 downloads at once from one host, each tried up to 4 times (2, 5, 12 s apart): a render
+// machine fetching 8 clips at once from Pixabay's CDN got refused — every clip of 21 shots failed
+// in silence and neighbours' footage stood in (the same pictures again and again)
+const hostBusy = new Map();
+async function hostTurn(url) {
+    const h = new URL(url).host;
+    while ((hostBusy.get(h) || 0) >= 3) await new Promise((r) => setTimeout(r, 200));
+    hostBusy.set(h, (hostBusy.get(h) || 0) + 1);
+    return () => hostBusy.set(h, hostBusy.get(h) - 1);
+}
 async function download(a, file, need) {
     if (!a.url) return false;
+    const done = await hostTurn(a.url);
+    try {
+        for (const [k, wait] of [0, 2000, 5000, 12000].entries()) {
+            if (wait) await new Promise((r) => setTimeout(r, wait));
+            try {
+                if (await downloadOnce(a, file, need)) return true;
+                if (k === 3) log(`  свалянето не стана: ${a.page || a.url}`);
+            } catch (e) {
+                if (k === 3 || /над 400 MB/.test(e.message)) { log(`  свалянето не стана (${e.message}): ${a.page || a.url}`); return false; }
+            }
+        }
+        return false;
+    } finally { done(); }
+}
+async function downloadOnce(a, file, need) {
     if (a.kind === 'video' && !a.duration) a.duration = Math.round(probeDuration(a.url)) || 0;
     if (a.kind === 'video' && a.duration > 120) {
         // a long shot takes a wider window, so it can be cut from several moments of the film
@@ -107,8 +132,9 @@ async function download(a, file, need) {
             '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '18', '-f', 'mp4', file]);
         return statSync(file).size > 10000;
     }
-    const r = await fetch(a.url, { headers: { 'User-Agent': UA } }).catch(() => null);
-    if (!r?.ok || Number(r.headers.get('content-length') || 0) > 400e6) { r?.body?.cancel?.(); return false; }
+    const r = await fetch(a.url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(120000) });
+    if (!r.ok) { r.body?.cancel?.(); throw new Error(`HTTP ${r.status}`); }
+    if (Number(r.headers.get('content-length') || 0) > 400e6) { r.body?.cancel?.(); throw new Error('над 400 MB'); }
     await pipeline(Readable.fromWeb(r.body), createWriteStream(file));
     return statSync(file).size > 10000;
 }

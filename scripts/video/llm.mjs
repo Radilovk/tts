@@ -29,9 +29,10 @@ const CF_BASE = env.CLOUDFLARE_ACCOUNT_ID ? `https://api.cloudflare.com/client/v
 
 const ROUTES = {
     scenes: ['gemini-paid', 'gemini-free', 'openrouter', 'cloudflare'],
-    // paid last, and on two models: when Google is overloaded ("high demand") Hydrogen answered
-    // after 50–100 s or not at all; each gets 35 s, then Flash, then the next batch tries again
-    look: ['cloudflare', 'openrouter', 'gemini-free', 'gemini-paid', 'gemini-paid-flash'],
+    // the look decides whether a shot carries the MEANING of the passage — the strongest vision
+    // model first (the free ones matched keywords, not ideas: a film's shots felt unrelated);
+    // Hydrogen gets 35 s (Google overload), then Flash, then the free ones
+    look: ['gemini-paid', 'gemini-paid-flash', 'gemini-free', 'openrouter', 'cloudflare'],
     edit: ['gemini-free', 'gemini-paid'],
 };
 
