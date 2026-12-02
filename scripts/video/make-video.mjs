@@ -309,13 +309,16 @@ function cleanQuery(q) {
 }
 
 const broad = [];          // general footage terms for the whole film (the planner's "broad")
-async function planScenes(first, last) {
+async function planScenes(first, last, depth = 0) {
     const lines = [];
     for (let i = first; i <= last; i++) lines.push(`${i}. [${(sentEnd(i) - sentences[i].start).toFixed(1)} s] ${sentences[i].text}`);
     const prompt = `Title: ${title}\nThe story so far (for context): ${paras.slice(0, 3).join(' ').slice(0, 1500)}\n\nSentences ${first}–${last} (index, duration, text):\n${lines.join('\n')}\n\nCut sentences ${first}–${last} into scenes.`;
     const r = await ask({ task: 'scenes', system: SCENE_SYSTEM, prompt, json: true, maxTokens: 32768, what: `сцени ${first}–${last}` });
     for (const q of (r.json.broad || []).map(cleanQuery)) if (q.length > 1 && !broad.includes(q)) broad.push(q);
-    const sc = (r.json.scenes || []).filter((s) => Number.isInteger(s.from) && Number.isInteger(s.to) && s.to >= s.from).sort((a, b) => a.from - b.from);
+    let sc = (r.json.scenes || []).filter((s) => Number.isInteger(s.from) && Number.isInteger(s.to) && s.to >= s.from).sort((a, b) => a.from - b.from);
+    // numbered from 0 instead of from the given index (it happened: the whole second half of a film
+    // became one scene of 163 s — one clip cut five times)
+    if (first > 0 && sc.length && sc[0].from < first && sc.every((s) => s.to <= last - first)) sc = sc.map((s) => ({ ...s, from: s.from + first, to: s.to + first }));
     const out = [];
     let next = first;
     for (const s of sc) {
@@ -328,7 +331,16 @@ async function planScenes(first, last) {
     }
     if (next <= last) {
         const prev = out[out.length - 1];
-        if (prev) prev.to = last; else out.push({ from: first, to: last, visual: title, queries: [title], kind: 'video' });
+        if (last - next < 2 && prev) prev.to = last;
+        else if (depth < 2) out.push(...await planScenes(next, last, depth + 1));          // ask again for the gap only
+        else {
+            // never one long scene: two sentences each, the words themselves as the visual
+            for (let i = next; i <= last; i += 2) {
+                const to = Math.min(last, i + 1);
+                const words = sentences.slice(i, to + 1).map((x) => x.text).join(' ');
+                out.push({ from: i, to, visual: words.slice(0, 300), queries: broad.slice(0, 3).length ? broad.slice(0, 3) : [title], kind: 'video' });
+            }
+        }
     }
     return out;
 }
@@ -688,12 +700,25 @@ for (const s of scenes) {
     const n = s.end - s.start > MAX_SHOT * 1.3 ? Math.ceil((s.end - s.start) / MAX_SHOT) : 1;
     for (let k = 1; k < n; k++) extra.push({ scene: s, k });
 }
-// (fast mode: no reserves — the render cuts a long shot from several moments of its clip)
+// (fast mode: the scene's own other shots — it keeps five — not moments of one clip cut again,
+// which showed the same footage over and over)
 if (!FAST) await reserves(extra);
+else {
+    // each extra shot: the next of the scene's own shots that is not a near copy of one it already shows
+    const shown = new Map();
+    for (const x of extra) {
+        const have = shown.get(x.scene) || [x.scene.assets[0]].filter(Boolean);
+        const alt = x.scene.assets.find((a) => !have.includes(a) && have.every((h) => (imageSim(a.thumb, h.thumb) ?? 0) <= 0.86));
+        if (alt) { x.got = alt; have.push(alt); }
+        shown.set(x.scene, have);
+    }
+}
 const shots = [];
 for (const s of scenes) {
     const got = extra.filter((x) => x.scene === s && x.got).map((x) => [x.got]);
-    const sets = [s.assets, ...got];
+    // the first shot does not fall back to a picture that a later shot of the scene shows
+    const later = new Set(got.map((g) => g[0].id));
+    const sets = [got.length ? s.assets.filter((a, k) => k === 0 || !later.has(a.id)) : s.assets, ...got];
     const dur = s.end - s.start;
     const cuts = [s.start];
     const starts = sentences.slice(s.from + 1, s.to + 1).map((x) => x.start);
