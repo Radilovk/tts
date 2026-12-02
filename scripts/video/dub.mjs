@@ -39,6 +39,7 @@ const LANGS = {
     ja: { name: 'Japanese', cps: 7.5, model: 'gemini-3.8-flash' },
 };
 const MAX_TEMPO = 1.15;
+const MIN_TEMPO = 0.92;
 
 const log = (m) => console.log(m);
 setWriterLog((m) => console.log(`  · ${m}`));
@@ -207,11 +208,15 @@ export async function dub(dir, lang) {
         const next = groups[n + 1] ? S[groups[n + 1].sents[0]].start : total;
         const slot = next - s0.start;
         let p = g.pcm, len = p.length / RATE, factor = 1;
-        if (len > slot - 0.25 && len > 0.5) {
-            factor = Math.min(MAX_TEMPO, len / Math.max(0.5, slot - 0.25));
-            if (factor > 1.01) { p = tempo(p, factor); len = p.length / RATE; sped++; } else factor = 1;
-        }
-        const at = Math.max(s0.start, cursor);
+        // too long: up to 15 % faster; much shorter: up to 8 % slower (fills the slot without a
+        // long silence — a shorter paragraph left pauses of 4–5 s before the next one)
+        const target = Math.max(0.5, slot - 0.3);
+        if (len > target && len > 0.5) factor = Math.min(MAX_TEMPO, len / target);
+        else if (len < target * 0.97) factor = Math.max(MIN_TEMPO, len / target);
+        if (Math.abs(factor - 1) > 0.01) { p = tempo(p, factor); len = p.length / RATE; if (factor > 1) sped++; } else factor = 1;
+        // never more than 1.2 s of silence between paragraphs: start up to 3 s before the original
+        let at = Math.max(s0.start, cursor);
+        if (n > 0 && at - cursor > 1.2 - 0.3) at = Math.max(cursor + 0.9, s0.start - 3);
         if (at > s0.start + 0.05) late++;
         const o = Math.round(at * RATE);
         if (o + p.length > track.length) return;

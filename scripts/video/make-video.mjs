@@ -627,10 +627,16 @@ async function fastSelect() {
         s.assets = [{ ...c, score: Math.round((c.clip ?? 0) * 100) / 10 }, ...s.assets.filter((a) => a.id !== c.id && a.kind === 'video')].slice(0, 5);
         used.add(c.id);
     };
+    // the best clip from the whole pool for a scene that has none of its own (CLIP, embeddings cached)
+    const poolClip = async (s) => {
+        const r = (await rankByClip(s.visual, withT.filter((c) => c.kind === 'video' && !used.has(c.id) && !copyOfChosen(s, c)), log).catch(() => null)) || [];
+        const c = r.find((x) => x.clip >= CLIP_OK * 0.8);
+        return c && (({ data, thumbUrl, ...rest }) => rest)(c);
+    };
     let swappedRun = 0, swappedCap = 0;
     for (let i = 2; i < scenes.length; i++) {
         if (!(isPhoto(scenes[i]) && isPhoto(scenes[i - 1]) && isPhoto(scenes[i - 2]))) continue;
-        const c = clipFor(scenes[i]);
+        const c = clipFor(scenes[i]) || await poolClip(scenes[i]);
         if (c) { toClip(scenes[i], c); swappedRun++; }
     }
     const withShot = scenes.filter((s) => s.assets.length);
@@ -708,7 +714,9 @@ else {
     const shown = new Map();
     for (const x of extra) {
         const have = shown.get(x.scene) || [x.scene.assets[0]].filter(Boolean);
-        const alt = x.scene.assets.find((a) => !have.includes(a) && have.every((h) => (imageSim(a.thumb, h.thumb) ?? 0) <= 0.86));
+        // after a photo, a clip if the scene has one (never a run of stills)
+        const order = have[have.length - 1]?.kind === 'photo' ? [...x.scene.assets].sort((p, q) => (p.kind === 'video' ? 0 : 1) - (q.kind === 'video' ? 0 : 1)) : x.scene.assets;
+        const alt = order.find((a) => !have.includes(a) && have.every((h) => (imageSim(a.thumb, h.thumb) ?? 0) <= 0.86));
         if (alt) { x.got = alt; have.push(alt); }
         shown.set(x.scene, have);
     }
