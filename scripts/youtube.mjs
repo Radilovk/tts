@@ -32,6 +32,12 @@ import { pathToFileURL } from 'node:url';
 const API = 'https://www.googleapis.com/youtube/v3';
 const UP = 'https://www.googleapis.com/upload/youtube/v3';
 const log = (...a) => console.log(...a);
+const CONFIG = new URL('../video/youtube-channel.json', import.meta.url);
+const loadConfig = (file) => JSON.parse(readFileSync(file || CONFIG, 'utf8'));
+// The YouTube category of a video by its topic (video/youtube-channel.json): science → 28 Science &
+// Technology; health and politics → 27 Education
+const CATEGORY_NAME = { 27: 'Образование', 28: 'Наука и технологии', 25: 'Новини и политика' };
+const categoryOf = (topic, cfg = loadConfig()) => String((cfg.playlists || []).find((p) => p.category === topic)?.categoryId || '27');
 
 let token = null;
 async function auth() {
@@ -200,7 +206,7 @@ export async function upload(dir, { privacy = 'private', publishAt, lang } = {})
     const status = { privacyStatus: publishAt ? 'private' : privacy, selfDeclaredMadeForKids: false, containsSyntheticMedia: true, embeddable: true };
     if (publishAt) status.publishAt = new Date(publishAt).toISOString();
     const meta = {
-        snippet: { title: m.title, description: m.description, categoryId: '27', defaultLanguage: m.main, defaultAudioLanguage: m.main },
+        snippet: { title: m.title, description: m.description, categoryId: categoryOf(m.category), defaultLanguage: m.main, defaultAudioLanguage: m.main },
         status,
         ...(Object.keys(m.localizations).length ? { localizations: m.localizations } : {}),
     };
@@ -267,8 +273,6 @@ export async function stats(days = 28) {
     if (src.rows?.length) log(`Откъде идват: ${src.rows.map(([s, v]) => `${s} ${v}`).join(', ')}`);
 }
 
-const CONFIG = new URL('../video/youtube-channel.json', import.meta.url);
-const loadConfig = (file) => JSON.parse(readFileSync(file || CONFIG, 'utf8'));
 
 // The newest upload (for "latest")
 async function latestId() {
@@ -347,12 +351,12 @@ export async function meta(dir, id, { lang } = {}) {
     if (!v) throw new Error(`Няма видео ${id} в канала.`);
     const pl = (cfg.playlists || []).find((p) => p.category === m.category);
     const tags = [...new Set([...(pl?.tags || []), 'GoDeeper'])].slice(0, 15);
-    const snippet = { title: m.title, description: m.description, categoryId: '27', defaultLanguage: m.main, defaultAudioLanguage: m.main, tags };
+    const snippet = { title: m.title, description: m.description, categoryId: categoryOf(m.category, cfg), defaultLanguage: m.main, defaultAudioLanguage: m.main, tags };
     const status = { privacyStatus: v.status.privacyStatus, selfDeclaredMadeForKids: false, containsSyntheticMedia: true, embeddable: true, license: v.status.license || 'youtube', publicStatsViewable: true };
     if (v.status.publishAt) status.publishAt = v.status.publishAt;
     const parts = ['snippet', 'status', ...(Object.keys(m.localizations).length ? ['localizations'] : [])];
     await call('PUT', `${API}/videos?${q({ part: parts.join(',') })}`, { json: { id, snippet, status, ...(parts.includes('localizations') ? { localizations: m.localizations } : {}) } });
-    log(`Видео ${id}: „${m.title}“ (${m.main}${Object.keys(m.localizations).length ? ' + ' + Object.keys(m.localizations).join(', ') : ''}), категория Образование, AI отметка, видимост: ${status.privacyStatus}`);
+    log(`Видео ${id}: „${m.title}“ (${m.main}${Object.keys(m.localizations).length ? ' + ' + Object.keys(m.localizations).join(', ') : ''}), категория ${CATEGORY_NAME[snippet.categoryId] || snippet.categoryId}, AI отметка, видимост: ${status.privacyStatus}`);
     // captions: the ones already there (by language) are left alone
     const have = await call('GET', `${API}/captions?${q({ part: 'snippet', videoId: id })}`).then((d) => d.items.filter((c) => c.snippet.trackKind !== 'asr').map((c) => c.snippet.language)).catch(() => []);
     for (const c of m.captions) {

@@ -1,5 +1,5 @@
 {
-  "_comment": "Настройките на канала GoDeeper. Прилагат се с `node scripts/youtube.mjs channel-apply` (задачата YouTube го прави при всяка промяна на този файл). Описанието на канала: до 1000 знака на език; ключовите думи: до 500 знака общо.",
+  "_comment": "categoryId на видеата по тема: 27 Образование, 28 Наука и технологии (25 Новини и политика носи повече проверки и ограничения за рекламите, затова политиката е в Образование). Настройките на канала GoDeeper. Прилагат се с `node scripts/youtube.mjs channel-apply` (задачата YouTube го прави при всяка промяна на този файл). Описанието на канала: до 1000 знака на език; ключовите думи: до 500 знака общо.",
   "defaultLanguage": "en",
   "country": "BG",
   "madeForKids": false,
@@ -24,6 +24,7 @@
   "playlists": [
     {
       "category": "health",
+      "categoryId": "27",
       "defaultLanguage": "en",
       "tags": ["health science", "nutrition", "longevity", "evidence-based", "myths debunked"],
       "title": {
@@ -43,6 +44,7 @@
     },
     {
       "category": "science",
+      "categoryId": "28",
       "defaultLanguage": "en",
       "tags": ["science explained", "documentary", "history", "philosophy", "neuroscience"],
       "title": {
@@ -62,6 +64,7 @@
     },
     {
       "category": "politics",
+      "categoryId": "27",
       "defaultLanguage": "en",
       "tags": ["political philosophy", "history of ideas", "politics explained"],
       "title": {
@@ -81,6 +84,7 @@
     },
     {
       "category": "politics-bg",
+      "categoryId": "27",
       "defaultLanguage": "bg",
       "tags": ["политика", "България", "история"],
       "title": { "bg": "Политика: България" },
