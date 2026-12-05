@@ -16,13 +16,13 @@ on:
       command:
         description: 'Команда'
         type: choice
-        options: [whoami, list, stats, comments, reply, update, upload-run, delete]
+        options: [whoami, channel, list, stats, comments, reply, update, upload-run, delete]
         default: whoami
       args: { description: 'Аргументи (думи с интервал или JSON масив)', required: false, default: '' }
-  # a read-only check of the credentials (whoami) when this file changes on a claude/ branch
+  # a read-only check of the credentials (channel: every setting) when this file changes on a claude/ branch
   push:
     branches: ['claude/**']
-    paths: ['.github/workflows/youtube.yml']
+    paths: ['.github/workflows/youtube.yml', 'scripts/youtube.mjs']
 
 permissions:
   contents: read
@@ -39,7 +39,7 @@ jobs:
       YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
       YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
       YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-      YT_CMD: ${{ inputs.command || 'whoami' }}
+      YT_CMD: ${{ inputs.command || 'channel' }}
       YT_ARGS: ${{ inputs.args }}
     steps:
       - uses: actions/checkout@v4

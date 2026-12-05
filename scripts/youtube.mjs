@@ -260,6 +260,18 @@ export async function stats(days = 28) {
     if (src.rows?.length) log(`Откъде идват: ${src.rows.map(([s, v]) => `${s} ${v}`).join(', ')}`);
 }
 
+// Every channel setting the API shows (read-only)
+export async function channel() {
+    const d = await call('GET', `${API}/channels?${q({ part: 'id,snippet,brandingSettings,localizations,status,topicDetails,contentDetails,statistics', mine: 'true' })}`);
+    const c = d.items?.[0];
+    log(JSON.stringify(c, null, 2));
+    const sec = await call('GET', `${API}/channelSections?${q({ part: 'snippet,contentDetails', mine: 'true' })}`).catch((e) => ({ error: e.message }));
+    log('channelSections:', JSON.stringify(sec.items || sec, null, 2));
+    const pl = await call('GET', `${API}/playlists?${q({ part: 'snippet,status', mine: 'true', maxResults: 50 })}`).catch((e) => ({ error: e.message }));
+    log('playlists:', JSON.stringify((pl.items || []).map((p) => ({ id: p.id, title: p.snippet.title, privacy: p.status.privacyStatus })), null, 2));
+    return c;
+}
+
 export async function remove(id) {
     await call('DELETE', `${API}/videos?${q({ id })}`);
     log(`Изтрито: ${id}`);
@@ -277,6 +289,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const { f, rest } = flags(args);
     try {
         if (cmd === 'whoami') await whoami();
+        else if (cmd === 'channel') await channel();
         else if (cmd === 'list') await list(Number(rest[0]) || 20);
         else if (cmd === 'upload') await upload(rest[0], { privacy: f.privacy || 'private', publishAt: f['publish-at'], lang: f.lang });
         else if (cmd === 'update') await update(rest[0], { title: f.title, descriptionFile: f['description-file'], privacy: f.privacy, publishAt: f['publish-at'] });
