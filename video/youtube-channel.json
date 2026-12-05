@@ -1,0 +1,90 @@
+{
+  "_comment": "Настройките на канала GoDeeper. Прилагат се с `node scripts/youtube.mjs channel-apply` (задачата YouTube го прави при всяка промяна на този файл). Описанието на канала: до 1000 знака на език; ключовите думи: до 500 знака общо.",
+  "defaultLanguage": "en",
+  "country": "BG",
+  "madeForKids": false,
+  "keywords": ["GoDeeper", "science explained", "documentary", "myths debunked", "evidence-based", "critical thinking", "health science", "longevity", "neuroscience", "psychology", "biology", "history", "philosophy", "how the brain works", "наука", "документален филм", "митове", "здраве", "мозък", "история", "философия", "Wissenschaft", "ciencia", "science"],
+  "title": "GoDeeper",
+  "description": {
+    "en": "Popular explanations are often too simple to be true. GoDeeper takes apart the one-line answers in science, health, the brain, history and philosophy — and rebuilds them from the real mechanisms and the real evidence.\n\nIn every episode:\n• we start from a common belief and show where it breaks\n• we say how strong the evidence is — meta-analyses, single studies, animal data or open debate\n• we list the scientific sources in the description\n\nNo miracle cures, no conspiracies, no new slogan in place of the old one — just the fuller picture.\n\nNarrated with an AI voice from our own researched scripts. Audio and subtitles in several languages.\n\nSubscribe and go deeper.",
+    "bg": "Популярните обяснения често са твърде прости, за да са верни. GoDeeper разглобява готовите отговори в науката, здравето, мозъка, историята и философията — и ги сглобява наново от истинските механизми и истинските доказателства.\n\nВъв всеки епизод:\n• тръгваме от широко разпространено схващане и показваме къде то се пропуква\n• казваме колко силни са доказателствата — мета-анализи, отделни изследвания, данни от животни или открит научен спор\n• изброяваме научните източници в описанието\n\nБез чудодейни лекове, без конспирации, без нов лозунг на мястото на стария — само по-пълната картина.\n\nРазказът е с AI глас по наши проучени сценарии. Аудио и субтитри на няколко езика.\n\nАбонирай се и виж под повърхността.",
+    "de": "Populäre Erklärungen sind oft zu einfach, um wahr zu sein. GoDeeper nimmt die schnellen Antworten aus Wissenschaft, Gesundheit, Hirnforschung, Geschichte und Philosophie auseinander – und baut sie aus den tatsächlichen Mechanismen und Belegen neu auf.\n\nIn jeder Folge:\n• beginnen wir bei einer verbreiteten Annahme und zeigen, wo sie zerbricht\n• sagen wir, wie stark die Belege sind – Metaanalysen, Einzelstudien, Tierdaten oder offene Debatte\n• nennen wir die wissenschaftlichen Quellen in der Beschreibung\n\nKeine Wundermittel, keine Verschwörungen, kein neuer Slogan anstelle des alten – nur das vollständigere Bild.\n\nErzählt mit einer KI-Stimme nach eigenen, recherchierten Skripten. Ton und Untertitel in mehreren Sprachen.\n\nAbonniere und geh tiefer.",
+    "es": "Las explicaciones populares suelen ser demasiado simples para ser ciertas. GoDeeper desmonta las respuestas rápidas sobre ciencia, salud, el cerebro, la historia y la filosofía, y las reconstruye a partir de los mecanismos y las pruebas reales.\n\nEn cada episodio:\n• partimos de una creencia común y mostramos dónde se rompe\n• decimos qué tan sólidas son las pruebas: metaanálisis, estudios aislados, datos en animales o debate abierto\n• citamos las fuentes científicas en la descripción\n\nSin curas milagrosas, sin conspiraciones, sin un eslogan nuevo en lugar del viejo: solo el panorama más completo.\n\nNarrado con voz de IA a partir de guiones propios y documentados. Audio y subtítulos en varios idiomas.\n\nSuscríbete y ve más a fondo.",
+    "fr": "Les explications populaires sont souvent trop simples pour être vraies. GoDeeper démonte les réponses toutes faites en science, santé, neurosciences, histoire et philosophie, puis les reconstruit à partir des vrais mécanismes et des vraies preuves.\n\nDans chaque épisode :\n• nous partons d’une idée répandue et montrons où elle se fissure\n• nous disons quelle est la force des preuves : méta-analyses, études isolées, données animales ou débat ouvert\n• nous citons les sources scientifiques dans la description\n\nPas de remède miracle, pas de complot, pas de nouveau slogan à la place de l’ancien : seulement une image plus complète.\n\nNarration par voix IA à partir de nos propres scripts documentés. Audio et sous-titres en plusieurs langues.\n\nAbonnez-vous et allez plus loin.",
+    "it": "Le spiegazioni popolari sono spesso troppo semplici per essere vere. GoDeeper smonta le risposte facili su scienza, salute, cervello, storia e filosofia, e le ricostruisce a partire dai meccanismi e dalle prove reali.\n\nIn ogni episodio:\n• partiamo da una convinzione diffusa e mostriamo dove si incrina\n• diciamo quanto sono solide le prove: meta-analisi, singoli studi, dati sugli animali o dibattito aperto\n• citiamo le fonti scientifiche nella descrizione\n\nNiente cure miracolose, niente complotti, nessuno slogan nuovo al posto del vecchio: solo un quadro più completo.\n\nNarrazione con voce IA da copioni originali e documentati. Audio e sottotitoli in più lingue.\n\nIscriviti e vai più a fondo.",
+    "pt": "As explicações populares costumam ser simples demais para serem verdadeiras. O GoDeeper desmonta as respostas prontas sobre ciência, saúde, cérebro, história e filosofia — e as reconstrói a partir dos mecanismos e das evidências reais.\n\nEm cada episódio:\n• partimos de uma crença comum e mostramos onde ela se quebra\n• dizemos quão fortes são as evidências: meta-análises, estudos isolados, dados em animais ou debate aberto\n• citamos as fontes científicas na descrição\n\nSem curas milagrosas, sem conspirações, sem um novo slogan no lugar do antigo — apenas o quadro mais completo.\n\nNarrado com voz de IA a partir de roteiros próprios e pesquisados. Áudio e legendas em vários idiomas.\n\nInscreva-se e vá mais fundo.",
+    "pl": "Popularne wyjaśnienia często są zbyt proste, by były prawdziwe. GoDeeper rozkłada na części gotowe odpowiedzi z nauki, zdrowia, badań nad mózgiem, historii i filozofii — i składa je na nowo z prawdziwych mechanizmów i prawdziwych dowodów.\n\nW każdym odcinku:\n• zaczynamy od powszechnego przekonania i pokazujemy, gdzie się łamie\n• mówimy, jak mocne są dowody: metaanalizy, pojedyncze badania, dane ze zwierząt czy otwarty spór\n• podajemy źródła naukowe w opisie\n\nBez cudownych leków, bez teorii spiskowych, bez nowego hasła w miejsce starego — tylko pełniejszy obraz.\n\nNarracja głosem AI według własnych, opracowanych scenariuszy. Dźwięk i napisy w kilku językach.\n\nSubskrybuj i sięgnij głębiej.",
+    "ru": "Популярные объяснения часто слишком просты, чтобы быть правдой. GoDeeper разбирает готовые ответы в науке, здоровье, исследованиях мозга, истории и философии — и собирает их заново из реальных механизмов и реальных данных.\n\nВ каждом выпуске:\n• начинаем с распространённого убеждения и показываем, где оно даёт трещину\n• говорим, насколько сильны доказательства: метаанализы, отдельные исследования, данные на животных или открытый спор\n• приводим научные источники в описании\n\nБез чудо-средств, без заговоров, без нового лозунга вместо старого — только более полная картина.\n\nОзвучено ИИ-голосом по нашим собственным проработанным сценариям. Аудио и субтитры на нескольких языках.\n\nПодписывайтесь и смотрите глубже.",
+    "tr": "Popüler açıklamalar çoğu zaman doğru olamayacak kadar basittir. GoDeeper bilim, sağlık, beyin, tarih ve felsefedeki hazır cevapları söküp gerçek mekanizmalar ve gerçek kanıtlarla yeniden kurar.\n\nHer bölümde:\n• yaygın bir inançtan başlayıp nerede çatladığını gösteriyoruz\n• kanıtların ne kadar güçlü olduğunu söylüyoruz: meta-analizler, tekil çalışmalar, hayvan verileri ya da açık tartışma\n• bilimsel kaynakları açıklamada veriyoruz\n\nMucize tedavi yok, komplo yok, eski sloganın yerine yeni slogan yok — sadece daha eksiksiz bir tablo.\n\nKendi araştırdığımız metinlerden yapay zekâ sesiyle anlatılır. Birden fazla dilde ses ve altyazı.\n\nAbone ol ve daha derine in.",
+    "ja": "よく知られた説明は、正しいと言うには単純すぎることが少なくありません。GoDeeper は、科学・健康・脳・歴史・哲学の「わかりやすい答え」を分解し、実際のメカニズムと実際の証拠から組み立て直します。\n\n各エピソードでは：\n• よくある思い込みから出発し、それがどこで崩れるかを示します\n• 証拠の強さを明示します（メタ分析、個別の研究、動物実験、または未決着の議論）\n• 科学的な出典を概要欄に記載します\n\n奇跡の治療法も、陰謀論も、古いスローガンに代わる新しいスローガンもありません。あるのは、より完全な全体像だけです。\n\n独自に調査した台本を AI 音声でナレーションしています。音声と字幕は複数の言語に対応。\n\nチャンネル登録して、もっと深く。",
+    "ko": "널리 알려진 설명은 사실이기엔 너무 단순한 경우가 많습니다. GoDeeper는 과학, 건강, 뇌, 역사, 철학의 손쉬운 답을 분해하고, 실제 메커니즘과 실제 근거로 다시 세웁니다.\n\n매 에피소드에서:\n• 흔한 믿음에서 출발해 그것이 어디서 무너지는지 보여 줍니다\n• 근거가 얼마나 강한지 말합니다 — 메타분석, 개별 연구, 동물 데이터, 또는 열린 논쟁\n• 과학적 출처를 설명란에 적습니다\n\n기적의 치료법도, 음모론도, 옛 구호를 대신할 새 구호도 없습니다. 더 온전한 그림만 있습니다.\n\n직접 조사한 대본을 AI 음성으로 내레이션합니다. 여러 언어의 오디오와 자막.\n\n구독하고 더 깊이 들어가 보세요.",
+    "hi": "लोकप्रिय व्याख्याएँ अक्सर इतनी सरल होती हैं कि सच नहीं हो सकतीं। GoDeeper विज्ञान, स्वास्थ्य, दिमाग, इतिहास और दर्शन के तैयार जवाबों को खोलकर देखता है — और उन्हें असली तंत्र और असली सबूतों से फिर से जोड़ता है।\n\nहर एपिसोड में:\n• हम एक आम धारणा से शुरू करते हैं और दिखाते हैं कि वह कहाँ टूटती है\n• हम बताते हैं कि सबूत कितने मज़बूत हैं — मेटा-विश्लेषण, अकेले अध्ययन, जानवरों पर डेटा या खुली बहस\n• विवरण में वैज्ञानिक स्रोत देते हैं\n\nकोई चमत्कारी इलाज नहीं, कोई साज़िश नहीं, पुराने नारे की जगह नया नारा नहीं — बस ज़्यादा पूरी तस्वीर।\n\nहमारी अपनी शोध-आधारित स्क्रिप्ट, AI आवाज़ में। ऑडियो और सबटाइटल कई भाषाओं में।\n\nसब्सक्राइब करें और गहराई में जाएँ।",
+    "ar": "كثيرًا ما تكون التفسيرات الشائعة أبسط من أن تكون صحيحة. يفكّك GoDeeper الإجابات الجاهزة في العلوم والصحة والدماغ والتاريخ والفلسفة، ثم يعيد بناءها من الآليات الحقيقية والأدلة الحقيقية.\n\nفي كل حلقة:\n• نبدأ من اعتقاد شائع ونُظهر أين ينكسر\n• نوضّح مدى قوة الأدلة: تحليلات تلوية، دراسات منفردة، بيانات على الحيوانات أو جدل مفتوح\n• نذكر المصادر العلمية في الوصف\n\nلا علاجات سحرية، لا مؤامرات، لا شعار جديد مكان القديم — فقط صورة أكمل.\n\nالسرد بصوت ذكاء اصطناعي من نصوص أعددناها وبحثناها بأنفسنا. صوت وترجمات بعدة لغات.\n\nاشترك وتعمّق أكثر."
+  },
+  "playlists": [
+    {
+      "category": "health",
+      "defaultLanguage": "en",
+      "tags": ["health science", "nutrition", "longevity", "evidence-based", "myths debunked"],
+      "title": {
+        "en": "Health, Nutrition & Longevity — Beyond the Myths",
+        "bg": "Здраве, хранене и дълголетие — отвъд митовете",
+        "de": "Gesundheit, Ernährung & Langlebigkeit – jenseits der Mythen",
+        "es": "Salud, nutrición y longevidad: más allá de los mitos",
+        "fr": "Santé, nutrition et longévité : au-delà des mythes"
+      },
+      "description": {
+        "en": "Popular health beliefs taken apart: what the research actually shows and how strong the evidence is. Scientific sources in every description. Not medical advice.",
+        "bg": "Популярни схващания за здравето, разгледани в дълбочина: какво наистина показват изследванията и колко силни са доказателствата. Научните източници са в описанието на всяко видео. Не е медицински съвет.",
+        "de": "Verbreitete Gesundheitsannahmen auf dem Prüfstand: was die Forschung wirklich zeigt und wie stark die Belege sind. Wissenschaftliche Quellen in jeder Beschreibung. Keine medizinische Beratung.",
+        "es": "Creencias populares sobre la salud, desmontadas: lo que la investigación muestra de verdad y qué tan sólidas son las pruebas. Fuentes científicas en cada descripción. No es consejo médico.",
+        "fr": "Les idées reçues sur la santé passées au crible : ce que la recherche montre vraiment et la force des preuves. Sources scientifiques dans chaque description. Pas un avis médical."
+      }
+    },
+    {
+      "category": "science",
+      "defaultLanguage": "en",
+      "tags": ["science explained", "documentary", "history", "philosophy", "neuroscience"],
+      "title": {
+        "en": "Science, History & Philosophy — The Fuller Picture",
+        "bg": "Наука, история и философия — по-пълната картина",
+        "de": "Wissenschaft, Geschichte & Philosophie – das ganze Bild",
+        "es": "Ciencia, historia y filosofía: el panorama completo",
+        "fr": "Science, histoire et philosophie : le tableau complet"
+      },
+      "description": {
+        "en": "Simple stories about how the world works, rebuilt from the real mechanisms — in biology, the brain, physics, history and ideas.",
+        "bg": "Простите истории за това как работи светът, сглобени наново от истинските механизми — в биологията, мозъка, физиката, историята и идеите.",
+        "de": "Einfache Geschichten darüber, wie die Welt funktioniert, neu aufgebaut aus den echten Mechanismen – in Biologie, Gehirn, Physik, Geschichte und Ideen.",
+        "es": "Historias simples sobre cómo funciona el mundo, reconstruidas desde los mecanismos reales: biología, cerebro, física, historia e ideas.",
+        "fr": "Les histoires simples sur le fonctionnement du monde, reconstruites à partir des vrais mécanismes : biologie, cerveau, physique, histoire et idées."
+      }
+    },
+    {
+      "category": "politics",
+      "defaultLanguage": "en",
+      "tags": ["political philosophy", "history of ideas", "politics explained"],
+      "title": {
+        "en": "Political Ideas & History",
+        "bg": "Политически идеи и история",
+        "de": "Politische Ideen & Geschichte",
+        "es": "Ideas políticas e historia",
+        "fr": "Idées politiques et histoire"
+      },
+      "description": {
+        "en": "Political ideas and their history beyond the slogans: where they come from, what they assume and where the real disagreements are.",
+        "bg": "Политическите идеи и тяхната история отвъд лозунгите: откъде идват, какво предполагат и къде са истинските разногласия.",
+        "de": "Politische Ideen und ihre Geschichte jenseits der Parolen: woher sie kommen, was sie voraussetzen und wo die echten Streitpunkte liegen.",
+        "es": "Las ideas políticas y su historia más allá de los eslóganes: de dónde vienen, qué suponen y dónde están los desacuerdos reales.",
+        "fr": "Les idées politiques et leur histoire au-delà des slogans : d’où elles viennent, ce qu’elles supposent et où se trouvent les vrais désaccords."
+      }
+    },
+    {
+      "category": "politics-bg",
+      "defaultLanguage": "bg",
+      "tags": ["политика", "България", "история"],
+      "title": { "bg": "Политика: България" },
+      "description": { "bg": "Българската политика отвъд заглавията: механизмите, историята и истинските въпроси." }
+    }
+  ]
+}

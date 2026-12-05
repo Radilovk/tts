@@ -10,6 +10,10 @@
 //        <dir> is a "Make video" output: video.mp4, description.txt (first line = title),
 //        description-<l>.txt (a translated title + description per language), captions*.srt,
 //        thumbnail.jpg|png (optional). Writes <dir>/youtube-id.txt.
+//   node scripts/youtube.mjs channel                         every channel setting (read-only)
+//   node scripts/youtube.mjs channel-apply [config.json]     the channel as in video/youtube-channel.json
+//   node scripts/youtube.mjs meta <dir> <videoId|latest>     a hand-uploaded video gets its title, description,
+//        languages, captions, playlist and AI disclosure from a "Make video" output; visibility untouched
 //   node scripts/youtube.mjs update <videoId> [--title …] [--description-file f] [--privacy …] [--publish-at ISO]
 //   node scripts/youtube.mjs captions <videoId> <file.srt> <lang>
 //   node scripts/youtube.mjs thumbnail <videoId> <image>
@@ -109,13 +113,13 @@ export async function list(n = 20) {
 const titleOf = (s) => String(s).split('\n')[0].replace(/[<>]/g, '').trim().slice(0, 100);
 const descOf = (s) => String(s).replace(/[<>]/g, '').slice(0, 5000);
 
-function readDir(dir, lang) {
+function readDir(dir, lang, { needVideo = true } = {}) {
     const read = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : null);
     let plan = {};
     try { plan = JSON.parse(read('plan.json') || '{}'); } catch {}
     const main = lang || plan.lang || (read('youtube.txt') || '').match(/^== ([a-z]{2})\b/)?.[1] || 'en';
     const desc = read('description.txt');
-    if (!existsSync(join(dir, 'video.mp4'))) throw new Error(`Няма ${join(dir, 'video.mp4')}`);
+    if (needVideo && !existsSync(join(dir, 'video.mp4'))) throw new Error(`Няма ${join(dir, 'video.mp4')}`);
     const title = titleOf(plan.title || desc || 'Видео');
     const localizations = {};
     const captions = existsSync(join(dir, 'captions.srt')) ? [{ file: join(dir, 'captions.srt'), lang: main }] : [];
@@ -126,7 +130,10 @@ function readDir(dir, lang) {
         if (existsSync(join(dir, `captions-${l}.srt`))) captions.push({ file: join(dir, `captions-${l}.srt`), lang: l });
     }
     const thumb = ['thumbnail.jpg', 'thumbnail.png'].map((f) => join(dir, f)).find(existsSync);
-    return { main, title, description: descOf(desc || title), localizations, captions, thumb };
+    let req = {};
+    try { req = JSON.parse(read('request.json') || '{}'); } catch {}
+    const category = req.category || plan.category || (main === 'bg' ? '' : 'science');
+    return { main, title, description: descOf(desc || title), localizations, captions, thumb, category };
 }
 
 async function resumable(url, meta, file, type) {
@@ -260,6 +267,107 @@ export async function stats(days = 28) {
     if (src.rows?.length) log(`Откъде идват: ${src.rows.map(([s, v]) => `${s} ${v}`).join(', ')}`);
 }
 
+const CONFIG = new URL('../video/youtube-channel.json', import.meta.url);
+const loadConfig = (file) => JSON.parse(readFileSync(file || CONFIG, 'utf8'));
+
+// The newest upload (for "latest")
+async function latestId() {
+    const c = await myChannel();
+    const d = await call('GET', `${API}/playlistItems?${q({ part: 'contentDetails', playlistId: c.contentDetails.relatedPlaylists.uploads, maxResults: 1 })}`);
+    const id = d.items?.[0]?.contentDetails.videoId;
+    if (!id) throw new Error('В канала няма качени видеа.');
+    return id;
+}
+
+// The playlist of a category (by its title in its default language), created if missing
+async function playlistsByCategory(cfg) {
+    const have = [];
+    let page;
+    do {
+        const d = await call('GET', `${API}/playlists?${q({ part: 'snippet,localizations', mine: 'true', maxResults: 50, pageToken: page })}`);
+        have.push(...d.items);
+        page = d.nextPageToken;
+    } while (page);
+    const out = {};
+    for (const p of cfg.playlists || []) {
+        const dl = p.defaultLanguage || cfg.defaultLanguage;
+        const title = p.title[dl];
+        const body = {
+            snippet: { title, description: p.description?.[dl] || '', defaultLanguage: dl, tags: p.tags || [] },
+            status: { privacyStatus: 'public' },
+            localizations: Object.fromEntries(Object.keys(p.title).filter((l) => l !== dl).map((l) => [l, { title: p.title[l], description: p.description?.[l] || '' }])),
+        };
+        const found = have.find((x) => x.snippet.title === title);
+        if (found) {
+            await call('PUT', `${API}/playlists?${q({ part: 'snippet,status,localizations' })}`, { json: { id: found.id, ...body } });
+            log(`Плейлист (обновен): ${title} — ${found.id}`);
+            out[p.category] = found.id;
+        } else {
+            const r = await call('POST', `${API}/playlists?${q({ part: 'snippet,status,localizations' })}`, { json: body });
+            log(`Плейлист (нов): ${title} — ${r.id}`);
+            out[p.category] = r.id;
+        }
+    }
+    return out;
+}
+
+// The channel itself: description in every language, keywords, country, default language, not for kids, playlists
+export async function channelApply(file) {
+    const cfg = loadConfig(file);
+    const c = (await call('GET', `${API}/channels?${q({ part: 'brandingSettings,localizations,status', mine: 'true' })}`)).items[0];
+    const dl = cfg.defaultLanguage;
+    const keywords = cfg.keywords.map((k) => (/\s/.test(k) ? `"${k}"` : k)).join(' ');
+    if (keywords.length > 500) throw new Error(`Ключовите думи са ${keywords.length} знака (най-много 500).`);
+    for (const [l, d] of Object.entries(cfg.description)) if (d.length > 1000) throw new Error(`Описанието (${l}) е ${d.length} знака (най-много 1000).`);
+    const branding = {
+        channel: { ...c.brandingSettings.channel, title: cfg.title, description: cfg.description[dl], keywords, defaultLanguage: dl, country: cfg.country },
+        ...(c.brandingSettings.image ? { image: c.brandingSettings.image } : {}),
+    };
+    const localizations = Object.fromEntries(Object.entries(cfg.description).filter(([l]) => l !== dl).map(([l, d]) => [l, { title: cfg.title, description: d }]));
+    await call('PUT', `${API}/channels?${q({ part: 'brandingSettings,localizations' })}`, { json: { id: c.id, brandingSettings: branding, localizations } });
+    log(`Канал: описание (${dl}) + ${Object.keys(localizations).length} превода (${Object.keys(localizations).join(', ')}), ${keywords.length} знака ключови думи, държава ${cfg.country}`);
+    if (typeof cfg.madeForKids === 'boolean') {
+        await call('PUT', `${API}/channels?${q({ part: 'status' })}`, { json: { id: c.id, status: { selfDeclaredMadeForKids: cfg.madeForKids } } })
+            .then(() => log(`Канал: за деца — ${cfg.madeForKids ? 'да' : 'не'}`))
+            .catch((e) => log(`Канал: „за деца“ не се зададе през API (${e.message}) — задайте го в Studio → Настройки → Канал → Разширени настройки.`));
+    }
+    await playlistsByCategory(cfg);
+}
+
+// A video uploaded by hand: its title, description, languages, captions, playlist and AI disclosure
+// from a "Make video" output (<dir>); the visibility stays as the author set it
+export async function meta(dir, id, { lang } = {}) {
+    dir = resolve(dir);
+    if (!id || id === 'latest') id = await latestId();
+    const m = readDir(dir, lang, { needVideo: false });
+    const cfg = loadConfig();
+    const v = (await call('GET', `${API}/videos?${q({ part: 'snippet,status', id })}`)).items?.[0];
+    if (!v) throw new Error(`Няма видео ${id} в канала.`);
+    const pl = (cfg.playlists || []).find((p) => p.category === m.category);
+    const tags = [...new Set([...(pl?.tags || []), 'GoDeeper'])].slice(0, 15);
+    const snippet = { title: m.title, description: m.description, categoryId: '27', defaultLanguage: m.main, defaultAudioLanguage: m.main, tags };
+    const status = { privacyStatus: v.status.privacyStatus, selfDeclaredMadeForKids: false, containsSyntheticMedia: true, embeddable: true, license: v.status.license || 'youtube', publicStatsViewable: true };
+    if (v.status.publishAt) status.publishAt = v.status.publishAt;
+    const parts = ['snippet', 'status', ...(Object.keys(m.localizations).length ? ['localizations'] : [])];
+    await call('PUT', `${API}/videos?${q({ part: parts.join(',') })}`, { json: { id, snippet, status, ...(parts.includes('localizations') ? { localizations: m.localizations } : {}) } });
+    log(`Видео ${id}: „${m.title}“ (${m.main}${Object.keys(m.localizations).length ? ' + ' + Object.keys(m.localizations).join(', ') : ''}), категория Образование, AI отметка, видимост: ${status.privacyStatus}`);
+    // captions: the ones already there (by language) are left alone
+    const have = await call('GET', `${API}/captions?${q({ part: 'snippet', videoId: id })}`).then((d) => d.items.filter((c) => c.snippet.trackKind !== 'asr').map((c) => c.snippet.language)).catch(() => []);
+    for (const c of m.captions) {
+        if (have.includes(c.lang)) { log(`Субтитри (${c.lang}): вече ги има`); continue; }
+        await captions(id, c.file, c.lang).catch((e) => log(`Субтитри (${c.lang}) не се качиха: ${e.message}`));
+    }
+    if (m.thumb) await thumbnail(id, m.thumb).catch((e) => log(`Миниатюрата не се качи: ${e.message}`));
+    // the playlist of its category
+    if (pl) {
+        const ids = await playlistsByCategory({ ...cfg, playlists: [pl] });
+        const pid = ids[pl.category];
+        const inList = await call('GET', `${API}/playlistItems?${q({ part: 'contentDetails', playlistId: pid, videoId: id })}`).then((d) => d.items.length > 0).catch(() => false);
+        if (!inList) { await call('POST', `${API}/playlistItems?${q({ part: 'snippet' })}`, { json: { snippet: { playlistId: pid, resourceId: { kind: 'youtube#video', videoId: id } } } }); log(`Добавено в плейлиста: ${pl.title[pl.defaultLanguage || cfg.defaultLanguage]}`); }
+    }
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `**Метаданни приложени:** https://youtu.be/${id} · [Studio](https://studio.youtube.com/video/${id}/edit)\n`);
+}
+
 // Every channel setting the API shows (read-only)
 export async function channel() {
     const d = await call('GET', `${API}/channels?${q({ part: 'id,snippet,brandingSettings,localizations,status,topicDetails,contentDetails,statistics', mine: 'true' })}`);
@@ -290,6 +398,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     try {
         if (cmd === 'whoami') await whoami();
         else if (cmd === 'channel') await channel();
+        else if (cmd === 'channel-apply') await channelApply(rest[0]);
+        else if (cmd === 'meta') await meta(rest[0], rest[1], { lang: f.lang });
         else if (cmd === 'list') await list(Number(rest[0]) || 20);
         else if (cmd === 'upload') await upload(rest[0], { privacy: f.privacy || 'private', publishAt: f['publish-at'], lang: f.lang });
         else if (cmd === 'update') await update(rest[0], { title: f.title, descriptionFile: f['description-file'], privacy: f.privacy, publishAt: f['publish-at'] });
