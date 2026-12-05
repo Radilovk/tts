@@ -19,6 +19,10 @@ on:
         options: [whoami, list, stats, comments, reply, update, upload-run, delete]
         default: whoami
       args: { description: 'Аргументи (думи с интервал или JSON масив)', required: false, default: '' }
+  # a read-only check of the credentials (whoami) when this file changes on a claude/ branch
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/youtube.yml']
 
 permissions:
   contents: read
@@ -35,10 +39,15 @@ jobs:
       YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
       YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
       YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-      YT_CMD: ${{ inputs.command }}
+      YT_CMD: ${{ inputs.command || 'whoami' }}
       YT_ARGS: ${{ inputs.args }}
     steps:
       - uses: actions/checkout@v4
+      - name: Which secrets this run received (names only, never values)
+        run: |
+          for k in YT_CLIENT_ID YT_CLIENT_SECRET YT_REFRESH_TOKEN; do
+            if [ -n "${!k}" ]; then echo "$k: има"; else echo "$k: НЯМА"; fi
+          done
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
