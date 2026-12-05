@@ -62,6 +62,7 @@ jobs:
           ls -la out/plan
       - name: Run
         run: |
+          set -o pipefail
           if [ "$YT_CMD" = upload-run ]; then
             # the run id becomes the folder
             YT_CMD=upload YT_ARGS=$(node -e 'const a=(process.env.YT_ARGS||"").trim(); const x=a.startsWith("[")?JSON.parse(a):a.split(/\s+/); x[0]="out/plan"; console.log(JSON.stringify(x))') \
