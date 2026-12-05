@@ -324,7 +324,9 @@ export async function channelApply(file) {
         ...(c.brandingSettings.image ? { image: c.brandingSettings.image } : {}),
     };
     const localizations = Object.fromEntries(Object.entries(cfg.description).filter(([l]) => l !== dl).map(([l, d]) => [l, { title: cfg.title, description: d }]));
-    await call('PUT', `${API}/channels?${q({ part: 'brandingSettings,localizations' })}`, { json: { id: c.id, brandingSettings: branding, localizations } });
+    // (the API takes brandingSettings only on its own)
+    await call('PUT', `${API}/channels?${q({ part: 'brandingSettings' })}`, { json: { id: c.id, brandingSettings: branding } });
+    await call('PUT', `${API}/channels?${q({ part: 'localizations' })}`, { json: { id: c.id, localizations } });
     log(`Канал: описание (${dl}) + ${Object.keys(localizations).length} превода (${Object.keys(localizations).join(', ')}), ${keywords.length} знака ключови думи, държава ${cfg.country}`);
     if (typeof cfg.madeForKids === 'boolean') {
         await call('PUT', `${API}/channels?${q({ part: 'status' })}`, { json: { id: c.id, status: { selfDeclaredMadeForKids: cfg.madeForKids } } })
