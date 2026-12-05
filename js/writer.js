@@ -282,6 +282,41 @@ export function cleanNarration(t) {
 
 const len = (parts) => parts.reduce((a, p) => a + p.length, 0) + Math.max(0, parts.length - 1) * 2;
 
+// The concreteness pass (scenario V6, section 1): finds the sentences that could stand unchanged
+// in a video on another topic, the generic metaphors used as evidence and the banned clichés, and
+// returns exact replacements — a concrete sentence from the anchors, or nothing (cut)
+const SHARPEN = `Ти си безмилостен редактор на документален разказ за глас. Намираш изреченията, които отслабват текста:
+- общи изречения, които биха стояли непроменени във видео на друга тема (пълнеж, обобщения, празни преходи);
+- обща метафора вместо доказателство (река, океан, буря, танц, симфония, гоблен, пъзел), когато до нея няма конкретен факт;
+- клишета: „представете си“ (без конкретна сцена след него), „истината е много по-сложна“, „ключът се крие в“, „нека се потопим“, „нека разгледаме“, „в заключение“, „както вече споменахме“, „удивителен танц“, „сложна симфония“, „в един свят, в който“, „но това не е всичко“, „отговорът може да ви изненада“, „невероятно“, „най-странното“;
+- изречения, натъпкани с числа, години и имена — оставят се само тези, които носят причинната връзка;
+- уговорки, натрупани без нужда, там където доказателството е силно.
+За всяко такова изречение дай замяна: конкретно изречение от дадените котви (кой, къде, кога, какво измериха) в същия тон и на същото място в мисълта, или празен низ, ако изречението просто трябва да изчезне. Не измисляй факти извън котвите. Не пипай добрите изречения. Най-много дванадесет замени.
+Правилата за запис за глас важат и за замените: числата с думи, без латиница, символи и скоби.
+Върни само JSON: {"edits": [{"old": "точното изречение, копирано буква по буква", "new": "замяната или празно"}]}`;
+
+export async function sharpen(text, anchors, anchorText, call) {
+    const prompt = `КОТВИ (единствените факти, които можеш да добавиш):\n${anchors.length ? anchors.map(anchorText).join('\n') : '— няма; само махай или стягай'}\n\nТЕКСТ:\n${text}`;
+    const r = await call({ system: `${SHARPEN}\n\n${SPOKEN_RULES}`, prompt, json: true, maxTokens: 16384, what: 'конкретност', task: 'plan' });
+    const edits = (parseJson(r.text).edits || []).filter((e) => e && typeof e.old === 'string' && e.old.trim().length > 15).slice(0, 12);
+    let out = text;
+    // replacements first, then cuts while the act keeps at least 85 % of its length (the length
+    // of a video is planned; a pass must not shorten it much)
+    const order = [...edits.filter((e) => String(e.new || '').trim()), ...edits.filter((e) => !String(e.new || '').trim())];
+    for (const e of order) {
+        const old = e.old.trim();
+        const at = out.indexOf(old);
+        if (at < 0 || out.indexOf(old, at + 1) >= 0) continue;     // only an exact, single match
+        const repl = String(e.new || '').trim();
+        if (repl.length > old.length * 3 + 200) continue;           // a replacement, not a new passage
+        if (!repl && out.length - old.length < text.length * 0.85) continue;
+        out = out.slice(0, at) + repl + out.slice(at + old.length);
+    }
+    // tidy what a cut left behind: double spaces, a space before a stop, empty paragraphs
+    out = out.replace(/[ \t]{2,}/g, ' ').replace(/ +([.,!?…])/g, '$1').replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]+/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    return out.length > text.length * 0.8 ? out : text;
+}
+
 // → { title, text, model, inTokens, outTokens, plan }
 // onProgress(fraction, label)
 // onPart(i, text, total): each act as soon as it is written — the caller edits and voices it
@@ -310,10 +345,17 @@ export async function writeNarration({ apiKey, model = '', mode, input, scenario
     onProgress?.(0.02, 'Планирам разказа…');
     const planPrompt = `${source}
 
-Направи план за аудиоразказа по сценария. Върни САМО JSON:
-{"title": "заглавие", "facts": ["проверени факти, имена, години, експерименти, които разказът ще използва${mode === 'topic' ? ' — само реални, проверими' : ' — от материала'}"],
- "sections": [{"name": "Пролог", "beats": "какво точно се случва в тази част, кои идеи и примери", "chars": 3500}, ...]}
-Частите следват драматургията на сценария (пролог; разгръщане; когнитивен срив и пренареждане; откритие и разширяване; неочакван извод и провокация; финал и ритуален изход към аудиторията). Направи точно ${wantActs} части (при по-малко — обедини съседни етапи, но когнитивният срив и финалът остават свои части; при повече — раздели разгръщането и разширяването). В "beats" на всяка част посочи къде са нейните нови слоеве, пиковете на осъзнаване и точките за дискусия, така че напрежението да расте през целия разказ, всяка около ${Math.round(goal / wantActs)} знака. Сборът на "chars" е около ${goal} знака.`;
+Направи план за разказа по сценария. Първо събери фактическата основа${mode === 'topic' ? ' (с търсене: само реални, проверими случаи)' : ' (от материала)'}, после разпредели драматургията. Върни САМО JSON:
+{"title": "заглавие",
+ "myth": "опростената представа в най-убедителната ѝ форма — както би я казал привърженикът ѝ",
+ "character": "човекът със залог: кой е, какво искаше, какво рискуваше, какво видя",
+ "anchors": [{"id": "A1", "case": "какво се случи — кой, къде, кога", "measured": "какво точно е измерено или видяно, с числата", "point": "какво доказва в разказа", "source": "кой го е измерил или установил и при какви условия (изследване, книга, архив)"}],
+ "guesses": ["моментът, в който зрителят е поканен да предположи — въпросът и коя котва го решава"],
+ "awe": "моментът на разместване на мащаба или контраинтуитивна връзка — на коя котва и на кои числа стъпва",
+ "replacement": "новото обяснение като причинна верига: стъпка, стъпка, стъпка — по-точно от мита; при сложна система: кои връзки са доказани и докъде важи",
+ "sections": [{"name": "Пролог", "beats": "какво точно се случва в тази част", "anchors": ["A1"], "chars": 3500}, ...]}
+Котвите: шест до десет реални случаи, експерименти, исторически моменти или измерени явления. Котва се приема само когато в източниците ясно се вижда кой е измерил или установил факта и при какви условия; първичното изследване е за предпочитане пред статия за него. При разминаване или липса на точно число запиши потвърдената рамка („около половината“), никога измислена подробност. Предположенията: най-много две.
+Частите следват драматургията на сценария (пролог; разгръщане; когнитивен срив и пренареждане; откритие и разширяване; неочакван извод и провокация; финал и ритуален изход към аудиторията). Направи точно ${wantActs} части (при по-малко — обедини съседни етапи, но когнитивният срив и финалът остават свои части; при повече — раздели разгръщането и разширяването). Всяка част получава своите котви ("anchors" — техните id), така че на всеки шестдесет до деветдесет секунди да има нова; в "beats" посочи кога се връща персонажът, къде са предположенията, ударът, вакуумът, разместването на мащаба и точките за дискусия, така че напрежението да расте през целия разказ. Всяка част е около ${Math.round(goal / wantActs)} знака; сборът на "chars" е около ${goal} знака.`;
     let plan;
     try {
         plan = parseJson((await call({ system: scenario, prompt: planPrompt, search: search && mode === 'topic', json: true, maxTokens: 32768, what: 'план', task: 'plan' })).text);
@@ -326,7 +368,23 @@ export async function writeNarration({ apiKey, model = '', mode, input, scenario
     if (!sections.length) throw new Error('Планът на текста не се получи.');
     const sum = sections.reduce((a, s) => a + (Number(s.chars) || 0), 0) || 1;
     for (const s of sections) s.chars = Math.max(1500, Math.round((Number(s.chars) || sum / sections.length) / sum * goal));
-    const planText = `Заглавие: ${plan.title || ''}\nФакти: ${(plan.facts || []).join('; ')}\nЧасти:\n${sections.map((s, i) => `${i + 1}. ${s.name} (~${s.chars} знака): ${s.beats || ''}`).join('\n')}`;
+    // the hard anchors: every act gets its own in full (the plan only names them)
+    const anchors = (Array.isArray(plan.anchors) ? plan.anchors : []).filter((a) => a && a.case);
+    const anchorText = (a) => `${a.id || ''}: ${a.case}${a.measured ? ` — измерено: ${a.measured}` : ''}${a.point ? ` — доказва: ${a.point}` : ''}${a.source ? ` (${a.source})` : ''}`;
+    const anchorsOf = (s) => {
+        const ids = new Set((Array.isArray(s.anchors) ? s.anchors : []).map(String));
+        return anchors.filter((a) => ids.has(String(a.id)));
+    };
+    const planText = [
+        `Заглавие: ${plan.title || ''}`,
+        plan.myth ? `Опростената представа: ${plan.myth}` : '',
+        plan.character ? `Персонаж: ${plan.character}` : '',
+        plan.replacement ? `Новото обяснение (причинна верига): ${plan.replacement}` : '',
+        Array.isArray(plan.guesses) && plan.guesses.length ? `Предположения на зрителя: ${plan.guesses.join(' | ')}` : '',
+        plan.awe ? `Момент на удивление: ${plan.awe}` : '',
+        anchors.length ? `Котви:\n${anchors.map(anchorText).join('\n')}` : `Факти: ${(plan.facts || []).join('; ')}`,
+        `Части:\n${sections.map((s, i) => `${i + 1}. ${s.name} (~${s.chars} знака; котви: ${(s.anchors || []).join(', ') || '—'}): ${s.beats || ''}`).join('\n')}`,
+    ].filter(Boolean).join('\n');
 
     // 2. The acts. Each act is written from the PLAN (its own beats + the whole outline),
     // not from the previous act's full text, so the acts are independent and can be written
@@ -348,6 +406,7 @@ ${planText}
 ${neighbours}
 
 Напиши САМО част ${i + 1} — „${s.name}“: ${s.beats || ''}
+${anchorsOf(s).length ? `Котвите на тази част (разкажи ги конкретно — какво направиха и какво измериха; имена, години и числа само там, където носят причинната връзка, най-много едно-две в изречение; метафората само след котвата):\n${anchorsOf(s).map(anchorText).join('\n')}` : 'Стъпи на котвите от плана, които пасват на тази част.'}
 Обем: около ${s.chars} знака (не по-малко от ${Math.round(s.chars * 0.85)}). ${extra}
 ${i === 0 ? 'Това е началото на разказа.' : i === sections.length - 1 ? 'Това е финалът на целия разказ.' : 'Това е средна част — започни така, че да продължава естествено предходната, и не завършвай разказа.'} Не повтаряй идеи от другите части.
 Върни само самия текст за четене на глас: абзаци, разделени с празен ред, без заглавия, без номера, без Markdown, без бележки за музика или паузи.`;
@@ -378,6 +437,18 @@ ${i === 0 ? 'Това е началото на разказа.' : i === sections
         sections[i].chars = need;
         const longer = await writePart(i, `Предишният вариант беше твърде кратък (${parts[i].length} знака) — напиши частта по-подробно и по-дълбоко, с повече конкретни механизми и примери, без пълнеж.`);
         if (longer.length > parts[i].length) parts[i] = longer;
+    }
+    // 4. Concreteness: the generic sentences and the clichés replaced with the anchors (or cut).
+    // Only exact sentences are replaced, so nothing else in a voiced act can change; not for the
+    // app's listen-while-writing (an act already voiced is never replaced)
+    if (expand) {
+        onProgress?.(0.95, 'Проверявам конкретността…');
+        await Promise.all(parts.map(async (t, i) => {
+            if (!t) return;
+            try {
+                parts[i] = await sharpen(t, anchorsOf(sections[i]).length ? anchorsOf(sections[i]) : anchors, anchorText, call);
+            } catch (e) { if (e.name === 'AbortError') throw e; }
+        }));
     }
     onProgress?.(1, '');
     const text = parts.filter(Boolean).join('\n\n');
