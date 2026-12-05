@@ -1,0 +1,84 @@
+name: YouTube
+
+# Manage the channel (scripts/youtube.mjs) with the secrets YT_CLIENT_ID, YT_CLIENT_SECRET,
+# YT_REFRESH_TOKEN. Run it from Actions → "YouTube", or from the GitHub API
+# (POST /repos/{owner}/{repo}/actions/workflows/youtube.yml/dispatches) — the output is in the log
+# and in the run's summary.
+#   whoami · list [N] · stats [days] · comments [videoId] [N] · reply <commentId> <text>
+#   update <videoId> --title "…" --privacy public|unlisted|private --publish-at 2026-12-24T18:00:00Z
+#   channel · channel-apply (the channel as in video/youtube-channel.json; also on every change of it)
+#   meta-run <run id of "Make video"> <videoId|latest> — a video you uploaded by hand gets its titles and
+#            descriptions in every language, captions, playlist, category and AI disclosure (visibility untouched)
+#   upload-run <run id of "Make video"> [--privacy …] [--publish-at …] [--lang en]
+#   delete <videoId> --yes
+# args: plain words separated by spaces, or a JSON array for text with spaces: ["Ux…", "--title", "A title"]
+
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: 'Команда'
+        type: choice
+        options: [whoami, channel, channel-apply, meta-run, list, stats, comments, reply, update, upload-run, delete]
+        default: whoami
+      args: { description: 'Аргументи (думи с интервал или JSON масив)', required: false, default: '' }
+  # the channel settings (video/youtube-channel.json) are applied whenever they change
+  push:
+    branches: ['main', 'claude/**']
+    paths: ['video/youtube-channel.json', '.github/workflows/youtube.yml', 'scripts/youtube.mjs']
+
+permissions:
+  contents: read
+  actions: read   # upload-run: the video artifact of another run
+
+concurrency:
+  group: youtube-${{ github.run_id }}
+
+jobs:
+  youtube:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+      YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+      YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+      YT_CMD: ${{ inputs.command || 'channel-apply' }}
+      YT_ARGS: ${{ inputs.args }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Which secrets this run received (names only, never values)
+        run: |
+          for k in YT_CLIENT_ID YT_CLIENT_SECRET YT_REFRESH_TOKEN; do
+            if [ -n "${!k}" ]; then echo "$k: има"; else echo "$k: НЯМА"; fi
+          done
+          # a fingerprint to tell whether the secret changed between runs (never the value itself)
+          if [ -n "$YT_REFRESH_TOKEN" ]; then
+            t=$(printf %s "$YT_REFRESH_TOKEN" | tr -d '[:space:]')
+            echo "YT_REFRESH_TOKEN: ${#t} знака, започва с 1//: $([[ "$t" == 1//* ]] && echo да || echo НЕ), отпечатък $(printf %s "$t" | sha256sum | cut -c1-6)"
+            [ ${#t} -eq ${#YT_REFRESH_TOKEN} ] || echo "::warning::YT_REFRESH_TOKEN съдържа интервали или нови редове"
+            echo "YT_CLIENT_ID завършва на .apps.googleusercontent.com: $([[ "$YT_CLIENT_ID" == *.apps.googleusercontent.com ]] && echo да || echo НЕ), проект $(printf %s "$YT_CLIENT_ID" | cut -d- -f1)"
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Video of a "Make video" run
+        if: inputs.command == 'upload-run' || inputs.command == 'meta-run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(node -e 'const a=(process.env.YT_ARGS||"").trim(); console.log((a.startsWith("[")?JSON.parse(a):a.split(/\s+/))[0])')
+          [[ "$run" =~ ^[0-9]+$ ]] || { echo "$YT_CMD иска номер на run"; exit 1; }
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" -n video -D out/plan
+          ls -la out/plan
+      - name: Run
+        run: |
+          set -o pipefail
+          if [ "$YT_CMD" = upload-run ] || [ "$YT_CMD" = meta-run ]; then
+            [ "$YT_CMD" = upload-run ] && c=upload || c=meta
+            # the run id becomes the folder
+            YT_CMD=$c YT_ARGS=$(node -e 'const a=(process.env.YT_ARGS||"").trim(); const x=a.startsWith("[")?JSON.parse(a):a.split(/\s+/); x[0]="out/plan"; console.log(JSON.stringify(x))') \
+              node scripts/youtube.mjs --from-env | tee out.txt
+          else
+            node scripts/youtube.mjs --from-env | tee out.txt
+          fi
+          { echo '```'; cat out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

@@ -292,6 +292,41 @@ Europe PMC (целият PubMed, мета-анализи, систематичн
 `EUROPEANA_API_KEY` (архивни филми и снимки от Европа), `SMITHSONIAN_API_KEY` (api.data.gov, CC0 снимки),
 `OPENROUTER_API_KEY`, `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` (токенът трябва да има право „Workers AI: Read“).
 
+## YouTube канал — качване и управление
+
+**Обичайният път:** видеото се качва **ръчно** в YouTube Studio (видео, качено през неодобрен API проект, остава
+заключено частно), а всичко останало го попълва Actions → **YouTube** → `meta-run` с аргументи
+`<номер на run-а на „Make video“> latest` (или ID на видеото): заглавие и описание (с глави и източници), преводите
+им за всеки език, субтитрите (`captions*.srt`), категория „Образование“, тагове, отметка „направено с AI“,
+плейлистът на темата. Видимостта остава каквато сте я задали.
+
+**Каналът** е описан в `video/youtube-channel.json` — описание на 14 езика, ключови думи, държава, език по
+подразбиране, „не е за деца“, плейлистите по теми (с преводи). Всяка промяна на файла се прилага сама.
+
+Други команди: `whoami`, `channel` (всички настройки), `list`, `stats`, `comments`, `reply`, `update`
+(заглавие, видимост, насрочване), `delete`. Качване през API: `upload-run`, или входът `youtube` на „Make video“
+(по подразбиране `off`).
+
+**Еднократна настройка (ключовете стоят само в GitHub secrets):**
+1. [console.cloud.google.com](https://console.cloud.google.com) → нов проект → *APIs & Services → Library* →
+   включете **YouTube Data API v3** и **YouTube Analytics API**.
+2. *OAuth consent screen* → External, попълнете име и имейл → в *Audience* натиснете **Publish app**
+   („In production“). В режим „Testing“ токенът изтича след 7 дни.
+3. *Credentials → Create credentials → OAuth client ID* → тип **Web application**, Authorized redirect URI:
+   `https://developers.google.com/oauthplayground`. Запишете Client ID и Client secret.
+4. [OAuth Playground](https://developers.google.com/oauthplayground) → ⚙ → *Use your own OAuth credentials* →
+   поставете двата ключа → в полето за scopes въведете
+   `https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly`
+   → *Authorize APIs* → влезте с акаунта на канала (при „Google hasn’t verified this app“ → Advanced → продължете) →
+   *Exchange authorization code for tokens* → копирайте **Refresh token**.
+5. GitHub → Settings → Secrets and variables → Actions: `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN`.
+   Проверка: Actions → YouTube → `whoami`.
+
+Ограничения на Google: видеа, качени през неодобрен (без audit) API проект, остават **частни** — публикувайте
+ги от Studio или кандидатствайте за [audit](https://support.google.com/youtube/contact/yt_api_form).
+Квота: 10 000 единици на ден, едно качване ≈ 1 600 (≈ 6 видеа на ден). Миниатюра се качва само при потвърден
+канал (с телефон). Аудио писти на други езици през API не се качват — само от Studio („Езици“).
+
 ## Нощно студио — цялата книга се озвучава, докато телефонът е изключен
 
 Меню на книгата (⋯) → „Озвучи цялата книга на сървъра“. Книгата (текст + точните заявки) отива в опашката

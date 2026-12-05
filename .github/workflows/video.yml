@@ -31,6 +31,7 @@ on:
       lang: { description: 'Основен език на видеото: en (сценарият се пише на български и се превежда) или bg', required: false, default: 'en' }
       languages: { description: 'Наш дублаж: езици през запетая — празно = само български писта при en (другите езици ги прави YouTube)', required: false, default: '' }
       queue: { description: 'Само заявките от приложението', type: boolean, default: false }
+      youtube: { description: 'Качи в YouTube през API (видео от неодобрен API проект остава заключено частно): off, private, unlisted, public', type: choice, options: ['off', private, unlisted, public], default: 'off' }
   push:
     paths: ['video/requests/**.json']
   # No schedule: nothing runs by itself. The app's requests start the workflow at once through
@@ -76,6 +77,7 @@ jobs:
           IN_LANGS: ${{ inputs.languages }}
           IN_LANG: ${{ inputs.lang }}
           IN_QUEUE: ${{ inputs.queue }}
+          IN_YOUTUBE: ${{ inputs.youtube }}
           EVENT: ${{ github.event_name }}
         run: |
           mkdir -p req
@@ -92,7 +94,7 @@ jobs:
               const e = process.env;
               require("fs").writeFileSync("req/manual.json", JSON.stringify({ topic: e.IN_TOPIC, text: e.IN_TEXT, title: e.IN_TITLE,
                 voice: e.IN_VOICE, style: e.IN_STYLE, max_chars: Number(e.IN_MAX) || 0, burn_subtitles: e.IN_SUBS === "true", mode: e.IN_MODE || "fast",
-                languages: String(e.IN_LANGS || "").split(",").map((x) => x.trim()).filter((x) => /^[a-z]{2}$/.test(x)), lang: e.IN_LANG || "en" }));'
+                languages: String(e.IN_LANGS || "").split(",").map((x) => x.trim()).filter((x) => /^[a-z]{2}$/.test(x)), lang: e.IN_LANG || "en", youtube: e.IN_YOUTUBE || "off" }));'
             echo req/manual.json > req/list.txt
           fi
           cat req/list.txt
@@ -304,6 +306,28 @@ jobs:
         run: |
           up=""; grep -q '"upload": *true' out/plan/request.json && up="--upload"
           node scripts/video/render.mjs finish out/plan $up
+      # To the YouTube channel through the API (scripts/youtube.mjs) — off unless the request asks
+      # ("youtube": "private" | "unlisted" | "public", "publish_at": ISO time); skipped without the YT_* secrets.
+      # The usual way: upload the video by hand in Studio, then Actions → YouTube → meta-run <this run> latest
+      - name: Upload to YouTube
+        id: yt
+        if: steps.fin.outcome == 'success'
+        continue-on-error: true
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: |
+          [ -n "$YT_REFRESH_TOKEN" ] || { echo "Няма YT_REFRESH_TOKEN — видеото не се качва в YouTube."; exit 0; }
+          args=$(node -e '
+            const r = JSON.parse(require("fs").readFileSync("out/plan/request.json", "utf8"));
+            const p = r.youtube || "off";
+            if (p === "off" || r.script_only) process.exit(0);
+            const a = ["upload", "out/plan", "--privacy", p];
+            if (r.publish_at) a.push("--publish-at", r.publish_at);
+            console.log(JSON.stringify(a));')
+          [ -n "$args" ] || { echo "YouTube: изключено за тази заявка."; exit 0; }
+          node -e 'require("child_process").spawnSync("node", ["scripts/youtube.mjs", ...JSON.parse(process.argv[1])], { stdio: "inherit" }).status && process.exit(1)' "$args"
       # A request from the app: tell it the link (or that it failed)
       - name: Report to the app
         if: always()
@@ -331,6 +355,8 @@ jobs:
             out/plan/credits.txt
             out/plan/dubs/audio-*.m4a
             out/plan/scenes.json
+            out/plan/youtube-id.txt
+            out/plan/request.json
           retention-days: 30
           if-no-files-found: warn
           compression-level: 0
