@@ -63,10 +63,10 @@ const log = (m) => console.log(m);
 const FONT = ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', '/usr/share/fonts/TTF/DejaVuSans.ttf'].find((f) => existsSync(f));
 const FONT_B = ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/TTF/DejaVuSans-Bold.ttf'].find((f) => existsSync(f)) || FONT;
 let labelN = 0;
-export function labelFilter(label, d) {
+export function labelFilter(label, d, card = false) {
     if (!label?.name || !FONT) return '';
-    const t0 = 0.5, t1 = Math.min(d - 0.3, 6);
-    if (t1 - t0 < 1.8) return '';
+    const t0 = card ? 0.3 : 0.5, t1 = card ? d - 0.2 : Math.min(d - 0.3, 6);
+    if (t1 - t0 < (card ? 0.8 : 1.8)) return '';
     const dir = join(tmpdir(), `labels-${process.pid}`);
     mkdirSync(dir, { recursive: true });
     const k = labelN++;
@@ -75,12 +75,12 @@ export function labelFilter(label, d) {
     if (label.role) writeFileSync(f2, String(label.role).trim());
     const esc = (p) => p.replace(/[\\:',;\[\]]/g, '\\$&');
     const a = `if(lt(t,${t0}),0,if(lt(t,${t0 + 0.4}),(t-${t0})/0.4,if(lt(t,${(t1 - 0.4).toFixed(2)}),1,if(lt(t,${t1.toFixed(2)}),(${t1.toFixed(2)}-t)/0.4,0))))`;
-    const x = Math.round(W * 0.06), y = Math.round(H * (label.role ? 0.76 : 0.8));
-    const fs1 = Math.round(H * 0.05), fs2 = Math.round(H * 0.031);
+    const fs1 = Math.round(H * (card ? 0.07 : 0.05)), fs2 = Math.round(H * (card ? 0.04 : 0.031));
+    const x = card ? '(w-text_w)/2' : Math.round(W * 0.06), y = card ? Math.round(H * 0.42) : Math.round(H * (label.role ? 0.76 : 0.8));
     const common = `fontcolor=white:alpha='${a}':shadowcolor=black@0.6:shadowx=2:shadowy=2:enable='between(t,${t0},${t1.toFixed(2)})'`;
     // a soft dark band under the words, so they read over any picture
     const band = `drawbox=x=0:y=${y - Math.round(fs1 * 0.6)}:w=${Math.round(W * 0.55)}:h=${Math.round(fs1 * (label.role ? 2.9 : 2.1))}:color=black@0.35:t=fill:enable='between(t,${(t0 + 0.2).toFixed(2)},${(t1 - 0.2).toFixed(2)})'`;
-    return `,${band},drawtext=fontfile=${esc(FONT_B)}:textfile=${esc(f1)}:fontsize=${fs1}:x=${x}:y=${y}:${common}`
+    return `${card ? '' : `,${band}`},drawtext=fontfile=${esc(FONT_B)}:textfile=${esc(f1)}:fontsize=${fs1}:x=${x}:y=${y}:${common}`
         + (label.role ? `,drawtext=fontfile=${esc(FONT)}:textfile=${esc(f2)}:fontsize=${fs2}:x=${x}:y=${y + Math.round(fs1 * 1.35)}:${common}` : '');
 }
 
@@ -201,6 +201,13 @@ function hasText(file) {
     return words.length >= 3;
 }
 
+async function renderCard(shot, out) {
+    const d = shot.frames / FPS;
+    const fades = `${shot.dipIn ? `,fade=t=in:st=0:d=${DIP}` : ''}${shot.dipOut ? `,fade=t=out:st=${(d - DIP).toFixed(3)}:d=${DIP}` : ''}`;
+    await ff(['-f', 'lavfi', '-i', `color=c=0x14171c:s=${W}x${H}:r=${FPS}`, '-frames:v', String(shot.frames),
+        '-vf', `vignette=PI/4,setsar=1${labelFilter(shot.label, d, true)}${fades},${NORM}`, ...ENC, out]);
+}
+
 // One shot → an MP4 of exactly `frames` frames (the timeline is in frames, so nothing drifts)
 // at: a start time forced by the caller (a stand-in shot takes a part of the clip not yet shown)
 async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null, label = null) {
@@ -288,6 +295,11 @@ export async function renderShard(dir, k, n) {
         const out = join(work, `s-${String(shot.index).padStart(4, '0')}.mp4`);
         for (const [m, a] of (shot.assets || []).entries()) {
             const f = join(work, `a-${shot.index}-${m}${a.kind === 'video' ? '.vid' : '.img'}`);
+            // a name card: the person's name on a dark ground (no free picture of them exists, and
+            // a stranger must never stand in for them)
+            if (a.kind === 'card') {
+                try { await renderCard(shot, out); files[j] = out; shot.used = a; break; } catch (e) { log(`  кадър ${shot.index + 1}: ${e.message}`); continue; }
+            }
             try {
                 if (!(await download(a, f, shot.frames / FPS))) continue;
                 if (a.kind === 'video') {
@@ -376,7 +388,7 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     const credits = new Map();
     for (const u of used) {
         const a = u.used;
-        if (a && !credits.has(a.page || a.source)) credits.set(a.page || a.source, `${a.source}${a.author ? ` — ${a.author}` : ''}${a.license ? ` (${a.license})` : ''}${a.page ? `: ${a.page}` : ''}`);
+        if (a && a.kind !== 'card' && !credits.has(a.page || a.source)) credits.set(a.page || a.source, `${a.source}${a.author ? ` — ${a.author}` : ''}${a.license ? ` (${a.license})` : ''}${a.page ? `: ${a.page}` : ''}`);
     }
     const creditLines = [...credits.values()].map((c) => `• ${c}`).join('\n');
     // the research the text stands on (evidence.mjs): the same list in every language
@@ -472,7 +484,34 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
         }
         if (r.ok) { log(`Линк: ${d.url}`); writeFileSync(join(dir, 'link.txt'), d.url + '\n'); } else log(`Качването не успя: ${d.error || r.status}`);
     }
+    await reviewSheets(dir, video).catch((e) => log(`Лист за преглед: ${e.message}`));
     return video;
+}
+
+// Sheets for a human look before publishing (review-1.jpg, …): one frame from the middle of every
+// shot, its time on it, 6×8 a sheet — a wrong face or a picture that does not fit is seen in a minute
+export async function reviewSheets(dir, video) {
+    const plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8'));
+    const tmp = join(dir, 'review-frames');
+    mkdirSync(tmp, { recursive: true });
+    let t = 0;
+    const mids = plan.shots.map((s) => { const m = t + s.frames / FPS / 2; t += s.frames / FPS; return m; });
+    const mmss = (x) => `${Math.floor(x / 60)}\\:${String(Math.floor(x % 60)).padStart(2, '0')}`;
+    const font = FONT ? `:fontfile=${FONT.replace(/[\\:',;\[\]]/g, '\\$&')}` : '';
+    for (const [k, m] of mids.entries()) {
+        await ff(['-ss', m.toFixed(2), '-i', video, '-frames:v', '1', '-vf', `scale=384:216,drawtext=text='${mmss(m)}'${font}:fontsize=22:fontcolor=yellow:box=1:boxcolor=black@0.6:x=6:y=6`,
+            join(tmp, `f-${String(k).padStart(4, '0')}.jpg`)]).catch(() => {});
+    }
+    const per = 48;
+    const files = readdirSync(tmp).filter((f) => f.endsWith('.jpg')).sort();
+    for (let i = 0; i * per < files.length; i++) {
+        const list = join(tmp, `l${i}.txt`);
+        writeFileSync(list, files.slice(i * per, (i + 1) * per).map((f) => `file '${join(tmp, f)}'`).join('\n'));
+        const n = Math.min(per, files.length - i * per);
+        await ff(['-f', 'concat', '-safe', '0', '-i', list, '-vf', `tile=6x${Math.ceil(n / 6)}:padding=4`, '-frames:v', '1', '-q:v', '4', join(dir, `review-${i + 1}.jpg`)]);
+    }
+    rmSync(tmp, { recursive: true, force: true });
+    log(`Лист за преглед: ${Math.ceil(files.length / per)} (${files.length} кадъра)`);
 }
 
 // ---------- CLI ----------

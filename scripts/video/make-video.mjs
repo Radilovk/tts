@@ -48,6 +48,7 @@ const { SCENARIO } = await import('../../js/scenario.js');
 const { searchAll, pixabay, entityMedia } = await import('./sources.mjs');
 const { ask, setLlmLog, llmStats } = await import('./llm.mjs');
 const { rankByClip, textSims, imageSim } = await import('./clip.mjs');
+const SUBJECT_TYPES = /^(person|place|building|object|artwork|book|event|organisation|organization|species)$/;
 const { renderShard, finish } = await import('./render.mjs');
 
 // ---------- options ----------
@@ -366,7 +367,7 @@ Rules:
   mathematics — "chalk writing equations", "geometric pattern", "spiral shell", "fractal", "honeycomb bees", "abacus counting", "clock gears".
   physics — "pendulum swinging", "laser beam", "lightning storm", "iron filings magnet", "water waves", "galaxy rotating", "particle accelerator", "rocket launch"; for space and astronomy name the object plainly ("black hole", "spiral galaxy", "supernova", "exoplanet", "telescope dome") — NASA, ESA/Hubble, ESA/Webb and ESO footage is tagged that way.
 - "kind": "video" by default. "photo" ONLY for a subject that has no motion and exists only as a still: a historical portrait of a named person, a painting, a manuscript, an old map or engraving.
-- "subject": when the narration in this scene names or plainly refers to ONE specific, real, identifiable thing — a person, a building or monument, an artwork, a coin or artifact, a book or document, a ship, machine or instrument, a historical event, an organisation, a place, a species, a named experiment or discovery — {"name": "its exact English Wikipedia title (e.g. Napoleon Hill, Parthenon, Rosetta Stone, Think and Grow Rich, Battle of Verdun)", "hint": "3–6 English words that tell it apart from namesakes (e.g. American self-help author; ancient Egyptian stele)", "type": "person|place|building|object|artwork|book|event|organisation|species|other", "label": "its name exactly as the narration says it (${LANG_NAME})", "role": "a person only: who they are in 2–5 words (${LANG_NAME}), only what the narration says or what is certain: profession and field"}; otherwise null. One subject per scene — the one the passage is about. Start a new scene where a specific thing is first named, so its picture comes with its name; a later scene about the same thing repeats the same "name". Never a subject for a generic thing ("a scientist", "a book about success", "the brain").
+- "subject": when the narration in this scene names or plainly refers to ONE specific, real, identifiable thing — a person, a building or monument, an artwork, a coin or artifact, a book or document, a ship, machine or instrument, a historical event, an organisation, a place, a species, a named experiment or discovery — {"name": "its exact English Wikipedia title (e.g. Napoleon Hill, Parthenon, Rosetta Stone, Think and Grow Rich, Battle of Verdun)", "hint": "3–6 English words that tell it apart from namesakes (e.g. American self-help author; ancient Egyptian stele)", "type": "person|place|building|object|artwork|book|event|organisation|species|other", "label": "its name exactly as the narration says it (${LANG_NAME})", "role": "a person only: who they are in 2–5 words (${LANG_NAME}), only what the narration says or what is certain: profession and field"}; otherwise null. One subject per scene — the one the passage is about. Start a new scene where a specific thing is first named, so its picture comes with its name; every later scene that speaks about the same thing — by name OR by "she", "he", "his study", "her team" — repeats the same subject, so it too shows that thing (or, for a person with no picture, no stranger in their place). Never a subject for a generic thing ("a scientist", "a book about success", "the brain"), and never for an idea, movement, method, therapy, theory or field ("bibliotherapy", "New Thought", "cognitive therapy", "positive psychology") — those have no picture of their own. For a scene about a person, the queries never ask for people (a stranger would be taken for them): ask for their place, institution, instruments, papers or era ("university campus", "1930s printing press").
 - "field": the scene's subject area — one of history, biology, medicine, psychology, society, philosophy, math, physics, space.
 - "era": when what is shown happens, if it matters for the picture ("1914-1918", "ancient Greece", "1950s"); "any" when the shot is timeless (a microscope view, a heart beating, a galaxy, a forest). For an era, add the era to the queries ("ww1 …", "1920s …", "vintage …").
 - Keep a visual thread: a recurring subject looks consistent; avoid faces in close-up unless the text is about a person.
@@ -399,7 +400,7 @@ async function planScenes(first, last, depth = 0) {
         if (s.to < next) continue;
         const from = next, to = Math.min(last, s.to);
         const queries = [...new Set((s.queries || []).map(cleanQuery).filter((q) => q.length > 1))].slice(0, 3);
-        const subject = s.subject && typeof s.subject === 'object' && String(s.subject.name || '').trim()
+        const subject = s.subject && typeof s.subject === 'object' && String(s.subject.name || '').trim() && SUBJECT_TYPES.test(String(s.subject.type || '').toLowerCase())
             ? { name: String(s.subject.name).trim().slice(0, 100), hint: String(s.subject.hint || '').slice(0, 100), type: String(s.subject.type || 'other').toLowerCase(), label: String(s.subject.label || '').trim().slice(0, 60), role: String(s.subject.role || '').trim().slice(0, 60) } : null;
         out.push({ ...s, from, to, queries, subject, kind: s.kind === 'photo' ? 'photo' : 'video' });
         next = to + 1;
@@ -760,6 +761,31 @@ else {
 // (a lower third: name, who they are, years) — also when no free picture of them exists, so the
 // viewer is never shown a stranger as if it were them.
 const exactOf = new Map();      // scene → its other exact pictures, for its later shots
+// A person with no free picture: the scene must not show ANY person — a stranger on screen while
+// the narrator (and the name super) speaks of her is taken for her (a test put "Gabriele Oettingen"
+// over a stock clip of a young woman). CLIP could not tell (a silhouette at a window and a group of
+// students scored as "no people"), so the vision model looks: only pictures with no person in them
+// (hands at work are fine) stay. None such, or no answer: a name card — the name on a dark ground,
+// never a wrong face.
+const NO_PEOPLE = `You check pictures for a documentary. The narrator is speaking about a real person of whom no photograph is available, so the picture must not show ANY person who could be taken for them. For each numbered picture answer whether a person is visible: a face, a body, a figure, a silhouette, a crowd, a person in the background or out of focus. Only hands or arms at work (writing, typing) do not count as a person. Return only JSON: {"free": [numbers of the pictures with NO person]}`;
+async function noStranger(s) {
+    const own = [...new Map([...s.assets, ...(s.shortlist || []), ...(s.clips || [])].filter((a) => !a.exact && a.thumb).map((a) => [a.id, a])).values()].slice(0, 8);
+    const shown = (await Promise.all(own.map(async (a) => { const t = await thumbOf(a.thumb); return t && { a, t }; }))).filter(Boolean);
+    let free = [];
+    if (shown.length) {
+        try {
+            const parts = [{ text: `Narration: "${s.text.slice(0, 300)}"` }];
+            shown.forEach(({ t }, k) => parts.push({ text: `${k + 1}:` }, { inline_data: { mime_type: t.mime, data: t.data } }));
+            const j = (await ask({ task: 'look', system: NO_PEOPLE, parts, json: true, maxTokens: 1024, what: `без хора ${s.idx + 1}` })).json;
+            free = (Array.isArray(j?.free) ? j.free : []).map((n) => shown[Number(n) - 1]?.a).filter((a) => a && !used.has(a.id));
+        } catch (e) { log(`  без хора: ${e.message}`); }
+    }
+    if (s.assets[0]) used.delete(s.assets[0].id);
+    s.assets = free.length ? free.slice(0, 5) : [{ id: `card-${s.idx}`, kind: 'card', exact: true, url: 'card:', source: 'name card', score: 9 }];
+    if (s.assets[0]) used.add(s.assets[0].id);
+    s.nameCard = !free.length;
+    s.stranger = true;
+}
 async function exactPictures() {
     const named = scenes.filter((s) => s.subject);
     if (!named.length) return;
@@ -790,7 +816,11 @@ async function exactPictures() {
             const name = s.subject.label || '';
             if (name) s.label = { name, role: [s.subject.role, years].filter(Boolean).join(' · ') };
         }
-        if (!list.length) { none.push(s.subject.label || s.subject.name); continue; }
+        if (!list.length) {
+            none.push(s.subject.label || s.subject.name);
+            if (s.subject.type === 'person') await noStranger(s);
+            continue;
+        }
         const shotsN = Math.max(1, Math.ceil((s.end - s.start) / MAX_SHOT));
         const k0 = next.get(e.id) || 0;
         const mine = Array.from({ length: Math.min(list.length, shotsN) }, (_, j) => list[(k0 + j) % list.length])
@@ -801,6 +831,8 @@ async function exactPictures() {
         exactOf.set(s, mine.slice(1));
         n++;
     }
+    // a name card carries the name in every scene of that person (there is nothing else to show)
+    for (const s of named) if (s.nameCard && !s.label) s.label = { name: s.subject.label || s.subject.name, role: s.subject.role || '' };
     log(`Точни кадри: ${n} от ${named.length} сцени с конкретен обект (${subjects.length} обекта, ${Math.round((Date.now() - t) / 1000)} с)${none.length ? ` — без свободна снимка: ${[...new Set(none)].join(', ')}` : ''}`);
 }
 await exactPictures();
@@ -854,6 +886,13 @@ for (const s of scenes) {
 // (fast mode: the scene's own other shots — it keeps five — not moments of one clip cut again,
 // which showed the same footage over and over)
 for (const x of extra) { const rest = exactOf.get(x.scene); if (rest?.length) x.got = rest.shift(); }
+// a person's scene with no picture of her: no reserves from the neighbours (they may show people) —
+// its own people-free pictures only
+for (let i = extra.length - 1; i >= 0; i--) if (extra[i].scene.stranger && !extra[i].got) {
+    const own = extra[i].scene.assets.filter((a) => a.kind !== 'card');
+    const k = extra.filter((x, j) => j < i && x.scene === extra[i].scene).length + 1;
+    if (own[k]) extra[i].got = own[k]; else extra.splice(i, 1);
+}
 if (!FAST) await reserves(extra.filter((x) => !x.got));
 else {
     // each extra shot: the next of the scene's own shots that is not a near copy of one it already shows

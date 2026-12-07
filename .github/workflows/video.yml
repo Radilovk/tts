@@ -353,6 +353,7 @@ jobs:
             out/plan/captions-*.srt
             out/plan/youtube.txt
             out/plan/credits.txt
+            out/plan/review-*.jpg
             out/plan/dubs/audio-*.m4a
             out/plan/scenes.json
             out/plan/youtube-id.txt
