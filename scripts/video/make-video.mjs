@@ -806,7 +806,7 @@ async function exactPictures() {
         const good = ranked.filter((c) => c.clip == null || c.clip >= CLIP_OK).map(({ data, thumbUrl, clip, ...c }) => c);
         found.set(sub.name.toLowerCase(), { ...e, items: [...main, ...good] });
     });
-    const next = new Map();
+    const shownAt = new Map();      // picture → when it was last shown (s)
     const named1 = new Set();
     let n = 0;
     const none = [];
@@ -825,14 +825,15 @@ async function exactPictures() {
         if (!list.length) {
             none.push(s.subject.label || s.subject.name);
             // a person with no picture: the places of their work (their university, their employer)
-            const rel = e?.related || [];
+            // (each place once: a third view of the same university is a repeat, not an idea)
+            const rel = (e?.related || []).filter((x) => !shownAt.has(x.id));
             if (rel.length) {
-                const k0 = next.get(`${e.id}-rel`) || 0;
-                const c = rel[k0 % rel.length];
-                next.set(`${e.id}-rel`, k0 + 1);
+                const c = rel[0];
+                shownAt.set(c.id, s.start);
                 if (s.assets[0]) used.delete(s.assets[0].id);
                 // (no stock behind it: a fallback could show a stranger — the other places, then a name card)
-                const others = rel.filter((x) => x.id !== c.id);
+                const others = rel.filter((x) => x.id !== c.id).slice(0, 1);
+                others.forEach((x) => shownAt.set(x.id, s.start));
                 const place = c.placeLabels?.[LANG] || c.placeLabels?.en || '';
                 if (place && !named1.has(`place:${c.id}`)) { named1.add(`place:${c.id}`); s.label = { name: place, role: '' }; }
                 s.assets = [{ ...c, score: 8, why: `мястото на ${s.subject.label || e.label}` }, ...others.slice(0, 2),
@@ -844,11 +845,19 @@ async function exactPictures() {
             if (s.subject.type === 'person') await noStranger(s);
             continue;
         }
+        // a picture of the thing comes back only after a while (≥ 90 s): when the story returns to the
+        // person later, their portrait again is a reminder; four times in a minute is a repeat
         const shotsN = Math.max(1, Math.ceil((s.end - s.start) / MAX_SHOT));
-        const k0 = next.get(e.id) || 0;
-        const mine = Array.from({ length: Math.min(list.length, shotsN) }, (_, j) => list[(k0 + j) % list.length])
-            .map((c) => ({ ...c, score: 9, why: `точно: ${e.label}` }));
-        next.set(e.id, k0 + mine.length);
+        const fresh = list.filter((c) => !shownAt.has(c.id) || s.start - shownAt.get(c.id) >= 90)
+            .sort((a, b) => (shownAt.get(a.id) ?? -1e9) - (shownAt.get(b.id) ?? -1e9));
+        if (!fresh.length) {
+            // nothing fresh: a person gets no stranger (and no name), a thing keeps the search's picks
+            if (s.subject.type === 'person') await noStranger(s);
+            delete s.label;
+            continue;
+        }
+        const mine = fresh.slice(0, shotsN).map((c) => ({ ...c, score: 9, why: `точно: ${e.label}` }));
+        mine.forEach((c) => shownAt.set(c.id, s.start));
         if (s.assets[0]) used.delete(s.assets[0].id);
         s.assets = [mine[0], ...s.assets.filter((a) => !a.exact)].slice(0, 5);
         exactOf.set(s, mine.slice(1));
@@ -985,17 +994,18 @@ if (FOOTAGE_ONLY) {
         if (t) writeFileSync(src, Buffer.from(t.data, 'base64'));
         const input = t ? ['-i', src] : ['-f', 'lavfi', '-i', 'color=c=0x14171c:s=384x216'];
         spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...input, '-frames:v', '1', '-vf',
-            `scale=384:216:force_original_aspect_ratio=decrease,pad=384:216:(ow-iw)/2:(oh-ih)/2,drawtext=fontfile=${FONT}:text='${esc(tag)}':fontsize=18:fontcolor=yellow:box=1:boxcolor=black@0.6:x=4:y=4`, f]);
+            `scale=384:216:force_original_aspect_ratio=decrease,pad=384:216:(ow-iw)/2:(oh-ih)/2,drawtext=fontfile=${FONT}:text='${esc(tag)}':fontsize=18:fontcolor=yellow:box=1:boxcolor=black@0.6:x=4:y=4,format=yuvj420p`, f]);
     }
     const files = (await import('node:fs')).readdirSync(dir).filter((x) => /^f-.*\.jpg$/.test(x)).sort();
-    // (numbered frames as an image sequence from this sheet's first; the first full tile is the sheet)
+    // (numbered frames as an image sequence from this sheet's first; the first full tile is the sheet. Every
+    // frame in one pixel format: a grey or RGBA thumbnail in between reset the tile and lost the sheet)
     for (let i = 0; i * 48 < files.length; i++) {
         const n = Math.min(48, files.length - i * 48);
         spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-framerate', '1', '-start_number', String(i * 48), '-i', join(dir, 'f-%04d.jpg'),
             '-vf', `tile=6x${Math.ceil(n / 6)}:padding=4`, '-frames:v', '1', '-q:v', '4', join(OUT, `footage-${i + 1}.jpg`)]);
     }
     (await import('node:fs')).rmSync(dir, { recursive: true, force: true });
-    writeFileSync(join(OUT, 'scenes.json'), JSON.stringify(shots.map((s) => ({ start: s.start, end: s.end, text: s.text, visual: s.visual, subject: s.subject || null, label: s.label || null, assets: s.assets.slice(0, 3).map((a) => ({ kind: a.kind, page: a.page, source: a.source, exact: !!a.exact })) })), null, 2));
+    writeFileSync(join(OUT, 'scenes.json'), JSON.stringify(shots.map((s) => ({ start: s.start, end: s.end, text: s.text, visual: s.visual, subject: s.subject || null, label: s.label || null, assets: s.assets.slice(0, 3).map((a) => ({ kind: a.kind, page: a.page, thumb: a.thumb, source: a.source, exact: !!a.exact })) })), null, 2));
     log(`Проверка на кадрите: ${shots.length} кадъра, ${shots.filter((s) => s.assets[0]?.exact).length} точни → ${OUT}/footage-*.jpg`);
     log(`Цена (платен ключ): ${(spend.text + spend.voice).toFixed(2)} $`);
     writeFileSync(join(OUT, 'cost.txt'), `${(spend.text + spend.voice).toFixed(3)}\n`);
