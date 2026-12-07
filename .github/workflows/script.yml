@@ -54,8 +54,15 @@ jobs:
             sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
             npm install --no-save --no-package-lock --no-audit --no-fund --prefix scripts/video @huggingface/transformers@4 > /dev/null
           fi
+      - name: Footage history (read only)
+        uses: actions/cache/restore@v4
+        with:
+          path: footage-history
+          key: footage-history-${{ github.run_id }}
+          restore-keys: footage-history-
       - name: Write
         env:
+          FOOTAGE_HISTORY: footage-history/history.json
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_FREE_KEY: ${{ secrets.GEMINI_FREE_KEY }}
           # (the footage check searches what a real video searches: stock with the keys, archives without)

@@ -63,6 +63,17 @@ for (let i = 0; i < argv.length; i++) {
     if (['no-ai-images', 'burn-subtitles', 'upload', 'no-review', 'keep', 'fast'].includes(k)) opt[k] = true;
     else opt[k] = argv[++i];
 }
+// ---- footage used by earlier videos (the owner's rule: films on one topic must not look like one
+// template — at most ~15 % of a film's stock pictures may come from earlier films; the exact thing,
+// a named person or object, is exempt). A JSON file kept between runs (the workflow's cache):
+// { videos: [{ date, title, keys: [...] }] }, the last 40 videos.
+const HISTORY_FILE = opt.history || process.env.FOOTAGE_HISTORY || '';
+const assetKey = (a) => a?.page || a?.url || a?.id || '';
+let historyData = { videos: [] };
+try { if (HISTORY_FILE && existsSync(HISTORY_FILE)) historyData = JSON.parse(readFileSync(HISTORY_FILE, 'utf8')); } catch {}
+// (a re-planned film's own earlier picks don't count: `title` is set below, so they are dropped there)
+const pastKeys = new Set();
+const PAST_SHARE = 0.15;
 let KEY = process.env.GEMINI_API_KEY || '';
 const FREE_KEY = process.env.GEMINI_FREE_KEY || '';
 // ---- what this video costs (paid key only; the free key costs nothing) ----
@@ -630,7 +641,9 @@ async function fastSelect() {
             if (!abstractScene(s) && !bioScene(s) && cgi(c)) return [];
             const bad = Math.max(abstractScene(s) ? -1 : Math.max(sims[k][0], sims[k][1]), past(s) ? Math.max(sims[k][2], sims[k][3], sims[k][4]) : -1);
             const bonus = past(s) && ARCHIVE.test(c.source) ? ARCHIVE_BONUS : 0;
-            return [{ ...c, clip: c.clip - Math.max(0, bad - c.clip) + bonus }];
+            // (a picture an earlier film showed steps back: taken again only when clearly better)
+            const past = pastKeys.has(assetKey(c)) ? 0.04 : 0;
+            return [{ ...c, clip: c.clip - Math.max(0, bad - c.clip) + bonus - past }];
         }).sort((a, b) => b.clip - a.clip);
     };
     // measured on a real film: frames of one shoot 0.85–0.98 alike (CLIP), different shots ≤ 0.82
@@ -750,6 +763,8 @@ async function fastSelect() {
     log(`Ритъм: ${withShot.length - nPhotos} клипа, ${nPhotos} снимки (${Math.round((nPhotos / Math.max(1, withShot.length)) * 100)} %)${swappedRun || swappedCap ? ` — сменени със клип: ${swappedRun} заради 3 снимки подред, ${swappedCap} заради дела` : ''}`);
     log(`Кадри (бързо): ${scenes.filter((s) => s.assets.length).length} от ${scenes.length} сцени (${Math.round((Date.now() - t) / 1000)} с, ${el()})`);
 }
+for (const v of historyData.videos || []) if (v.title !== title) for (const k of v.keys || []) pastKeys.add(k);
+if (pastKeys.size) log(`История на кадрите: ${pastKeys.size} кадъра от ${(historyData.videos || []).length} предишни видеа`);
 if (FAST) await fastSelect();
 else {
     await roundOther();
@@ -984,11 +999,20 @@ for (const s of scenes) {
 // its own pictures not shown yet, else an unused one of its scene's other candidates. Only the exact
 // thing may come back (the same portrait when the story returns to that person) and a name card.
 {
-    const keyOf = (a) => a.page || a.url || a.id;
+    const keyOf = assetKey;
     const seen = new Set();
     let moved = 0, left = 0;
+    // pictures earlier films showed: up to PAST_SHARE of this film's stock shots, then fresh ones first
+    const stockShots = shots.filter((sh) => !sh.assets[0]?.exact).length;
+    let pastLeft = Math.floor(stockShots * PAST_SHARE), pastMoved = 0;
     for (const sh of shots) {
-        const fresh = sh.assets.filter((a) => a.exact || !seen.has(keyOf(a)));
+        let fresh = sh.assets.filter((a) => a.exact || !seen.has(keyOf(a)));
+        if (pastKeys.size && fresh[0] && !fresh[0].exact && pastKeys.has(keyOf(fresh[0]))) {
+            const newer = [...fresh, ...(sh.shortlist || []), ...(sh.clips || [])].filter((a) => (a.url || a.resolve) && !a.exact && !seen.has(keyOf(a)) && !pastKeys.has(keyOf(a)) && !(sh.stranger && !fresh.includes(a)));
+            if (pastLeft > 0 && !newer.length) pastLeft--;
+            else if (pastLeft > 0 && (newer[0]?.score ?? 0) < (fresh[0].score ?? 0) - 0.6) pastLeft--;     // clearly the better picture
+            else if (newer.length) { fresh = [newer[0], ...fresh.filter((a) => a !== newer[0])]; pastMoved++; }
+        }
         if (fresh[0] && fresh[0] !== sh.assets[0]) moved++;
         if (fresh.length) sh.assets = fresh;
         else {
@@ -998,6 +1022,17 @@ for (const s of scenes) {
         if (sh.assets[0]) seen.add(keyOf(sh.assets[0]));
     }
     if (moved || left) log(`Без повторения: сменени ${moved} кадъра${left ? `, ${left} без друг избор` : ''}`);
+    if (pastKeys.size) {
+        const fromPast = shots.filter((sh) => sh.assets[0] && !sh.assets[0].exact && pastKeys.has(keyOf(sh.assets[0]))).length;
+        log(`От предишни видеа: ${fromPast} от ${stockShots} стокови кадъра (${Math.round((fromPast / Math.max(1, stockShots)) * 100)} %, таван ${Math.round(PAST_SHARE * 100)} %), сменени ${pastMoved}`);
+    }
+}
+// this film's stock pictures join the history (not for a footage check: nothing is published)
+if (HISTORY_FILE && opt.stage !== 'footage') {
+    const keys = [...new Set(shots.flatMap((sh) => sh.assets.slice(0, 1)).filter((a) => !a.exact).map(assetKey).filter(Boolean))];
+    const videos = [...(historyData.videos || []).filter((v) => v.title !== title), {     // a re-planned film replaces its own entry
+         date: new Date().toISOString().slice(0, 10), title, keys }].slice(-40);
+    try { mkdirSync(resolve(HISTORY_FILE, '..'), { recursive: true }); writeFileSync(HISTORY_FILE, JSON.stringify({ videos })); log(`История на кадрите: ${keys.length} кадъра записани (${videos.length} видеа)`); } catch (e) { log(`История на кадрите: ${e.message}`); }
 }
 
 // --stage footage: only the choice of pictures, for a cheap look — a sheet of every shot's picture
