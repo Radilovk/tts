@@ -201,11 +201,11 @@ function hasText(file) {
     return words.length >= 3;
 }
 
-async function renderCard(shot, out) {
+async function renderCard(shot, out, a = {}) {
     const d = shot.frames / FPS;
     const fades = `${shot.dipIn ? `,fade=t=in:st=0:d=${DIP}` : ''}${shot.dipOut ? `,fade=t=out:st=${(d - DIP).toFixed(3)}:d=${DIP}` : ''}`;
     await ff(['-f', 'lavfi', '-i', `color=c=0x14171c:s=${W}x${H}:r=${FPS}`, '-frames:v', String(shot.frames),
-        '-vf', `vignette=PI/4,setsar=1${labelFilter(shot.label, d, true)}${fades},${NORM}`, ...ENC, out]);
+        '-vf', `vignette=PI/4,setsar=1${labelFilter(shot.label || a.label, d, true)}${fades},${NORM}`, ...ENC, out]);
 }
 
 // One shot → an MP4 of exactly `frames` frames (the timeline is in frames, so nothing drifts)
@@ -298,7 +298,7 @@ export async function renderShard(dir, k, n) {
             // a name card: the person's name on a dark ground (no free picture of them exists, and
             // a stranger must never stand in for them)
             if (a.kind === 'card') {
-                try { await renderCard(shot, out); files[j] = out; shot.used = a; break; } catch (e) { log(`  кадър ${shot.index + 1}: ${e.message}`); continue; }
+                try { await renderCard(shot, out, a); files[j] = out; shot.used = a; break; } catch (e) { log(`  кадър ${shot.index + 1}: ${e.message}`); continue; }
             }
             try {
                 if (!(await download(a, f, shot.frames / FPS))) continue;

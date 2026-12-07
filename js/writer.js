@@ -122,6 +122,11 @@ function textOf(data) {
 // streamed too (includeThoughts), so a long think is visible and never mistaken for a
 // stalled request. A model that does not take a thinking level is asked without it.
 const noThinkingLevel = new Set();
+// Pictures in a request (choosing shots from thumbnails) are sent at LOW media resolution: Gemini 3+
+// counts a picture at up to ~1 100 tokens by default and ~280 at low — a thumbnail needs no more
+// (a footage check of 50 shots cost 0.60 $, nearly all of it pictures). A model that does not take
+// the setting is asked without it.
+const noMediaRes = new Set();
 
 // Every request is timed in the app's diagnostics (Настройки → Диагностика), so a slow
 // answer shows its real cause: the model, a retry, a 429, a stall.
@@ -213,13 +218,15 @@ async function streamOnce(url, body, signal, onDelta) {
 // parts: the user's message as parts (text and inline images) instead of a prompt string
 export async function generate({ apiKey, task = 'write', model: override = '', system, prompt, parts = null, search = false, json = false, maxTokens = 16384, signal, onDelta, what = '' }) {
     const level = TASKS[task]?.thinking || 'high';
-    const body = (thinking) => ({
+    const pictures = !!parts?.some((p) => p.inline_data || p.inlineData);
+    const body = (thinking, model) => ({
         systemInstruction: { parts: [{ text: system }] },
         contents: [{ role: 'user', parts: parts || [{ text: prompt }] }],
         generationConfig: {
             temperature: json ? 0.6 : 0.85, maxOutputTokens: maxTokens,
             ...(json && !search ? { responseMimeType: 'application/json' } : {}),
             thinkingConfig: { includeThoughts: true, ...(thinking ? { thinkingLevel: level } : {}) },
+            ...(pictures && !noMediaRes.has(model) ? { mediaResolution: 'MEDIA_RESOLUTION_LOW' } : {}),
         },
         ...(search ? { tools: [{ google_search: {} }] } : {}),
     });
@@ -232,7 +239,7 @@ export async function generate({ apiKey, task = 'write', model: override = '', s
             tries++;
             const t0 = Date.now();
             try {
-                const r = await streamOnce(url, body(thinking), signal, (n, thinkingNow) => onDelta?.(n, thinkingNow, model));
+                const r = await streamOnce(url, body(thinking, model), signal, (n, thinkingNow) => onDelta?.(n, thinkingNow, model));
                 log(`${name}: ${((Date.now() - t0) / 1000).toFixed(0)} сек., ${r.text.length} знака, ${r.outTokens} токена${tries > 1 ? `, опит ${tries}` : ''}`);
                 try { usageFn?.({ model, apiKey, inTokens: r.inTokens || 0, outTokens: r.outTokens || 0 }); } catch {}
                 return { ...r, model };
@@ -245,6 +252,10 @@ export async function generate({ apiKey, task = 'write', model: override = '', s
             try {
                 return await send(!noThinkingLevel.has(model));
             } catch (e) {
+                if (pictures && !noMediaRes.has(model) && e.status === 400 && /media.?resolution/i.test(e.message + (e.raw || ''))) {
+                    noMediaRes.add(model);
+                    return await send(!noThinkingLevel.has(model));
+                }
                 // This model does not take a thinking level: ask once more without it
                 if (noThinkingLevel.has(model) || e.status !== 400 || !/think/i.test(e.message + (e.raw || ''))) throw e;
                 noThinkingLevel.add(model);

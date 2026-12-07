@@ -770,7 +770,7 @@ const exactOf = new Map();      // scene → its other exact pictures, for its l
 // students scored as "no people"), so the vision model looks: only pictures with no person in them
 // (hands at work are fine) stay. None such, or no answer: a name card — the name on a dark ground,
 // never a wrong face.
-const NO_PEOPLE = `You check pictures for a documentary. The narrator is speaking about a real person of whom no photograph is available, so the picture must not show ANY person who could be taken for them. For each numbered picture answer whether a person is visible: a face, a body, a figure, a silhouette, a crowd, a person in the background or out of focus. Only hands or arms at work (writing, typing) do not count as a person. Return only JSON: {"free": [numbers of the pictures with NO person]}`;
+const NO_PEOPLE = `You check pictures for a documentary. The narrator is speaking about a real person of whom no photograph is available, so the picture must not show ANY person who could be taken for them. For each numbered picture answer whether a person is visible: a face, a body, a figure, a silhouette, a crowd, a person in the background or out of focus. Only hands or arms at work (writing, typing) do not count as a person. Leave out also pictures that are pages of text, title pages, tables, letters or forms, and pictures that have nothing to do with the narration. Return only JSON: {"free": [numbers of the good pictures with NO person]}`;
 async function noStranger(s) {
     const own = [...new Map([...s.assets, ...(s.shortlist || []), ...(s.clips || [])].filter((a) => !a.exact && a.thumb).map((a) => [a.id, a])).values()].slice(0, 8);
     const shown = (await Promise.all(own.map(async (a) => { const t = await thumbOf(a.thumb); return t && { a, t }; }))).filter(Boolean);
@@ -784,7 +784,7 @@ async function noStranger(s) {
         } catch (e) { log(`  без хора: ${e.message}`); }
     }
     if (s.assets[0]) used.delete(s.assets[0].id);
-    s.assets = free.length ? free.slice(0, 5) : [{ id: `card-${s.idx}`, kind: 'card', exact: true, url: 'card:', source: 'name card', score: 9 }];
+    s.assets = free.length ? free.slice(0, 5) : [{ id: `card-${s.idx}`, kind: 'card', exact: true, url: 'card:', source: 'name card', score: 9, label: { name: s.subject.label || s.subject.name, role: s.subject.role || '' } }];
     if (s.assets[0]) used.add(s.assets[0].id);
     s.nameCard = !free.length;
     s.stranger = true;
@@ -796,7 +796,7 @@ async function exactPictures() {
     const subjects = [...new Map(named.map((s) => [s.subject.name.toLowerCase(), s.subject])).values()];
     const found = new Map();
     await pool(subjects, 4, async (sub) => {
-        const e = await entityMedia(sub.name, sub.hint, log);
+        const e = await entityMedia(sub.name, sub.hint, log, sub.type);
         if (!e?.items.length) { found.set(sub.name.toLowerCase(), e); return; }
         // the main picture (chosen by the editors) first; the files that only "depict" it (a crowd
         // where he is one of many, a cartoon) ordered by CLIP against the thing, the weakest left out
@@ -821,6 +821,21 @@ async function exactPictures() {
         }
         if (!list.length) {
             none.push(s.subject.label || s.subject.name);
+            // a person with no picture: the places of their work (their university, their employer)
+            const rel = e?.related || [];
+            if (rel.length) {
+                const k0 = next.get(`${e.id}-rel`) || 0;
+                const c = rel[k0 % rel.length];
+                next.set(`${e.id}-rel`, k0 + 1);
+                if (s.assets[0]) used.delete(s.assets[0].id);
+                // (no stock behind it: a fallback could show a stranger — the other places, then a name card)
+                const others = rel.filter((x) => x.id !== c.id);
+                s.assets = [{ ...c, score: 8, why: `мястото на ${s.subject.label || e.label}` }, ...others.slice(0, 2),
+                    { id: `card-${s.idx}`, kind: 'card', exact: true, url: 'card:', source: 'name card', score: 9, label: { name: s.subject.label || s.subject.name, role: s.subject.role || '' } }];
+                s.stranger = true;
+                exactOf.set(s, others.slice(0, 2));
+                continue;
+            }
             if (s.subject.type === 'person') await noStranger(s);
             continue;
         }
@@ -970,11 +985,11 @@ if (FOOTAGE_ONLY) {
             `scale=384:216:force_original_aspect_ratio=decrease,pad=384:216:(ow-iw)/2:(oh-ih)/2,drawtext=fontfile=${FONT}:text='${esc(tag)}':fontsize=18:fontcolor=yellow:box=1:boxcolor=black@0.6:x=4:y=4`, f]);
     }
     const files = (await import('node:fs')).readdirSync(dir).filter((x) => /^f-.*\.jpg$/.test(x)).sort();
+    // (numbered frames as an image sequence from this sheet's first; the first full tile is the sheet)
     for (let i = 0; i * 48 < files.length; i++) {
-        const list = join(dir, `l${i}.txt`);
-        writeFileSync(list, files.slice(i * 48, (i + 1) * 48).map((x) => `file '${join(dir, x)}'`).join('\n'));
         const n = Math.min(48, files.length - i * 48);
-        spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-vf', `tile=6x${Math.ceil(n / 6)}:padding=4`, '-frames:v', '1', '-q:v', '4', join(OUT, `footage-${i + 1}.jpg`)]);
+        spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-framerate', '1', '-start_number', String(i * 48), '-i', join(dir, 'f-%04d.jpg'),
+            '-vf', `tile=6x${Math.ceil(n / 6)}:padding=4`, '-frames:v', '1', '-q:v', '4', join(OUT, `footage-${i + 1}.jpg`)]);
     }
     (await import('node:fs')).rmSync(dir, { recursive: true, force: true });
     writeFileSync(join(OUT, 'scenes.json'), JSON.stringify(shots.map((s) => ({ start: s.start, end: s.end, text: s.text, visual: s.visual, subject: s.subject || null, label: s.label || null, assets: s.assets.slice(0, 3).map((a) => ({ kind: a.kind, page: a.page, source: a.source, exact: !!a.exact })) })), null, 2));
@@ -1003,7 +1018,7 @@ const intro = paras.find((p) => p.length > 120) || paras[0];
 // The publishing package: chapters, A/B titles, thumbnail texts, pinned comment, poll, Shorts
 const { makePackage } = await import('./package.mjs');
 const pack = await makePackage({ sentences: sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i) })), total, title, lang: LANG, generate, parseJson, apiKey: KEY, log });
-const keep = (a) => ({ kind: a.kind, url: a.url, duration: a.duration || 0, source: a.source, page: a.page, author: a.author, license: a.license, score: a.score, why: a.why, reserve: !!a.reserve, broad: !!a.broad, exact: !!a.exact });
+const keep = (a) => ({ kind: a.kind, url: a.url, duration: a.duration || 0, source: a.source, page: a.page, author: a.author, license: a.license, score: a.score, why: a.why, reserve: !!a.reserve, broad: !!a.broad, exact: !!a.exact, ...(a.label ? { label: a.label } : {}) });
 const plan = {
     category: CATEGORY, lang: LANG, source, voice: gemini.voice, style: gemini.style, sources, package: pack,
     sentences: sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i), para: !!s.paraStart, pause: s.pause || 0 })),

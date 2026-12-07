@@ -493,12 +493,19 @@ const NOT_A_PICTURE = /\b(map|maps|karte|carte|mapa|newspaper|daily|gazette|jour
 const NOT_THE_THING = /\b(edition|disambiguation|family name|given name|surname|scholarly article|wikimedia (list|category|template))\b/i;
 const titlesParam = (names) => ({ titles: names.map((n) => `File:${n}`).join('|') });
 const entityCache = new Map();
-export function entityMedia(name, hint = '', log = () => {}) {
-    const k = `${name}|${hint}`.toLowerCase();
-    if (!entityCache.has(k)) entityCache.set(k, entityMediaNow(name, hint).catch((e) => { log(`  Wikidata (${name}): ${e.message}`); return null; }));
+export function entityMedia(name, hint = '', log = () => {}, type = '') {
+    const k = `${name}|${hint}|${type}`.toLowerCase();
+    if (!entityCache.has(k)) entityCache.set(k, entityMediaNow(name, hint, type).catch((e) => { log(`  Wikidata (${name}): ${e.message}`); return null; }));
     return entityCache.get(k);
 }
-async function entityMediaNow(name, hint) {
+// The main image of other Wikidata items (a person's university or employer)
+async function mainImages(ids) {
+    if (!ids.length) return [];
+    const d = await getJson(`${WD}/w/api.php?${new URLSearchParams({ action: 'wbgetentities', format: 'json', ids: ids.slice(0, 6).join('|'), props: 'claims|labels', languages: 'en' })}`);
+    const files = Object.values(d.entities || {}).flatMap((e) => (e.claims?.P18 || []).slice(0, 1).map((c) => c.mainsnak?.datavalue?.value)).filter(Boolean);
+    return files.length ? commonsFiles(titlesParam(files), 'photo', true).catch(() => []) : [];
+}
+async function entityMediaNow(name, hint, type) {
     const s = await getJson(`${WD}/w/api.php?${new URLSearchParams({ action: 'wbsearchentities', format: 'json', language: 'en', type: 'item', limit: '7', search: name })}`);
     const hits = s.search || [];
     if (!hits.length) return null;
@@ -532,8 +539,22 @@ async function entityMediaNow(name, hint) {
     }
     // (the main image and video first: chosen by the editors as THE picture of the thing)
     items = [...new Map(items.map((c) => [c.id, { ...c, entity: id, main: videosMain.includes(c) || imagesMain.includes(c) }])).values()];
+    // A person: only pictures that are plainly of them — the main image, or a file named after them
+    // that is not a group (a celebration photo "depicts" the historian among twenty people: which
+    // one is he?)
+    let related = [];
+    if (type === 'person') {
+        const surname = String(e.labels?.en?.value || name).split(/\s+/).pop().toLowerCase();
+        items = items.filter((c) => c.main || (String(c.title).toLowerCase().includes(surname) && !/ and | with |\b(group|meeting|celebration|conference|family|members|team|visit|ceremony)\b/i.test(c.title)));
+        // no picture of them: the places of their work, which are real and theirs (employer P108,
+        // university P69) — shown instead of a stranger
+        if (!items.length) {
+            const ids = [...val('P108'), ...val('P69')].map((v) => v.id).filter(Boolean);
+            related = (await mainImages(ids).catch(() => [])).map((c) => ({ ...c, entity: id, related: true }));
+        }
+    }
     return {
         id, label: e.labels?.en?.value || name, description: e.descriptions?.en?.value || pick.h.description || '',
-        years: born ? `${born}${died ? `–${died}` : ''}` : '', items,
+        years: born ? `${born}${died ? `–${died}` : ''}` : '', items, related,
     };
 }
