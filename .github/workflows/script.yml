@@ -60,9 +60,17 @@ jobs:
           path: footage-history
           key: footage-history-${{ github.run_id }}
           restore-keys: footage-history-
+      # what earlier runs found about named people and things (sources.mjs: a backup when Wikidata is busy)
+      - name: Entity store (restore)
+        uses: actions/cache/restore@v4
+        with:
+          path: entity-store
+          key: entity-store-${{ github.run_id }}
+          restore-keys: entity-store-
       - name: Write
         env:
           FOOTAGE_HISTORY: footage-history/history.json
+          ENTITY_STORE: entity-store/entities.json
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_FREE_KEY: ${{ secrets.GEMINI_FREE_KEY }}
           # (the footage check searches what a real video searches: stock with the keys, archives without)
@@ -91,6 +99,12 @@ jobs:
             node scripts/video/check-plan.mjs out --history footage-history/history.json || true
             echo "Проверка на кадрите · цена $(cat out/cost.txt 2>/dev/null) \$ · листовете са в артефакта (footage-*.jpg)" >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Entity store (save)
+        if: always() && hashFiles('entity-store/entities.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: entity-store
+          key: entity-store-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

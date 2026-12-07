@@ -48,7 +48,9 @@ const { findPauses, alignSentences } = await import('../../js/align.js');
 const { setWriterLog, writeNarration, editForVoice, leftovers, generate, parseJson, SPOKEN_RULES, setUsageHook } = await import('../../js/writer.js');
 const { geminiCost } = await import('../../js/engines.js');
 const { SCENARIO } = await import('../../js/scenario.js');
-const { searchAll, pixabay, entityMedia, entityErrors } = await import('./sources.mjs');
+const { searchAll, pixabay, entityMedia, entityErrors, entityFallbacks, loadEntityStore, saveEntityStore } = await import('./sources.mjs');
+// what earlier runs found about named things (a backup when Wikidata does not answer)
+loadEntityStore(process.env.ENTITY_STORE || '');
 const { ask, setLlmLog, llmStats } = await import('./llm.mjs');
 const { rankByClip, textSims, imageSim } = await import('./clip.mjs');
 const SUBJECT_TYPES = /^(person|place|building|object|artwork|book|event|organisation|organization|species)$/;
@@ -918,6 +920,8 @@ async function exactPictures() {
         exactOf.set(s, mine.slice(1));
         n++;
     }
+    saveEntityStore();
+    if (entityFallbacks.size) log(`Резервен източник (Wikidata не отговори): ${[...entityFallbacks].join(', ')} — от Commons по име или от предишна проверка`);
     if (entityErrors.size) log(`ВНИМАНИЕ: Wikidata не отговори за ${[...entityErrors].join(', ')} — показани без своя снимка поради грешка, не защото няма`);
     log(`Точни кадри: ${n} от ${named.length} сцени с конкретен обект (${subjects.length} обекта, ${Math.round((Date.now() - t) / 1000)} с)${none.length ? ` — без свободна снимка: ${[...new Set(none)].join(', ')}` : ''}`);
 }

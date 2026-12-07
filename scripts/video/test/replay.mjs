@@ -56,6 +56,6 @@ if (MODE === 'record' || MODE === 'replay') {
     };
     process.on('exit', () => {
         const line = MODE === 'record' ? `Запис на мрежата: ${stats.saved} отговора → ${DIR}` : `Повторение: ${stats.hit} от записа${stats.live ? `, ${stats.live} живо от безплатни източници` : ''}, ${stats.miss} липсващи${stats.misses.length ? `:\n  ${stats.misses.join('\n  ')}` : ''}`;
-        console.log(`${line}${stats.pass ? ` (${stats.pass} без запис: модели)` : ''}`);
+        console.error(`${line}${stats.pass ? ` (${stats.pass} без запис: модели)` : ''}`);
     });
 }

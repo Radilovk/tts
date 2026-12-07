@@ -15,6 +15,9 @@
 // follow MoneyPrinterTurbo (harry0703/MoneyPrinterTurbo, MIT): landscape, at least the
 // output size, smallest rendition that still fills it.
 
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+
 const UA = 'Razkazvach-video/1.0 (https://github.com/Radilovk/tts)';
 const W = 1920, H = 1080;
 
@@ -501,9 +504,33 @@ const titlesParam = (names) => ({ titles: names.map((n) => `File:${n}`).join('|'
 const entityCache = new Map();
 // names whose lookup FAILED (a network or service error — not "no such thing"): the run reports them
 export const entityErrors = new Set();
+// names found only through a backup (Commons by name: Wikidata did not answer)
+export const entityFallbacks = new Set();
+// What earlier runs found (a file kept between runs — the workflow's cache): when every service
+// fails this time, the thing is shown as it was found before, never left without its picture.
+// { "<name|type>": { at: ISO date, e: { …entityMedia result } } } — 120 days
+let stored = {}, storedFile = '';
+export function loadEntityStore(file) {
+    storedFile = file || '';
+    stored = {};
+    try { if (storedFile && existsSync(storedFile)) stored = JSON.parse(readFileSync(storedFile, 'utf8')); } catch { stored = {}; }
+    const old = Date.now() - 120 * 864e5;
+    for (const [k, v] of Object.entries(stored)) if (!(Date.parse(v.at) > old)) delete stored[k];
+    return Object.keys(stored).length;
+}
+export function saveEntityStore() {
+    if (!storedFile) return;
+    try { mkdirSync(dirname(storedFile), { recursive: true }); writeFileSync(storedFile, JSON.stringify(stored)); } catch {}
+}
 export function entityMedia(name, hint = '', log = () => {}, type = '') {
-    const k = `${name}|${hint}|${type}`.toLowerCase();
-    if (!entityCache.has(k)) entityCache.set(k, entityMediaNow(name, hint, type).catch((e) => { log(`  Wikidata (${name}): ${e.message}`); entityErrors.add(name); return null; }));
+    const k = `${name}|${hint}|${type}`.toLowerCase(), sk = `${name}|${type}`.toLowerCase();
+    if (!entityCache.has(k)) entityCache.set(k, entityMediaNow(name, hint, type).then((e) => {
+        if (e && (e.items?.length || e.related?.length || e.makers?.length) && e.via !== 'commons') stored[sk] = { at: new Date().toISOString(), e };
+        return e;
+    }).catch((err) => {
+        if (stored[sk]) { log(`  Wikidata (${name}): ${err.message} — взето от предишна проверка`); entityFallbacks.add(name); return stored[sk].e; }
+        log(`  Wikidata (${name}): ${err.message}`); entityErrors.add(name); return null;
+    }));
     return entityCache.get(k);
 }
 // Names from Wikidata labels. Wikidata moved most people's names to the "mul" (multilingual) label: an
@@ -525,21 +552,58 @@ async function mainImages(ids) {
     const files = await commonsFiles(titlesParam([...byFile.keys()].map((t) => t.slice(5))), 'photo', true).catch(() => []);
     return files.map((c) => ({ ...c, placeLabels: byFile.get(String(c.title).replace(/_/g, ' ')) || {} }));
 }
+// Which Wikidata item a name means. Two independent ways, so one busy service never decides:
+//   1. Wikidata's own search (the description must share words with the hint: "American self-help author");
+//   2. Wikipedia's page summary for the exact English title the scene planner gives (it names the
+//      item it is about) — another service, another cluster.
+// → { id, description } or null (neither knows it); throws only when BOTH failed with an error
+async function resolveEntity(name, hint) {
+    let err = null;
+    try {
+        const s = await getJson(`${WD}/w/api.php?${new URLSearchParams({ action: 'wbsearchentities', format: 'json', language: 'en', type: 'item', limit: '7', search: name })}`);
+        const hits = s.search || [];
+        // the right one of several with the name: the one whose description shares the most words
+        // with the hint; a hit that shares none is accepted only when it is the first and the name
+        // matches its label exactly
+        const hw = words(hint);
+        const scored = hits.filter((h) => !NOT_THE_THING.test(h.description || '')).map((h, i) => ({ h, i, n: [...words(h.description)].filter((w) => hw.has(w)).length }));
+        const pick = scored.sort((a, b) => b.n - a.n || a.i - b.i)[0];
+        if (pick && !(hw.size && !pick.n && !(pick.i === 0 && String(pick.h.label || '').toLowerCase() === name.toLowerCase()))) return { id: pick.h.id, description: pick.h.description || '' };
+    } catch (e) { err = e; }
+    try {
+        const r = await getJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(name.replace(/ /g, '_'))}`);
+        if (r?.wikibase_item && r.type === 'standard' && !NOT_THE_THING.test(r.description || '')) return { id: r.wikibase_item, description: r.description || '', via: 'wikipedia' };
+        return null;
+    } catch (e) {
+        if (err && !/HTTP 404/.test(e.message)) throw new Error(`${err.message}; Wikipedia: ${e.message}`);
+        if (err) throw err;
+        return null;
+    }
+}
+// The last way when Wikidata cannot be reached at all: Commons searched by the name itself — files
+// named after the thing (a person: only files with the surname, never a group; checked again by the
+// vision model, make-video.mjs onlyThem). No years, no places of work.
+async function byNameOnCommons(name, type) {
+    const items = (await commonsFiles({ generator: 'search', gsrsearch: `"${name}" filetype:bitmap`, gsrnamespace: '6', gsrlimit: '20' }, 'photo').catch(() => []))
+        .filter((c) => String(c.title).toLowerCase().includes(name.toLowerCase().split(/\s+/).pop()))
+        .filter((c) => type !== 'person' || !/ and | with |\b(group|meeting|celebration|conference|family|members|team|visit|ceremony|party)\b/i.test(c.title));
+    return { id: '', label: name, description: '', names: {}, years: '', items: items.map((c) => ({ ...c, byName: true })), related: [], makers: [], via: 'commons' };
+}
 async function entityMediaNow(name, hint, type) {
-    const s = await getJson(`${WD}/w/api.php?${new URLSearchParams({ action: 'wbsearchentities', format: 'json', language: 'en', type: 'item', limit: '7', search: name })}`);
-    const hits = s.search || [];
-    if (!hits.length) return null;
-    // the right one of several with the name: the one whose description shares the most words
-    // with the hint ("American self-help author"); a hit that shares none is accepted only when it
-    // is the first and the name matches its label exactly
-    const hw = words(hint);
-    const scored = hits.filter((h) => !NOT_THE_THING.test(h.description || '')).map((h, i) => ({ h, i, n: [...words(h.description)].filter((w) => hw.has(w)).length }));
-    if (!scored.length) return null;
-    const pick = scored.sort((a, b) => b.n - a.n || a.i - b.i)[0];
-    if (hw.size && !pick.n && !(pick.i === 0 && String(pick.h.label || '').toLowerCase() === name.toLowerCase())) return null;
-    const id = pick.h.id;
-    const e = (await getJson(`${WD}/wiki/Special:EntityData/${id}.json`)).entities?.[id];
-    if (!e) return null;
+    let id, description, e;
+    try {
+        const r = await resolveEntity(name, hint);
+        if (!r) return null;
+        ({ id, description } = r);
+        e = (await getJson(`${WD}/wiki/Special:EntityData/${id}.json`)).entities?.[id];
+        if (!e) throw new Error('Wikidata: празен отговор');
+    } catch (err) {
+        // Wikidata unreachable: Commons by name (an error is still reported — the run says it)
+        const c = await byNameOnCommons(name, type);
+        if (c.items.length) { entityFallbacks.add(name); return c; }
+        throw err;
+    }
+    const pick = { h: { description } };
     const val = (p) => (e.claims?.[p] || []).map((c) => c.mainsnak?.datavalue?.value).filter(Boolean);
     const year = (p) => { const t = val(p)[0]?.time; return t ? Number(t.slice(0, 5)) : null; };
     const born = year('P569'), died = year('P570');

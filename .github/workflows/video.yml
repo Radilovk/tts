@@ -114,10 +114,18 @@ jobs:
           path: footage-history
           key: footage-history-${{ github.run_id }}
           restore-keys: footage-history-
+      # what earlier runs found about named people and things (sources.mjs: a backup when Wikidata is busy)
+      - name: Entity store (restore)
+        uses: actions/cache/restore@v4
+        with:
+          path: entity-store
+          key: entity-store-${{ github.run_id }}
+          restore-keys: entity-store-
       - name: Plan — text, voice and footage
         if: steps.req.outputs.count != '0'
         env:
           FOOTAGE_HISTORY: footage-history/history.json
+          ENTITY_STORE: entity-store/entities.json
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_FREE_KEY: ${{ secrets.GEMINI_FREE_KEY }}
           # the usual spellings of the name are all accepted
@@ -170,6 +178,12 @@ jobs:
             const r = spawnSync("node", ["scripts/video/make-video.mjs", ...a, "--out", "out/plan"], { stdio: "inherit" });
             process.exit(r.status ?? 1);'
 
+      - name: Entity store (save)
+        if: always() && hashFiles('entity-store/entities.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: entity-store
+          key: entity-store-${{ github.run_id }}
       # The owner's rules on the plan (a name only over that person's picture, no picture twice, ≤15 %
       # from earlier films, every pause with its picture effect): an error stops the film here, before
       # any rendering (scripts/video/check-plan.mjs)
