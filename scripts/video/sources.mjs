@@ -463,6 +463,8 @@ async function searchAllNow(query, kind, keys, log, field, era) {
 // person only if someone looked and said so — no guessing from a keyword. Free licences only.
 // → { id, label, description, years, items: [candidate…] } or null (nothing certain)
 const WD = 'https://www.wikidata.org';
+// nationalities and small words: weak evidence for which namesake is meant
+const WEAK_WORD = /^(?!\p{L}*(ician|orian|edian|arian|ologian|ardian)$)(and|the|for|from|who|was|born|former|\p{L}+(an|ish|ese|ch|ic|i))$/u;
 const words = (t) => new Set(String(t || '').toLowerCase().match(/\p{L}{3,}/gu) || []);
 async function commonsFiles(params, kind, main = false) {
     const video = kind === 'video';
@@ -566,7 +568,10 @@ async function resolveEntity(name, hint) {
         // with the hint; a hit that shares none is accepted only when it is the first and the name
         // matches its label exactly
         const hw = words(hint);
-        const scored = hits.filter((h) => !NOT_THE_THING.test(h.description || '')).map((h, i) => ({ h, i, n: [...words(h.description)].filter((w) => hw.has(w)).length }));
+        // (what someone IS — journalist, physicist — tells namesakes apart; where they are from much
+        // less: "American journalist" is not the American children's author of the same name)
+        const weight = (w) => (WEAK_WORD.test(w) ? 0.3 : 1);
+        const scored = hits.filter((h) => !NOT_THE_THING.test(h.description || '')).map((h, i) => ({ h, i, n: [...words(h.description)].filter((w) => hw.has(w)).reduce((a, w) => a + weight(w), 0) }));
         const pick = scored.sort((a, b) => b.n - a.n || a.i - b.i)[0];
         if (pick && !(hw.size && !pick.n && !(pick.i === 0 && String(pick.h.label || '').toLowerCase() === name.toLowerCase()))) return { id: pick.h.id, description: pick.h.description || '' };
     } catch (e) { err = e; }
