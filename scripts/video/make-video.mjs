@@ -194,12 +194,16 @@ if (opt.topic) {
 // A paragraph of only "…" (the scenario's pause for thought, after the viewer is asked to commit to
 // a guess and after the key reveal): the voice is silent there for a moment and the picture goes
 // on. It is never read: the paragraph before it gets the pause. At most one per ~2 500 characters.
-const PAUSE_MARK = /^\s*(?:…|\.{3})\s*$/;
+// "…!" is the accent: a short question or thesis that stops the picture and stands on the screen
+// (render.mjs beatFilter); "…" the reflection: the picture comes to rest and fades out.
+const PAUSE_MARK = /^\s*(?:…|\.{3})\s*(!?)\s*$/;
 let paras = [];
 const pauseAfter = new Set();      // paragraph indices followed by a pause
+const accentAfter = new Set();     // … of them, the accents
 // (a "…" line glued to its paragraph by a single line break counts too)
-for (const block of String(text).replace(/\r/g, '').replace(/^[ \t]*(?:…|\.{3})[ \t]*$/gm, '\n…\n').split(/\n[ \t]*\n+/)) {
-    if (PAUSE_MARK.test(block)) { if (paras.length) pauseAfter.add(paras.length - 1); continue; }
+for (const block of String(text).replace(/\r/g, '').replace(/^[ \t]*((?:…|\.{3})[ \t]*!?)[ \t]*$/gm, '\n$1\n').split(/\n[ \t]*\n+/)) {
+    const m = block.match(PAUSE_MARK);
+    if (m) { if (paras.length) { pauseAfter.add(paras.length - 1); if (m[1]) accentAfter.add(paras.length - 1); } continue; }
     paras.push(...prepareLongText(block));
 }
 {
@@ -259,16 +263,19 @@ const sentences = [];
 // the pause goes after the last sentence of its paragraph: found by that sentence's text (blocks
 // keep paragraphs on their own lines; a paragraph split over two blocks ends the same way)
 // question → longer (time to answer to oneself), a reveal → a beat
+// An accent shows the line itself: only a short one (≤ 90 characters, three lines on the screen);
+// a longer line is a reflection.
 const pauseOf = new Map([...pauseAfter].map((i) => {
     const ss = splitSentences(paras[i], LANG, 450).filter((x) => /\p{L}/u.test(x));
     const last = ss[ss.length - 1] || '';
-    return [last, /\?\s*$/.test(last) ? 2.2 : 1.6];
+    const accent = accentAfter.has(i) && last.length <= 90;
+    return [last, { len: /\?\s*$/.test(last) ? 2.2 : accent ? 2 : 1.6, style: accent ? 'accent' : 'reflect' }];
 }));
 const blockSents = blocks.map((block) => {
     const out = [];
     for (const p of block.split('\n')) {
         const ss = splitSentences(p, LANG, 450).filter((s) => /\p{L}/u.test(s));
-        ss.forEach((s, j) => { out.push(sentences.length); sentences.push({ text: s, paraStart: j === 0, pause: j === ss.length - 1 ? pauseOf.get(s) || 0 : 0 }); });
+        ss.forEach((s, j) => { const pz = j === ss.length - 1 ? pauseOf.get(s) : null; out.push(sentences.length); sentences.push({ text: s, paraStart: j === 0, pause: pz?.len || 0, pauseStyle: pz?.style || null }); });
     }
     return out;
 });
@@ -381,6 +388,7 @@ Rules:
   mathematics — "chalk writing equations", "geometric pattern", "spiral shell", "fractal", "honeycomb bees", "abacus counting", "clock gears".
   physics — "pendulum swinging", "laser beam", "lightning storm", "iron filings magnet", "water waves", "galaxy rotating", "particle accelerator", "rocket launch"; for space and astronomy name the object plainly ("black hole", "spiral galaxy", "supernova", "exoplanet", "telescope dome") — NASA, ESA/Hubble, ESA/Webb and ESO footage is tagged that way.
 - "kind": "video" by default. "photo" ONLY for a subject that has no motion and exists only as a still: a historical portrait of a named person, a painting, a manuscript, an old map or engraving.
+- A sentence marked ⟨PAUSE AFTER — key line⟩ is a question or thesis the viewer is left to think about: the picture freezes on it. Give it its own scene (or end a scene with it) and the strongest picture of the film for its MEANING — one clear, telling image that supports the very question or claim (the thing itself, its consequence, the human situation it is about), never generic filler; a still or slow footage, not busy action.
 - "subject": when the narration in this scene names or plainly refers to ONE specific, real, identifiable thing — a person, a building or monument, an artwork, a coin or artifact, a book or document, a ship, machine or instrument, a historical event, an organisation, a place, a species, a named experiment or discovery — {"name": "its exact English Wikipedia title (e.g. Napoleon Hill, Parthenon, Rosetta Stone, Think and Grow Rich, Battle of Verdun)", "hint": "3–6 English words that tell it apart from namesakes (e.g. American self-help author; ancient Egyptian stele)", "type": "person|place|building|object|artwork|book|event|organisation|species|other", "label": "its name exactly as the narration says it (${LANG_NAME})", "role": "a person only: who they are in 2–5 words (${LANG_NAME}), only what the narration says or what is certain: profession and field"}; otherwise null. One subject per scene — the one the passage is about. Start a new scene where a specific thing is first named, so its picture comes with its name; every later scene that speaks about the same thing — by name OR by "she", "he", "his study", "her team" — repeats the same subject, so it too shows that thing (or, for a person with no picture, no stranger in their place). Never a subject for a generic thing ("a scientist", "a book about success", "the brain"), and never for an idea, movement, method, therapy, theory or field ("bibliotherapy", "New Thought", "cognitive therapy", "positive psychology") — those have no picture of their own. For a scene about a person, the queries never ask for people (a stranger would be taken for them): ask for their place, institution, instruments, papers or era ("university campus", "1930s printing press").
 - "field": the scene's subject area — one of history, biology, medicine, psychology, society, philosophy, math, physics, space.
 - "era": when what is shown happens, if it matters for the picture ("1914-1918", "ancient Greece", "1950s"); "any" when the shot is timeless (a microscope view, a heart beating, a galaxy, a forest). For an era, add the era to the queries ("ww1 …", "1920s …", "vintage …").
@@ -399,7 +407,7 @@ function cleanQuery(q) {
 const broad = [];          // general footage terms for the whole film (the planner's "broad")
 async function planScenes(first, last, depth = 0) {
     const lines = [];
-    for (let i = first; i <= last; i++) lines.push(`${i}. [${(sentEnd(i) - sentences[i].start).toFixed(1)} s] ${sentences[i].text}`);
+    for (let i = first; i <= last; i++) lines.push(`${i}. [${(sentEnd(i) - sentences[i].start).toFixed(1)} s] ${sentences[i].text}${sentences[i].pause ? '   ⟨PAUSE AFTER — key line⟩' : ''}`);
     const prompt = `Title: ${title}\nThe story so far (for context): ${paras.slice(0, 3).join(' ').slice(0, 1500)}\n\nSentences ${first}–${last} (index, duration, text):\n${lines.join('\n')}\n\nCut sentences ${first}–${last} into scenes.`;
     const r = await ask({ task: 'scenes', system: SCENE_SYSTEM, prompt, json: true, maxTokens: 32768, what: `сцени ${first}–${last}` });
     for (const q of (r.json.broad || []).map(cleanQuery)) if (q.length > 1 && !broad.includes(q)) broad.push(q);
@@ -994,6 +1002,34 @@ for (const s of scenes) {
     sets.forEach((assets, k) => shots.push({ ...s, start: cuts[k], end: cuts[k + 1], assets, paraStart: k === 0 && sentences[s.from].paraStart, label: k === 0 ? s.label || null : null }));
 }
 
+// The pauses for thought: a cut exactly where the voice comes back (the voice stops on the key line,
+// the picture of that line holds through the silence — render.mjs beatFilter). Accent: a clean cut at
+// the voice's return. Reflection: the held picture fades out and the next one rises from black ~0.7 s
+// before the voice (it leads into the new thought). A shot that runs on past the pause is split there;
+// its second half takes another picture of its scene (the no-repeat pass below finds one).
+{
+    let n = 0;
+    sentences.forEach((x, i) => {
+        if (!x.pause || i + 1 >= sentences.length) return;
+        const back = sentences[i + 1].start, stop = back - x.pause - 0.1;
+        let j = shots.findIndex((sh) => sh.start <= stop + 0.05 && sh.end > stop);
+        if (j < 0) return;
+        const sh = shots[j];
+        if (sh.end > back + 1.5 && j + 1 < shots.length && shots[j + 1].start > back + 0.4) {
+            shots.splice(j + 1, 0, { ...sh, start: back, assets: [...sh.assets], label: null, paraStart: false });
+            sh.end = back;
+        } else if (j + 1 < shots.length) { sh.end = back; shots[j + 1].start = back; }
+        else return;
+        const nx = shots[j + 1];
+        const lead = x.pauseStyle === 'accent' ? 0 : Math.min(0.8, x.pause * 0.4);
+        if (lead) { sh.end = back - lead; nx.start = back - lead; nx.lead = lead; }
+        sh.beat = { style: x.pauseStyle || 'reflect', stop, text: x.pauseStyle === 'accent' ? x.text : '' };
+        nx.paraStart = false;
+        n++;
+    });
+    if (n) log(`Паузи в картината: ${n} (${sentences.filter((x) => x.pause).map((x) => (x.pauseStyle === 'accent' ? 'акцент' : 'размисъл')).join(', ')})`);
+}
+
 // No picture twice in one film: a repeat looks like a mistake (a test showed the same blood-pressure
 // monitor in two shots in a row, the same clip again a minute later). Each shot takes the first of
 // its own pictures not shown yet, else an unused one of its scene's other candidates. Only the exact
@@ -1076,7 +1112,7 @@ if (FOOTAGE_ONLY) {
 const fr = (t) => Math.round(t * FPS);
 shots.forEach((s, i) => { s.frames = Math.max(2, (i === shots.length - 1 ? fr(total + 0.3) : fr(shots[i + 1].start)) - fr(i === 0 ? 0 : s.start)); });
 // a short dip through black where a new paragraph begins
-shots.forEach((s, i) => { s.dipIn = i > 0 && s.paraStart; if (i > 0 && s.dipIn) shots[i - 1].dipOut = true; });
+shots.forEach((s, i) => { s.dipIn = i > 0 && s.paraStart && !s.lead && !shots[i - 1].beat; if (i > 0 && s.dipIn) shots[i - 1].dipOut = true; });
 // URLs that need one more request (NASA, ESA/ESO) are resolved now: the plan is plain JSON
 await pool(shots.flatMap((s) => s.assets), 12, async (a) => {
     if (!a.url && a.resolve) a.url = await a.resolve().catch(() => '');
@@ -1096,7 +1132,8 @@ const plan = {
     sentences: sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i), para: !!s.paraStart, pause: s.pause || 0 })),
     res: 1080, crf: FAST ? 22 : 21, mode: FAST ? 'fast' : 'quality',
     title, total, intro: `${intro.slice(0, 400)}${intro.length > 400 ? '…' : ''}`, burnSubtitles: !!opt['burn-subtitles'],
-    shots: shots.map((s) => ({ start: s.start, end: s.end, frames: s.frames, dipIn: !!s.dipIn, dipOut: !!s.dipOut, visual: s.visual, label: s.label || null, assets: s.assets.filter((a) => a.url).map(keep) })),
+    shots: shots.map((s) => ({ start: s.start, end: s.end, frames: s.frames, dipIn: !!s.dipIn, dipOut: !!s.dipOut, visual: s.visual, label: s.label || null,
+        ...(s.beat ? { beat: { style: s.beat.style, at: Math.round((s.beat.stop - s.start) * 100) / 100, text: s.beat.text } } : {}), ...(s.lead ? { lead: Math.round(s.lead * 100) / 100 } : {}), assets: s.assets.filter((a) => a.url).map(keep) })),
 };
 writeFileSync(join(OUT, 'plan.json'), JSON.stringify(plan));
 writeFileSync(join(OUT, 'scenes.json'), JSON.stringify(shots.map((s) => ({ start: s.start, end: s.end, text: s.text, visual: s.visual, queries: s.queries, field: s.field, era: s.era, subject: s.subject || null, label: s.label || null, assets: s.assets.map(keep) })), null, 2));

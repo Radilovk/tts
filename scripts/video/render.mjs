@@ -84,6 +84,41 @@ export function labelFilter(label, d, card = false) {
         + (label.role ? `,drawtext=fontfile=${esc(FONT)}:textfile=${esc(f2)}:fontsize=${fs2}:x=${x}:y=${y + Math.round(fs1 * 1.35)}:${common}` : '');
 }
 
+// The pause for thought (the scenario's "…" / "…!" paragraphs: the voice is silent 1.6–2.2 s), edited
+// the way documentary and video-essay editors make a beat land:
+//  · accent ("…!", a short question or thesis): the picture STOPS on the last word (a freeze frame),
+//    darkens, and the line itself stands on the screen through the silence; then a clean cut, and the
+//    voice goes on with the next picture;
+//  · reflection ("…"): the picture comes to rest (the movement stops, the clip holds its frame) and
+//    slowly fades to black, so the thought stays with the viewer; the next picture rises out of the
+//    dark BEFORE the voice comes back (an L-cut: the new image leads into the new thought).
+// beat = { style: 'accent'|'reflect', at: seconds into the shot where the voice stops, text }
+export function beatFilter(beat, d) {
+    if (!beat || !(beat.at > 0) || beat.at >= d - 0.3) return '';
+    const at = beat.at;
+    if (beat.style !== 'accent' || !beat.text || !FONT) {
+        const st = at + 0.1;
+        return `,fade=t=out:st=${st.toFixed(3)}:d=${Math.max(0.4, d - st).toFixed(3)}`;
+    }
+    const dir = join(tmpdir(), `labels-${process.pid}`);
+    mkdirSync(dir, { recursive: true });
+    const esc = (p) => p.replace(/[\\:',;\[\]]/g, '\\$&');
+    // ≤ 3 lines of ≤ 30 characters, each centred
+    const words = String(beat.text).replace(/\s+/g, ' ').trim().split(' ');
+    const lines = [];
+    for (const w of words) { if (lines.length && (lines[lines.length - 1] + ' ' + w).length <= 30) lines[lines.length - 1] += ' ' + w; else lines.push(w); }
+    if (lines.length > 3) return beatFilter({ ...beat, style: 'reflect' }, d);
+    const fs = Math.round(H * (lines.length > 2 ? 0.058 : 0.066)), gap = Math.round(fs * 1.3);
+    const y0 = Math.round(H / 2 - (lines.length * gap) / 2);
+    const a = `if(lt(t,${(at + 0.05).toFixed(2)}),0,min(1,(t-${(at + 0.05).toFixed(2)})/0.18))`;
+    const on = `enable='gte(t,${at.toFixed(3)})'`;
+    return `,drawbox=x=0:y=0:w=iw:h=ih:color=black@0.55:t=fill:${on}` + lines.map((l, k) => {
+        const f = join(dir, `beat-${labelN++}.txt`);
+        writeFileSync(f, l);
+        return `,drawtext=fontfile=${esc(FONT_B)}:textfile=${esc(f)}:fontsize=${fs}:x=(w-text_w)/2:y=${y0 + k * gap}:fontcolor=white:alpha='${a}':shadowcolor=black@0.7:shadowx=2:shadowy=2:${on}`;
+    }).join('');
+}
+
 const ff = (args) => new Promise((res, rej) => {
     const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args], { stdio: ['ignore', 'inherit', 'inherit'] });
     p.on('error', rej);
@@ -203,23 +238,26 @@ function hasText(file) {
 
 async function renderCard(shot, out, a = {}) {
     const d = shot.frames / FPS;
-    const fades = `${shot.dipIn ? `,fade=t=in:st=0:d=${DIP}` : ''}${shot.dipOut ? `,fade=t=out:st=${(d - DIP).toFixed(3)}:d=${DIP}` : ''}`;
+    const fades = `${shot.dipIn || shot.lead ? `,fade=t=in:st=0:d=${shot.lead || DIP}` : ''}${shot.dipOut ? `,fade=t=out:st=${(d - DIP).toFixed(3)}:d=${DIP}` : ''}`;
     await ff(['-f', 'lavfi', '-i', `color=c=0x14171c:s=${W}x${H}:r=${FPS}`, '-frames:v', String(shot.frames),
-        '-vf', `vignette=PI/4,setsar=1${labelFilter(shot.label || a.label, d, true)}${fades},${NORM}`, ...ENC, out]);
+        '-vf', `vignette=PI/4,setsar=1${labelFilter(shot.label || a.label, shot.beat ? shot.beat.at : d, true)}${fades}${beatFilter(shot.beat, d)},${NORM}`, ...ENC, out]);
 }
 
 // One shot → an MP4 of exactly `frames` frames (the timeline is in frames, so nothing drifts)
 // at: a start time forced by the caller (a stand-in shot takes a part of the clip not yet shown)
-async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null, label = null) {
+// fx: { beat, lead } — the pause for thought at the end of this shot (beatFilter), and the seconds
+// this shot rises out of black before the voice comes back after one
+async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null, label = null, fx = {}) {
     const d = frames / FPS;
-    const lab = labelFilter(label, d);
-    const fades = `${fadeIn ? `,fade=t=in:st=0:d=${DIP}` : ''}${fadeOut ? `,fade=t=out:st=${(d - DIP).toFixed(3)}:d=${DIP}` : ''}`;
+    const beat = fx.beat && fx.beat.at > 0 && fx.beat.at < d - 0.3 ? fx.beat : null;
+    const lab = labelFilter(label, beat ? beat.at : d);
+    const fades = `${fx.lead ? `,fade=t=in:st=0:d=${fx.lead.toFixed(3)}` : fadeIn ? `,fade=t=in:st=0:d=${DIP}` : ''}${fadeOut && !beat ? `,fade=t=out:st=${(d - DIP).toFixed(3)}:d=${DIP}` : ''}${beatFilter(beat, d)}`;
     if (shot.kind === 'video') {
         const D = probeDuration(file) || shot.duration || d;
         // A long shot (a scene with no second clip) is cut from several moments of the same
         // footage, ~8 s each — a sequence, not one take held for half a minute
         const head = Math.min(1.5, D * 0.1), avail = D - head - Math.min(4, D * 0.15);
-        const k = at == null && d > 13 && avail >= d ? Math.min(5, Math.ceil(d / 8)) : 1;
+        const k = at == null && !beat && d > 13 && avail >= d ? Math.min(5, Math.ceil(d / 8)) : 1;
         if (k > 1) {
             const parts = [];
             let done = 0;
@@ -229,7 +267,7 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null
                 const len = f / FPS, slot = avail / k;
                 const st = head + j * slot + Math.max(0, (slot - len) / 2);
                 const sub = `${out}.p${j}.mp4`;
-                const fi = (j === 0 && fadeIn ? `,fade=t=in:st=0:d=${DIP}` : '') + (j === 0 ? labelFilter(label, len) : '');
+                const fi = (j === 0 && (fadeIn || fx.lead) ? `,fade=t=in:st=0:d=${(fx.lead || DIP).toFixed(3)}` : '') + (j === 0 ? labelFilter(label, len) : '');
                 const fo = j === k - 1 && fadeOut ? `,fade=t=out:st=${(len - DIP).toFixed(3)}:d=${DIP}` : '';
                 await ff(['-ss', st.toFixed(3), '-t', (len + 0.5).toFixed(3), '-i', file, '-an',
                     '-vf', `${detectCrop(file, st)}scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=1${fi}${fo},${NORM}`,
@@ -244,8 +282,10 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null
         }
         const { start, len, slow } = at != null ? { start: at, len: Math.min(d, D - at), slow: 1 } : segment(D, d);
         const bars = detectCrop(file, start);
-        // input-side -t: the clip's tail (outro, logo) is never read; the last good frame is held
-        await ff(['-ss', start.toFixed(3), '-t', len.toFixed(3), '-i', file, '-an',
+        // input-side -t: the clip's tail (outro, logo) is never read; the last good frame is held —
+        // which is also the freeze of a pause for thought (the clip is read only up to the last word)
+        const read = beat ? Math.min(len, beat.at / slow) : len;
+        await ff(['-ss', start.toFixed(3), '-t', read.toFixed(3), '-i', file, '-an',
             '-vf', `${bars}${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ''}scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=${(d + 1).toFixed(3)}${lab}${fades},${NORM}`,
             '-frames:v', String(frames), ...ENC, out]);
     } else {
@@ -255,7 +295,9 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null
         // over a blurred, darkened copy of itself, with a slow push in — cropping it to 16:9 cut off
         // heads and inscriptions. Other photos fill the frame.
         const za = (shot.exact ? Math.min(0.08, 0.04 + 0.004 * (frames / FPS)) : Math.min(0.2, 0.1 + 0.01 * (frames / FPS))).toFixed(3);
-        const [z, x, y] = (shot.exact ? MOVES[0] : MOVES[i % MOVES.length]).map((e) => e.replace(/FR/g, String(frames)).replace(/ZA/g, za));
+        // (a pause for thought: the move comes to rest on the last word and the photo holds still)
+        const stopAt = beat ? Math.round(beat.at * FPS) : 0;
+        const [z, x, y] = (shot.exact ? MOVES[0] : MOVES[i % MOVES.length]).map((e) => e.replace(/on\/FR/g, stopAt ? `min(on,${stopAt})/${stopAt}` : 'on/FR').replace(/FR/g, String(frames)).replace(/ZA/g, za));
         const [w0, h0] = imageSize(file);
         const fit = shot.exact && w0 && h0 && w0 / h0 < 1.6;
         const W2 = W * 2, H2 = H * 2;
@@ -308,7 +350,7 @@ export async function renderShard(dir, k, n) {
                     if (await junk(f, segment(D, shot.frames / FPS), shot.visual || '')) { log(`  отхвърлен (лого/надпис): ${a.page}`); continue; }
                 } else if (!a.exact && hasText(f)) { log(`  отхвърлена снимка (надписи): ${a.page}`); continue; }
                 // (the words name what the planned picture shows: a stand-in picture gets none)
-                await renderShot(a, f, out, shot.frames, shot.index, shot.dipIn, shot.dipOut, null, a.exact ? shot.label : null);
+                await renderShot(a, f, out, shot.frames, shot.index, shot.dipIn, shot.dipOut, null, a.exact ? shot.label : null, { beat: shot.beat, lead: shot.lead });
                 files[j] = out;
                 shot.used = a;
                 break;
