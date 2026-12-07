@@ -85,6 +85,7 @@ jobs:
             { echo "## $(cat out/script-title.txt)"; echo; echo "$(wc -m < out/script.txt) знака · цена $(cat out/cost.txt) \$"; echo; cat out/script.txt; } >> "$GITHUB_STEP_SUMMARY"
             echo "===== SCRIPT ====="; cat out/script-title.txt; cat out/script.txt; echo "===== SOURCES ====="; cat out/sources.json 2>/dev/null || true
           else
+            node scripts/video/check-plan.mjs out --history footage-history/history.json || true
             echo "Проверка на кадрите · цена $(cat out/cost.txt 2>/dev/null) \$ · листовете са в артефакта (footage-*.jpg)" >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/upload-artifact@v4

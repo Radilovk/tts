@@ -1,0 +1,129 @@
+#!/usr/bin/env node
+// The rules of a film, checked on its plan — free, in a second, before any rendering:
+//   node scripts/video/check-plan.mjs <dir> [--history footage-history/history.json] [--strict]
+// <dir> holds plan.json (a planned film), draft.json (a footage check) or scenes.json (an older run).
+// Errors break a rule the owner set (a name over a picture that is not that person, a picture twice,
+// a broken timeline, a pause with no picture effect); warnings are worth a look on the review sheet.
+// Exit 1 on an error (the workflow stops before rendering).
+import { readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { assetKey } from './edit.mjs';
+
+const FPS = 25;
+const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+
+export function checkPlan({ plan = null, scenes = null, history = null }) {
+    const errors = [], warnings = [];
+    const err = (t, m) => errors.push(`${t != null ? `${mmss(t)} ` : ''}${m}`);
+    const warn = (t, m) => warnings.push(`${t != null ? `${mmss(t)} ` : ''}${m}`);
+    const shots = plan?.shots || scenes || [];
+    if (!shots.length) { err(null, 'няма кадри'); return { errors, warnings }; }
+    const first = (s) => s.assets?.[0] || null;
+
+    // 1. the words on the screen name what the picture shows: a label only over an exact picture of
+    //    the thing (a person's own photo, the place's own photo), never over a card or stock
+    shots.forEach((s) => {
+        const a = first(s);
+        if (!s.label?.name) return;
+        if (!a) err(s.start, `надпис „${s.label.name}“ без картина`);
+        else if (a.kind === 'card') err(s.start, `надпис „${s.label.name}“ върху тъмна карта (няма снимка — не трябва да има име)`);
+        else if (!a.exact) err(s.start, `надпис „${s.label.name}“ върху стоков кадър (не е самият обект)`);
+    });
+    // a person named in the story, with no picture of them: their scenes show no name
+    if (scenes) scenes.forEach((s) => {
+        if (s.subject?.type === 'person' && s.label?.name && s.label.name === s.subject.label && !first(s)?.exact) err(s.start, `името на ${s.subject.label} без негова снимка`);
+    });
+
+    // 2. no picture twice: stock never; the exact thing only after a while (the story returns to it)
+    const at = new Map();
+    shots.forEach((s, i) => {
+        const a = first(s);
+        if (!a || a.kind === 'card') return;
+        const k = assetKey(a);
+        if (!k) return;
+        if (at.has(k)) {
+            const j = at.get(k), gap = s.start - shots[j].start;
+            if (!a.exact) err(s.start, `повторен кадър (и в ${mmss(shots[j].start)}): ${k}`);
+            else if (i === j + 1) err(s.start, `същата снимка два кадъра подред: ${k}`);
+            else if (gap < 40) warn(s.start, `същата точна снимка след ${Math.round(gap)} с: ${k}`);
+        }
+        at.set(k, i);
+    });
+
+    // 3. the timeline (a planned film): contiguous, no flashes, the frames add up
+    if (plan) {
+        let acc = 0;
+        shots.forEach((s, i) => {
+            if (!(s.frames >= 2)) err(s.start, `кадър ${i + 1}: ${s.frames} кадъра`);
+            if (s.frames / FPS < 1.2 && !(i > 0 && shots[i - 1].beat)) warn(s.start, `кадър ${i + 1} е само ${(s.frames / FPS).toFixed(1)} с`);
+            if (s.frames / FPS > 16) warn(s.start, `кадър ${i + 1} е ${(s.frames / FPS).toFixed(0)} с`);
+            if (i && s.start + 0.05 < shots[i - 1].start) err(s.start, `кадър ${i + 1} започва преди предишния`);
+            acc += s.frames || 0;
+            if (!(s.assets || []).some((a) => a.url)) err(s.start, `кадър ${i + 1} без нито една картина`);
+        });
+        if (plan.total && Math.abs(acc / FPS - plan.total) > 1) err(null, `кадрите траят ${(acc / FPS).toFixed(1)} с, гласът ${plan.total.toFixed(1)} с`);
+    }
+
+    // 4. the pauses for thought: each one has its picture effect, where the voice stops
+    if (plan?.sentences) {
+        const sents = plan.sentences;
+        sents.forEach((x, i) => {
+            if (!x.pause || i + 1 >= sents.length) return;
+            const back = sents[i + 1].start, stop = back - x.pause - 0.1;
+            const j = shots.findIndex((s) => s.beat && Math.abs(s.start + s.beat.at - stop) < 0.15);
+            if (j < 0) { err(back - x.pause, `паузата след „${x.text.slice(0, 50)}…“ няма ефект в картината`); return; }
+            const s = shots[j], d = s.frames / FPS, nx = shots[j + 1];
+            if (!(s.beat.at > 0 && s.beat.at < d - 0.3)) err(s.start, `паузата е извън кадъра си (${s.beat.at} от ${d.toFixed(1)} с)`);
+            if (s.beat.style === 'accent' && !s.beat.text) warn(s.start, 'акцент без текст (дублиран филм: само застиване)');
+            if (s.beat.style === 'accent' && s.beat.text.length > 90) err(s.start, 'акцентът е твърде дълъг за екрана');
+            if (s.beat.style === 'reflect' && !nx?.lead) err(s.start, 'размисъл без изплуване на следващия кадър');
+            if (nx?.lead && nx.dipIn) err(nx.start, 'двойно потъмняване след паузата');
+            if (nx && first(nx) && first(s) && assetKey(first(nx)) === assetKey(first(s))) err(nx.start, 'след паузата — същата картина');
+        });
+        shots.forEach((s) => { if (s.lead && !shots[shots.indexOf(s) - 1]?.beat) err(s.start, 'изплуване без пауза преди него'); });
+    }
+
+    // 5. pictures from earlier films: at most ~15 % of the stock shots (the exact thing is exempt)
+    if (history?.videos?.length) {
+        const title = plan?.title;
+        const past = new Set(history.videos.filter((v) => v.title !== title).flatMap((v) => v.keys || []));
+        const stock = shots.filter((s) => first(s) && !first(s).exact && first(s).kind !== 'card');
+        const n = stock.filter((s) => past.has(assetKey(first(s)))).length;
+        const share = n / Math.max(1, stock.length);
+        (share > 0.2 ? err : share > 0.15 ? warn : () => {})(null, `${n} от ${stock.length} стокови кадъра (${Math.round(share * 100)} %) са от предишни видеа`);
+    }
+
+    // 6. the rhythm: never three stills in a row; dark cards are rare
+    let run = 0;
+    shots.forEach((s) => {
+        const a = first(s);
+        run = a?.kind === 'photo' && !a.exact ? run + 1 : 0;
+        if (run === 3) warn(s.start, 'три стокови снимки подред');
+    });
+    const cards = shots.filter((s) => first(s)?.kind === 'card').length;
+    if (cards > Math.max(2, shots.length * 0.05)) warn(null, `${cards} тъмни карти от ${shots.length} кадъра`);
+    return { errors, warnings };
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+    const args = process.argv.slice(2);
+    const dir = args.find((a) => !a.startsWith('--'));
+    const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
+    const read = (f) => (f && existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null);
+    const plan = read(join(dir, 'plan.json')) || read(join(dir, 'draft.json'));     // (draft: a footage check's plan, estimated times)
+    const scenes = read(join(dir, 'scenes.json'));
+    const { errors, warnings } = checkPlan({ plan, scenes: plan ? null : scenes, history: read(opt('--history')) });
+    if (plan && scenes) {     // (scenes.json holds the subjects: the person rule, per scene)
+        const extra = checkPlan({ scenes }).errors.filter((e) => /без негова снимка/.test(e));
+        errors.push(...extra);
+    }
+    console.log(`Проверка на правилата: ${errors.length} грешки, ${warnings.length} забележки`);
+    for (const e of errors) console.log(`  ✗ ${e}`);
+    for (const w of warnings) console.log(`  · ${w}`);
+    if (process.env.GITHUB_STEP_SUMMARY) {
+        const { appendFileSync } = await import('node:fs');
+        appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Правила на филма: ${errors.length} грешки, ${warnings.length} забележки\n${[...errors.map((e) => `- ✗ ${e}`), ...warnings.slice(0, 30).map((w) => `- ${w}`)].join('\n')}\n`);
+    }
+    if (errors.length && (args.includes('--strict') || (plan && !plan.draft))) process.exit(1);
+}

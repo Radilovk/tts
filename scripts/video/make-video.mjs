@@ -33,6 +33,7 @@
 //      re-encoding.
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { parsePauses, pauseOf, placeBeats, noRepeat, assetKey } from './edit.mjs';
 import { join, resolve, basename, extname } from 'node:path';
 
 globalThis.window ??= globalThis;
@@ -68,7 +69,6 @@ for (let i = 0; i < argv.length; i++) {
 // a named person or object, is exempt). A JSON file kept between runs (the workflow's cache):
 // { videos: [{ date, title, keys: [...] }] }, the last 40 videos.
 const HISTORY_FILE = opt.history || process.env.FOOTAGE_HISTORY || '';
-const assetKey = (a) => a?.page || a?.url || a?.id || '';
 let historyData = { videos: [] };
 try { if (HISTORY_FILE && existsSync(HISTORY_FILE)) historyData = JSON.parse(readFileSync(HISTORY_FILE, 'utf8')); } catch {}
 // (a re-planned film's own earlier picks don't count: `title` is set below, so they are dropped there)
@@ -196,20 +196,7 @@ if (opt.topic) {
 // on. It is never read: the paragraph before it gets the pause. At most one per ~2 500 characters.
 // "…!" is the accent: a short question or thesis that stops the picture and stands on the screen
 // (render.mjs beatFilter); "…" the reflection: the picture comes to rest and fades out.
-const PAUSE_MARK = /^\s*(?:…|\.{3})\s*(!?)\s*$/;
-let paras = [];
-const pauseAfter = new Set();      // paragraph indices followed by a pause
-const accentAfter = new Set();     // … of them, the accents
-// (a "…" line glued to its paragraph by a single line break counts too)
-for (const block of String(text).replace(/\r/g, '').replace(/^[ \t]*((?:…|\.{3})[ \t]*!?)[ \t]*$/gm, '\n$1\n').split(/\n[ \t]*\n+/)) {
-    const m = block.match(PAUSE_MARK);
-    if (m) { if (paras.length) { pauseAfter.add(paras.length - 1); if (m[1]) accentAfter.add(paras.length - 1); } continue; }
-    paras.push(...prepareLongText(block));
-}
-{
-    const cap = Math.max(2, Math.round(paras.reduce((a, p) => a + p.length, 0) / 2500));
-    [...pauseAfter].slice(cap).forEach((i) => pauseAfter.delete(i));
-}
+let { paras, pauseAfter, accentAfter } = parsePauses(text, prepareLongText);
 // The length asked for. A text written from a topic was written FOR it (introduction, body,
 // finale — about 10% over): it is never cut, or the finale would be what is lost (it was: the
 // last paragraphs fell off and the film stopped mid-thought). A given text longer than asked is
@@ -265,17 +252,16 @@ const sentences = [];
 // question → longer (time to answer to oneself), a reveal → a beat
 // An accent shows the line itself: only a short one (≤ 90 characters, three lines on the screen);
 // a longer line is a reflection.
-const pauseOf = new Map([...pauseAfter].map((i) => {
+const pauseAt = new Map([...pauseAfter].map((i) => {
     const ss = splitSentences(paras[i], LANG, 450).filter((x) => /\p{L}/u.test(x));
     const last = ss[ss.length - 1] || '';
-    const accent = accentAfter.has(i) && last.length <= 90;
-    return [last, { len: /\?\s*$/.test(last) ? 2.2 : accent ? 2 : 1.6, style: accent ? 'accent' : 'reflect' }];
+    return [last, pauseOf(last, accentAfter.has(i))];
 }));
 const blockSents = blocks.map((block) => {
     const out = [];
     for (const p of block.split('\n')) {
         const ss = splitSentences(p, LANG, 450).filter((s) => /\p{L}/u.test(s));
-        ss.forEach((s, j) => { const pz = j === ss.length - 1 ? pauseOf.get(s) : null; out.push(sentences.length); sentences.push({ text: s, paraStart: j === 0, pause: pz?.len || 0, pauseStyle: pz?.style || null }); });
+        ss.forEach((s, j) => { const pz = j === ss.length - 1 ? pauseAt.get(s) : null; out.push(sentences.length); sentences.push({ text: s, paraStart: j === 0, pause: pz?.len || 0, pauseStyle: pz?.style || null }); });
     }
     return out;
 });
@@ -1008,25 +994,7 @@ for (const s of scenes) {
 // before the voice (it leads into the new thought). A shot that runs on past the pause is split there;
 // its second half takes another picture of its scene (the no-repeat pass below finds one).
 {
-    let n = 0;
-    sentences.forEach((x, i) => {
-        if (!x.pause || i + 1 >= sentences.length) return;
-        const back = sentences[i + 1].start, stop = back - x.pause - 0.1;
-        let j = shots.findIndex((sh) => sh.start <= stop + 0.05 && sh.end > stop);
-        if (j < 0) return;
-        const sh = shots[j];
-        if (sh.end > back + 1.5 && j + 1 < shots.length && shots[j + 1].start > back + 0.4) {
-            shots.splice(j + 1, 0, { ...sh, start: back, assets: [...sh.assets], label: null, paraStart: false });
-            sh.end = back;
-        } else if (j + 1 < shots.length) { sh.end = back; shots[j + 1].start = back; }
-        else return;
-        const nx = shots[j + 1];
-        const lead = x.pauseStyle === 'accent' ? 0 : Math.min(0.8, x.pause * 0.4);
-        if (lead) { sh.end = back - lead; nx.start = back - lead; nx.lead = lead; }
-        sh.beat = { style: x.pauseStyle || 'reflect', stop, text: x.pauseStyle === 'accent' ? x.text : '' };
-        nx.paraStart = false;
-        n++;
-    });
+    const n = placeBeats(shots, sentences);
     if (n) log(`Паузи в картината: ${n} (${sentences.filter((x) => x.pause).map((x) => (x.pauseStyle === 'accent' ? 'акцент' : 'размисъл')).join(', ')})`);
 }
 
@@ -1035,33 +1003,9 @@ for (const s of scenes) {
 // its own pictures not shown yet, else an unused one of its scene's other candidates. Only the exact
 // thing may come back (the same portrait when the story returns to that person) and a name card.
 {
-    const keyOf = assetKey;
-    const seen = new Set();
-    let moved = 0, left = 0;
-    // pictures earlier films showed: up to PAST_SHARE of this film's stock shots, then fresh ones first
-    const stockShots = shots.filter((sh) => !sh.assets[0]?.exact).length;
-    let pastLeft = Math.floor(stockShots * PAST_SHARE), pastMoved = 0;
-    for (const sh of shots) {
-        let fresh = sh.assets.filter((a) => a.exact || !seen.has(keyOf(a)));
-        if (pastKeys.size && fresh[0] && !fresh[0].exact && pastKeys.has(keyOf(fresh[0]))) {
-            const newer = [...fresh, ...(sh.shortlist || []), ...(sh.clips || [])].filter((a) => (a.url || a.resolve) && !a.exact && !seen.has(keyOf(a)) && !pastKeys.has(keyOf(a)) && !(sh.stranger && !fresh.includes(a)));
-            if (pastLeft > 0 && !newer.length) pastLeft--;
-            else if (pastLeft > 0 && (newer[0]?.score ?? 0) < (fresh[0].score ?? 0) - 0.6) pastLeft--;     // clearly the better picture
-            else if (newer.length) { fresh = [newer[0], ...fresh.filter((a) => a !== newer[0])]; pastMoved++; }
-        }
-        if (fresh[0] && fresh[0] !== sh.assets[0]) moved++;
-        if (fresh.length) sh.assets = fresh;
-        else {
-            const alt = [...(sh.shortlist || []), ...(sh.clips || [])].find((a) => (a.url || a.resolve) && !seen.has(keyOf(a)) && !(sh.stranger && a.kind !== 'card'));
-            if (alt) { sh.assets = [alt]; moved++; } else left++;
-        }
-        if (sh.assets[0]) seen.add(keyOf(sh.assets[0]));
-    }
-    if (moved || left) log(`Без повторения: сменени ${moved} кадъра${left ? `, ${left} без друг избор` : ''}`);
-    if (pastKeys.size) {
-        const fromPast = shots.filter((sh) => sh.assets[0] && !sh.assets[0].exact && pastKeys.has(keyOf(sh.assets[0]))).length;
-        log(`От предишни видеа: ${fromPast} от ${stockShots} стокови кадъра (${Math.round((fromPast / Math.max(1, stockShots)) * 100)} %, таван ${Math.round(PAST_SHARE * 100)} %), сменени ${pastMoved}`);
-    }
+    const r = noRepeat(shots, { pastKeys, share: PAST_SHARE });
+    if (r.moved || r.left) log(`Без повторения: сменени ${r.moved} кадъра${r.left ? `, ${r.left} без друг избор` : ''}`);
+    if (pastKeys.size) log(`От предишни видеа: ${r.fromPast} от ${r.stock} стокови кадъра (${Math.round((r.fromPast / Math.max(1, r.stock)) * 100)} %, таван ${Math.round(PAST_SHARE * 100)} %), сменени ${r.pastMoved}`);
 }
 // this film's stock pictures join the history (not for a footage check: nothing is published)
 if (HISTORY_FILE && opt.stage !== 'footage') {
@@ -1070,6 +1014,17 @@ if (HISTORY_FILE && opt.stage !== 'footage') {
          date: new Date().toISOString().slice(0, 10), title, keys }].slice(-40);
     try { mkdirSync(resolve(HISTORY_FILE, '..'), { recursive: true }); writeFileSync(HISTORY_FILE, JSON.stringify({ videos })); log(`История на кадрите: ${keys.length} кадъра записани (${videos.length} видеа)`); } catch (e) { log(`История на кадрите: ${e.message}`); }
 }
+
+// the timeline in frames (no drift between shots and voice); the last shot a bit past the voice
+const fr = (t) => Math.round(t * FPS);
+shots.forEach((s, i) => { s.frames = Math.max(2, (i === shots.length - 1 ? fr(total + 0.3) : fr(shots[i + 1].start)) - fr(i === 0 ? 0 : s.start)); });
+// a short dip through black where a new paragraph begins
+shots.forEach((s, i) => { s.dipIn = i > 0 && s.paraStart && !s.lead && !shots[i - 1].beat; if (i > 0 && s.dipIn) shots[i - 1].dipOut = true; });
+// a shot as the plan (and the rule check, check-plan.mjs) has it
+const planShot = (s, keep) => ({ start: s.start, end: s.end, frames: s.frames, dipIn: !!s.dipIn, dipOut: !!s.dipOut, visual: s.visual, label: s.label || null,
+    ...(s.beat ? { beat: { style: s.beat.style, at: Math.round((s.beat.stop - s.start) * 100) / 100, text: s.beat.text } } : {}), ...(s.lead ? { lead: Math.round(s.lead * 100) / 100 } : {}),
+    assets: s.assets.filter((a) => a.url || a.resolve || a.kind === 'card').map(keep) });
+const planSentences = () => sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i), para: !!s.paraStart, pause: s.pause || 0 }));
 
 // --stage footage: only the choice of pictures, for a cheap look — a sheet of every shot's picture
 // (its thumbnail) with its time and, for the exact thing, its name; nothing is voiced or rendered
@@ -1101,6 +1056,8 @@ if (FOOTAGE_ONLY) {
     }
     (await import('node:fs')).rmSync(dir, { recursive: true, force: true });
     writeFileSync(join(OUT, 'scenes.json'), JSON.stringify(shots.map((s) => ({ start: s.start, end: s.end, text: s.text, visual: s.visual, subject: s.subject || null, label: s.label || null, assets: s.assets.slice(0, 3).map((a) => ({ kind: a.kind, page: a.page, thumb: a.thumb, source: a.source, exact: !!a.exact })) })), null, 2));
+    // the draft plan (estimated times: no voice) — for the rule check (check-plan.mjs draft.json)
+    writeFileSync(join(OUT, 'draft.json'), JSON.stringify({ title, total, draft: true, sentences: planSentences(), shots: shots.map((s) => planShot(s, (a) => ({ kind: a.kind, url: a.url || (a.resolve ? 'resolve:' : ''), page: a.page, exact: !!a.exact }))) }));
     log(`Проверка на кадрите: ${shots.length} кадъра, ${shots.filter((s) => s.assets[0]?.exact).length} точни → ${OUT}/footage-*.jpg`);
     log(`Цена (платен ключ): ${(spend.text + spend.voice).toFixed(2)} $`);
     writeFileSync(join(OUT, 'cost.txt'), `${(spend.text + spend.voice).toFixed(3)}\n`);
@@ -1108,11 +1065,6 @@ if (FOOTAGE_ONLY) {
 }
 
 // ---------- 5. the plan, captions; then rendering ----------
-// the timeline in frames (no drift between shots and voice); the last shot a bit past the voice
-const fr = (t) => Math.round(t * FPS);
-shots.forEach((s, i) => { s.frames = Math.max(2, (i === shots.length - 1 ? fr(total + 0.3) : fr(shots[i + 1].start)) - fr(i === 0 ? 0 : s.start)); });
-// a short dip through black where a new paragraph begins
-shots.forEach((s, i) => { s.dipIn = i > 0 && s.paraStart && !s.lead && !shots[i - 1].beat; if (i > 0 && s.dipIn) shots[i - 1].dipOut = true; });
 // URLs that need one more request (NASA, ESA/ESO) are resolved now: the plan is plain JSON
 await pool(shots.flatMap((s) => s.assets), 12, async (a) => {
     if (!a.url && a.resolve) a.url = await a.resolve().catch(() => '');
@@ -1129,11 +1081,10 @@ const pack = await makePackage({ sentences: sentences.map((s, i) => ({ text: s.t
 const keep = (a) => ({ kind: a.kind, url: a.url, duration: a.duration || 0, source: a.source, page: a.page, author: a.author, license: a.license, score: a.score, why: a.why, reserve: !!a.reserve, broad: !!a.broad, exact: !!a.exact, ...(a.label ? { label: a.label } : {}) });
 const plan = {
     category: CATEGORY, lang: LANG, source, voice: gemini.voice, style: gemini.style, sources, package: pack,
-    sentences: sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i), para: !!s.paraStart, pause: s.pause || 0 })),
+    sentences: planSentences(),
     res: 1080, crf: FAST ? 22 : 21, mode: FAST ? 'fast' : 'quality',
     title, total, intro: `${intro.slice(0, 400)}${intro.length > 400 ? '…' : ''}`, burnSubtitles: !!opt['burn-subtitles'],
-    shots: shots.map((s) => ({ start: s.start, end: s.end, frames: s.frames, dipIn: !!s.dipIn, dipOut: !!s.dipOut, visual: s.visual, label: s.label || null,
-        ...(s.beat ? { beat: { style: s.beat.style, at: Math.round((s.beat.stop - s.start) * 100) / 100, text: s.beat.text } } : {}), ...(s.lead ? { lead: Math.round(s.lead * 100) / 100 } : {}), assets: s.assets.filter((a) => a.url).map(keep) })),
+    shots: shots.map((s) => planShot(s, keep)).map((s) => ({ ...s, assets: s.assets.filter((a) => a.url) })),
 };
 writeFileSync(join(OUT, 'plan.json'), JSON.stringify(plan));
 writeFileSync(join(OUT, 'scenes.json'), JSON.stringify(shots.map((s) => ({ start: s.start, end: s.end, text: s.text, visual: s.visual, queries: s.queries, field: s.field, era: s.era, subject: s.subject || null, label: s.label || null, assets: s.assets.map(keep) })), null, 2));

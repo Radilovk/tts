@@ -1,0 +1,112 @@
+// The editing rules of a film, apart from the network and the models, so they can be tested on
+// their own (scripts/video/test/rules.test.mjs) and checked on every plan (check-plan.mjs):
+//   · the pauses for thought in the script ("…" reflection, "…!" accent);
+//   · where a pause lands in the picture (a cut at the voice's return, the freeze, the lead-in);
+//   · no picture twice in one film, and at most a share of pictures from earlier films.
+
+// ---------- the pauses in the script ----------
+// A paragraph of only "…" or "…!" is never read: the paragraph before it gets the pause.
+export const PAUSE_MARK = /^\s*(?:…|\.{3})\s*(!?)\s*$/;
+
+// text → { blocks: the paragraphs' raw text in order, pauseAfter: Set of paragraph indices,
+// accentAfter: the accents among them }. prepare(block) → the block's paragraphs (make-video's
+// prepareLongText); at most one pause per ~2 500 characters (the rest are dropped, last first).
+export function parsePauses(text, prepare = (b) => [b]) {
+    const paras = [];
+    const pauseAfter = new Set(), accentAfter = new Set();
+    // (a "…" line glued to its paragraph by a single line break counts too)
+    const norm = String(text).replace(/\r/g, '').replace(/^[ \t]*((?:…|\.{3})[ \t]*!?)[ \t]*$/gm, '\n$1\n');
+    for (const block of norm.split(/\n[ \t]*\n+/)) {
+        const m = block.match(PAUSE_MARK);
+        if (m) { if (paras.length) { pauseAfter.add(paras.length - 1); if (m[1]) accentAfter.add(paras.length - 1); } continue; }
+        if (block.trim()) paras.push(...prepare(block));
+    }
+    const cap = Math.max(2, Math.round(paras.reduce((a, p) => a + p.length, 0) / 2500));
+    [...pauseAfter].slice(cap).forEach((i) => { pauseAfter.delete(i); accentAfter.delete(i); });
+    return { paras, pauseAfter, accentAfter };
+}
+
+// The pause after a paragraph's last sentence. An accent shows the line itself on the screen: only
+// a short one (≤ 90 characters); a longer line becomes a reflection. A question gets more time.
+export function pauseOf(last, accent) {
+    const ok = !!accent && String(last).length <= 90;
+    return { len: /\?\s*$/.test(last) ? 2.2 : ok ? 2 : 1.6, style: ok ? 'accent' : 'reflect' };
+}
+
+// ---------- the pauses in the picture ----------
+// sentences: [{ start, pause, pauseStyle, text }] with the voice's real times (the silence lies
+// just before the next sentence's start); shots: [{ start, end, assets, … }] in order, contiguous.
+// The shot under the key line ends where the voice comes back (accent) or ~0.7 s before (reflection:
+// the next picture rises from black and leads the voice). A shot that runs on past the pause is split
+// there; its second half starts with another of its pictures (not the one just held).
+// → the number of pauses placed; shots get .beat = { style, stop, text } and .lead (seconds)
+export function placeBeats(shots, sentences) {
+    let n = 0;
+    sentences.forEach((x, i) => {
+        if (!x.pause || i + 1 >= sentences.length) return;
+        const back = sentences[i + 1].start, stop = back - x.pause - 0.1;
+        const j = shots.findIndex((sh) => sh.start <= stop + 0.05 && sh.end > stop);
+        if (j < 0) return;
+        const sh = shots[j];
+        // (a shot with no other picture is not split: the next shot starts earlier instead — the
+        // same picture again right after the pause would look like a mistake)
+        const others = [...sh.assets.slice(1), ...(sh.stranger ? [] : [...(sh.shortlist || []), ...(sh.clips || [])])].filter((a) => assetKey(a) !== assetKey(sh.assets[0]));
+        if (sh.end > back + 1.5 && (others.length || j + 1 >= shots.length)) {
+            shots.splice(j + 1, 0, { ...sh, start: back, assets: others.length ? [...sh.assets.slice(1), sh.assets[0]] : [...sh.assets], label: null, paraStart: false, beat: undefined, lead: undefined });
+            sh.end = back;
+        } else if (j + 1 < shots.length) { sh.end = back; shots[j + 1].start = back; }
+        else return;
+        const nx = shots[j + 1];
+        const lead = x.pauseStyle === 'accent' ? 0 : Math.min(0.8, x.pause * 0.4);
+        if (lead) { sh.end = back - lead; nx.start = back - lead; nx.lead = lead; }
+        sh.beat = { style: x.pauseStyle || 'reflect', stop, text: x.pauseStyle === 'accent' ? x.text : '' };
+        nx.paraStart = false;
+        n++;
+    });
+    return n;
+}
+
+// ---------- no repeats ----------
+export const assetKey = (a) => a?.page || a?.url || a?.id || '';
+
+// No picture twice in one film (only the exact thing may come back — the same portrait when the
+// story returns to that person — and a name card). Pictures earlier films showed (pastKeys): at most
+// `share` of this film's stock shots; beyond it, or when a fresh picture is about as good, a fresh one.
+// A shot that speaks of a person with no picture (.stranger) takes only its own pictures (its
+// shortlist may show people). → { moved, left, fromPast, stock, pastMoved }
+export function noRepeat(shots, { pastKeys = new Set(), share = 0.15 } = {}) {
+    const seen = new Set();
+    let moved = 0, left = 0, pastMoved = 0;
+    const stock = shots.filter((sh) => !sh.assets[0]?.exact).length;
+    let pastLeft = Math.floor(stock * share);
+    for (const sh of shots) {
+        let fresh = sh.assets.filter((a) => a.exact || !seen.has(assetKey(a)));
+        if (pastKeys.size && fresh[0] && !fresh[0].exact && pastKeys.has(assetKey(fresh[0]))) {
+            const pool = sh.stranger ? fresh : [...fresh, ...(sh.shortlist || []), ...(sh.clips || [])];
+            const newer = pool.filter((a) => (a.url || a.resolve) && !a.exact && !seen.has(assetKey(a)) && !pastKeys.has(assetKey(a)));
+            if (pastLeft > 0 && !newer.length) pastLeft--;
+            else if (pastLeft > 0 && (newer[0]?.score ?? 0) < (fresh[0].score ?? 0) - 0.6) pastLeft--;     // clearly the better picture
+            else if (newer.length) { fresh = [newer[0], ...fresh.filter((a) => a !== newer[0])]; pastMoved++; }
+        }
+        if (fresh[0] && fresh[0] !== sh.assets[0]) moved++;
+        if (fresh.length) sh.assets = fresh;
+        else {
+            const alt = sh.stranger ? null : [...(sh.shortlist || []), ...(sh.clips || [])].find((a) => (a.url || a.resolve) && !seen.has(assetKey(a)));
+            if (alt) { sh.assets = [alt]; moved++; } else left++;
+        }
+        if (sh.assets[0]) seen.add(assetKey(sh.assets[0]));
+    }
+    // a shot with nothing fresh left is not shown twice: its time goes to the shot before it (or,
+    // after a pause, to the one after it — the pause's shot keeps its end where the voice returns)
+    for (let i = shots.length - 1; i >= 0 && shots.length > 1; i--) {
+        const sh = shots[i], a = sh.assets[0];
+        if (!a || a.exact || shots.findIndex((x) => x !== sh && x.assets[0] && assetKey(x.assets[0]) === assetKey(a)) < 0) continue;
+        const prev = shots[i - 1], next = shots[i + 1];
+        if (prev && !prev.beat && !sh.lead) { prev.end = sh.end; if (sh.beat) prev.beat = { ...sh.beat }; }
+        else if (next && !sh.beat && !next.lead) { next.start = sh.start; if (sh.lead) next.lead = sh.lead; next.paraStart ||= sh.paraStart; }
+        else continue;
+        shots.splice(i, 1);
+    }
+    const fromPast = shots.filter((sh) => sh.assets[0] && !sh.assets[0].exact && pastKeys.has(assetKey(sh.assets[0]))).length;
+    return { moved, left, fromPast, stock, pastMoved };
+}

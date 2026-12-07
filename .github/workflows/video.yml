@@ -170,6 +170,12 @@ jobs:
             const r = spawnSync("node", ["scripts/video/make-video.mjs", ...a, "--out", "out/plan"], { stdio: "inherit" });
             process.exit(r.status ?? 1);'
 
+      # The owner's rules on the plan (a name only over that person's picture, no picture twice, ≤15 %
+      # from earlier films, every pause with its picture effect): an error stops the film here, before
+      # any rendering (scripts/video/check-plan.mjs)
+      - name: Rules of the film
+        if: steps.req.outputs.count != '0' && hashFiles('out/plan/plan.json') != ''
+        run: node scripts/video/check-plan.mjs out/plan --history footage-history/history.json
       - name: Footage history (save)
         if: steps.req.outputs.count != '0' && hashFiles('footage-history/history.json') != ''
         uses: actions/cache/save@v4

@@ -1,0 +1,104 @@
+#!/usr/bin/env node
+// The renderer, tested on a 30-second film made of local, generated pictures — no network, no
+// model, no cost, ~1 minute: node scripts/video/test/render-smoke.mjs [outDir]
+// The plan goes through the same rules make-video uses (edit.mjs) and the rule check; then the real
+// render (render.mjs shard + finish), and the result is measured:
+//   · the film is as long as the voice;
+//   · the accent pause FREEZES the picture (two frames a second apart are the same);
+//   · the reflection fades to black and the next picture rises before the voice;
+//   · the review sheets are made.
+// Frames at the key moments are left in <outDir>/look-*.jpg for a human look.
+import { mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { tmpdir } from 'node:os';
+import { placeBeats, noRepeat } from '../edit.mjs';
+import { checkPlan } from '../check-plan.mjs';
+
+process.env.NO_CLIP = '1';
+const { renderShard, finish } = await import('../render.mjs');
+const OUT = resolve(process.argv[2] || join(tmpdir(), 'render-smoke'));
+rmSync(OUT, { recursive: true, force: true });
+mkdirSync(join(OUT, 'media'), { recursive: true });
+const FPS = 25;
+const ff = (...a) => { const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...a], { encoding: 'utf8' }); if (r.status) throw new Error(r.stderr); return r; };
+const m = (f) => join(OUT, 'media', f);
+const url = (f) => pathToFileURL(m(f)).href;
+
+// the pictures: two moving clips, a wide photo, an upright portrait (the exact thing: shown whole)
+ff('-f', 'lavfi', '-i', 'mandelbrot=s=1280x720:r=25', '-t', '14', '-pix_fmt', 'yuv420p', m('clip1.mp4'));
+ff('-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=25', '-vf', 'hue=h=90', '-t', '14', '-pix_fmt', 'yuv420p', m('clip2.mp4'));
+ff('-f', 'lavfi', '-i', 'gradients=s=1920x1080:c0=0x2a6f97:c1=0xf2c14e:x0=0:y0=0:x1=1920:y1=1080', '-frames:v', '1', m('wide.jpg'));
+ff('-f', 'lavfi', '-i', 'gradients=s=600x900:c0=0x553322:c1=0xddbb99:type=radial', '-vf', 'drawbox=x=200:y=180:w=200:h=260:color=0x332211:t=fill', '-frames:v', '1', m('portrait.jpg'));
+
+// the voice: 30 s (silence is enough: the test measures the picture)
+const sentences = [
+    { text: 'Първо изречение.', start: 0, paraStart: true },
+    { text: 'Защо милиони хора вярват в това?', start: 4, pause: 2.2, pauseStyle: 'accent' },
+    { text: 'Нова мисъл.', start: 10, paraStart: true },
+    { text: 'Мисъл за размисъл.', start: 15, pause: 1.6, pauseStyle: 'reflect' },
+    { text: 'Продължаваме нататък.', start: 19.9, paraStart: true },
+    { text: 'Край.', start: 25 },
+];
+const total = 30;
+const A = (f, kind, extra = {}) => ({ kind, url: url(f), page: `test:${f}`, source: 'test', ...extra });
+const shots = [
+    { start: 0, end: 10, paraStart: true, visual: 'a', assets: [A('clip1.mp4', 'video', { duration: 14 }), A('wide.jpg', 'photo')] },
+    { start: 10, end: 13, paraStart: true, visual: 'b', label: { name: 'Тест Тестов', role: 'учен · 1900–1980' }, assets: [A('portrait.jpg', 'photo', { exact: true })] },
+    // a picture that cannot be had (a dead link): the portrait before it holds on — no black gap, no repeat
+    { start: 13, end: 15, visual: 'x', assets: [A('missing.jpg', 'photo')] },
+    { start: 15, end: 24, visual: 'c', assets: [A('wide.jpg', 'photo'), A('clip2.mp4', 'video', { duration: 14 })] },
+    { start: 24, end: 30, visual: 'd', assets: [{ kind: 'card', url: 'card:', exact: true, source: 'card' }] },
+];
+placeBeats(shots, sentences);
+noRepeat(shots);
+const fr = (t) => Math.round(t * FPS);
+shots.forEach((s, i) => { s.frames = Math.max(2, (i === shots.length - 1 ? fr(total + 0.3) : fr(shots[i + 1].start)) - fr(i === 0 ? 0 : s.start)); });
+shots.forEach((s, i) => { s.dipIn = i > 0 && s.paraStart && !s.lead && !shots[i - 1].beat; if (i > 0 && s.dipIn) shots[i - 1].dipOut = true; });
+const plan = {
+    title: 'Тест', lang: 'bg', res: 720, crf: 26, total: total + 0.3, package: null, sources: [],
+    sentences: sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentences[i + 1]?.start ?? total, para: !!s.paraStart, pause: s.pause || 0 })),
+    shots: shots.map((s) => ({ start: s.start, end: s.end, frames: s.frames, dipIn: !!s.dipIn, dipOut: !!s.dipOut, visual: s.visual, label: s.label || null,
+        ...(s.beat ? { beat: { style: s.beat.style, at: Math.round((s.beat.stop - s.start) * 100) / 100, text: s.beat.text } } : {}), ...(s.lead ? { lead: Math.round(s.lead * 100) / 100 } : {}), assets: s.assets })),
+};
+writeFileSync(join(OUT, 'plan.json'), JSON.stringify(plan, null, 1));
+writeFileSync(join(OUT, 'captions.srt'), '');
+ff('-f', 'lavfi', '-i', 'anullsrc=r=24000:cl=mono', '-t', String(total + 0.3), join(OUT, 'voice.wav'));
+
+const fails = [];
+const expect = (ok, what) => { console.log(`${ok ? '✓' : '✗'} ${what}`); if (!ok) fails.push(what); };
+const rules = checkPlan({ plan });
+expect(!rules.errors.length, `правилата на плана${rules.errors.length ? `: ${rules.errors.join('; ')}` : ''}`);
+
+const t0 = Date.now();
+await renderShard(OUT, 0, 1);
+await finish(OUT, { upload: false, key: '' }).catch((e) => console.log(`  (finish: ${e.message})`));
+console.log(`рендиране: ${Math.round((Date.now() - t0) / 1000)} с`);
+const video = join(OUT, 'video.mp4');
+expect(existsSync(video), 'видеото е готово');
+if (existsSync(video)) {
+    const dur = Number(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', video], { encoding: 'utf8' }).stdout);
+    expect(Math.abs(dur - (total + 0.3)) < 0.3, `дължина ${dur.toFixed(2)} с (гласът ${(total + 0.3).toFixed(2)} с)`);
+    const md5 = (t) => ff('-ss', t.toFixed(2), '-i', video, '-frames:v', '1', '-f', 'md5', '-').stdout.trim();
+    const luma = (t) => Math.round(Number((spawnSync('ffmpeg', ['-hide_banner', '-ss', t.toFixed(2), '-i', video, '-frames:v', '1', '-vf', 'signalstats,metadata=print', '-f', 'null', '-'], { encoding: 'utf8' }).stderr.match(/YAVG=([\d.]+)/) || [])[1]));
+    const acc = plan.shots.find((s) => s.beat?.style === 'accent');
+    const ref = plan.shots.find((s) => s.beat?.style === 'reflect');
+    const lead = plan.shots.find((s) => s.lead);
+    // two frames compared small and grey: the mean difference per pixel (0 = the same picture)
+    const gray = (t) => spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-ss', t.toFixed(2), '-i', video, '-frames:v', '1', '-vf', 'scale=64:36,format=gray', '-f', 'rawvideo', '-'], { maxBuffer: 1e6 }).stdout;
+    const diff = (t1, t2) => { const a = gray(t1), b = gray(t2); let d = 0; for (let i = 0; i < a.length; i++) d += Math.abs(a[i] - b[i]); return d / a.length; };
+    const still = diff(acc.start + acc.beat.at + 0.5, acc.start + acc.beat.at + 1.6), moving = diff(acc.start + acc.beat.at - 1.2, acc.start + acc.beat.at - 0.3);
+    expect(still < 1.5, `акцент: картината застива (разлика ${still.toFixed(2)})`);
+    expect(moving > 2, `акцент: преди паузата картината се движи (разлика ${moving.toFixed(2)})`);
+    expect(luma(14) > 60, `мъртвата връзка: портретът продължава, без черно (${luma(14)})`);
+    expect(diff(12.6, 13.4) < 3, `мъртвата връзка: същият портрет продължава, без срязване (разлика ${diff(12.6, 13.4).toFixed(2)})`);
+    const refEnd = lead.start - 0.15, refMid = ref.start + ref.beat.at - 0.5;
+    expect(luma(refEnd) < luma(refMid) * 0.35, `размисъл: гасне до черно (${luma(refMid)} → ${luma(refEnd)})`);
+    expect(luma(lead.start + 0.05) < 40 && luma(lead.start + lead.lead + 0.5) > 50, `следващият кадър изплува преди гласа (${luma(lead.start + 0.05)} → ${luma(lead.start + lead.lead + 0.5)})`);
+    expect(existsSync(join(OUT, 'review-1.jpg')), 'лист за преглед');
+    const look = [['1-akcent', acc.start + acc.beat.at + 1], ['2-portret-nadpis', 11.5], ['3-razmisal', refEnd - 0.4], ['4-izplavane', lead.start + 0.3], ['5-karta', 26]];
+    for (const [n, t] of look) ff('-ss', t.toFixed(2), '-i', video, '-frames:v', '1', '-vf', 'scale=640:-1', join(OUT, `look-${n}.jpg`));
+}
+console.log(fails.length ? `\n${fails.length} проверки не минаха (${OUT})` : `\nВсичко минава (${OUT})`);
+process.exit(fails.length ? 1 : 0);

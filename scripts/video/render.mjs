@@ -11,10 +11,10 @@
 // clean, and at a paragraph change the picture dips briefly through black — baked into the
 // two shots around it.
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync, createWriteStream, readdirSync, rmSync, renameSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync, createWriteStream, readdirSync, rmSync, renameSync, copyFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
 import { cpus, tmpdir } from 'node:os';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -110,7 +110,9 @@ export function beatFilter(beat, d) {
     // ≤ 3 lines of ≤ 30 characters, each centred
     const words = String(beat.text).replace(/\s+/g, ' ').trim().split(' ');
     const lines = [];
-    for (const w of words) { if (lines.length && (lines[lines.length - 1] + ' ' + w).length <= 30) lines[lines.length - 1] += ' ' + w; else lines.push(w); }
+    // (balanced: as many lines as needed, each about as long — no word left alone on the last line)
+    const want = Math.ceil(String(beat.text).length / 30), target = String(beat.text).length / want;
+    for (const w of words) { const cur = lines[lines.length - 1]; if (cur && (cur.length + 1 + w.length <= target + 4 || lines.length >= want) && cur.length + 1 + w.length <= 34) lines[lines.length - 1] += ' ' + w; else lines.push(w); }
     if (lines.length > 3) return beatFilter({ ...beat, style: 'reflect' }, d);
     const fs = Math.round(H * (lines.length > 2 ? 0.058 : 0.066)), gap = Math.round(fs * 1.3);
     const y0 = Math.round(H / 2 - (lines.length * gap) / 2);
@@ -195,6 +197,8 @@ async function download(a, file, need) {
     } finally { done(); }
 }
 async function downloadOnce(a, file, need) {
+    // a local file (the render test, scripts/video/test/render-smoke.mjs)
+    if (a.url.startsWith('file://')) { copyFileSync(fileURLToPath(a.url), file); if (a.kind === 'video' && !a.duration) a.duration = probeDuration(file); return true; }
     if (a.kind === 'video' && !a.duration) a.duration = Math.round(probeDuration(a.url)) || 0;
     if (a.kind === 'video' && a.duration > 120) {
         // a long shot takes a wider window, so it can be cut from several moments of the film
@@ -219,7 +223,7 @@ function spread(file, t) {
     return Number.isFinite(lo) && Number.isFinite(hi) ? hi - lo : 255;
 }
 async function junk(file, seg, visual) {
-    if (clip === null) clip = await import('./clip.mjs').catch(() => false);
+    if (clip === null) clip = process.env.NO_CLIP ? false : await import('./clip.mjs').catch(() => false);     // (NO_CLIP: the render test)
     const times = [seg.start + seg.len * 0.2, seg.start + seg.len * 0.8];
     // a blank, flat picture (film leader, empty sheet): flat by measure AND blank to CLIP
     const flat = times.every((t) => spread(file, t) < 70);
@@ -344,7 +348,7 @@ export async function renderShard(dir, k, n) {
             // a name card: the person's name on a dark ground (no free picture of them exists, and
             // a stranger must never stand in for them)
             if (a.kind === 'card') {
-                try { await renderCard(shot, out, a); files[j] = out; shot.used = a; break; } catch (e) { log(`  кадър ${shot.index + 1}: ${e.message}`); continue; }
+                try { await renderCard(shot, out, a); files[j] = out; shot.used = a; shot.usedFile = null; break; } catch (e) { log(`  кадър ${shot.index + 1}: ${e.message}`); continue; }
             }
             try {
                 if (!(await download(a, f, shot.frames / FPS))) continue;
@@ -357,37 +361,54 @@ export async function renderShard(dir, k, n) {
                 await renderShot(a, f, out, shot.frames, shot.index, shot.dipIn, shot.dipOut, null, a.exact ? shot.label : null, { beat: shot.beat, lead: shot.lead });
                 files[j] = out;
                 shot.used = a;
+                shot.usedFile = f;
                 break;
             } catch (e) { log(`  кадър ${shot.index + 1}: ${e.message}`); }
         }
         process.stdout.write(`\rЧаст ${k + 1}/${n}: ${++done} от ${shots.length} кадъра   `);
     });
     process.stdout.write('\n');
-    // A shot whose every asset failed: a neighbour's footage stands in — but only a part of it
-    // that was NOT shown (it used to cut the very same part, so the same footage played twice in a
-    // row). A clip with no unshown part long enough is skipped; a photo moves differently.
+    // A shot whose every asset failed. First: an unshown part of a neighbouring CLIP (another moment
+    // of the same footage). Otherwise its time goes to a neighbour, rendered again that much longer —
+    // the same photo twice in a row looked like a mistake (the render test caught it), and a black
+    // gap is worse. The shot before takes it, unless it holds a pause (its end must stay where the
+    // voice comes back): then the shot after, which also takes over the rise from black.
+    const again = async (x, frames, extra = {}) => {
+        const sx = { ...shots[x], ...extra, frames };
+        if (sx.used.kind === 'card') await renderCard(sx, files[x], sx.used);
+        else await renderShot(sx.used, sx.usedFile, files[x], frames, sx.index, sx.dipIn, sx.dipOut, null, sx.used.exact ? sx.label : null, { beat: sx.beat, lead: sx.lead });
+    };
     for (let j = 0; j < shots.length; j++) {
         if (files[j]) continue;
-        const out = join(work, `s-${String(shots[j].index).padStart(4, '0')}.mp4`);
-        const d = shots[j].frames / FPS;
-        for (const x of shots.map((_, k) => k).filter((k) => k !== j).sort((p, q) => Math.abs(p - j) - Math.abs(q - j))) {
-            if (!files[x] || !shots[x].used || files[j]) continue;
-            const a = shots[x].used;
-            const f = readdirSync(work).find((n) => n.startsWith(`a-${shots[x].index}-`));
-            if (!f) continue;
-            let at = null;
-            if (a.kind === 'video') {
-                const D = probeDuration(join(work, f));
-                const shown = segment(D, shots[x].frames / FPS);
-                if (D - (shown.start + shown.len) - 0.5 >= d) at = shown.start + shown.len + 0.5;
-                else if (shown.start - 0.5 >= d) at = shown.start - 0.5 - d;
-                else continue;
-            }
-            try { await renderShot(a, join(work, f), out, shots[j].frames, shots[j].index + 3, shots[j].dipIn, shots[j].dipOut, at, null); files[j] = out; } catch {}
+        const sh = shots[j];
+        const out = join(work, `s-${String(sh.index).padStart(4, '0')}.mp4`);
+        const d = sh.frames / FPS;
+        // (only the shot right before or after: its clip simply runs on — one longer take; a clip from
+        // further away would come back as the same footage twice)
+        for (const x of [j - 1, j + 1]) {
+            if (x < 0 || x >= shots.length || !files[x] || files[x] === 'merged' || shots[x].used?.kind !== 'video' || !shots[x].usedFile || files[j]) continue;
+            const D = probeDuration(shots[x].usedFile);
+            const shown = segment(D, shots[x].frames / FPS);
+            const at = D - (shown.start + shown.len) - 0.5 >= d ? shown.start + shown.len + 0.5 : shown.start - 0.5 >= d ? shown.start - 0.5 - d : null;
+            if (at == null) continue;
+            try { await renderShot(shots[x].used, shots[x].usedFile, out, sh.frames, sh.index + 3, sh.dipIn, sh.dipOut, at, null, { beat: sh.beat, lead: sh.lead }); files[j] = out; sh.used = shots[x].used; } catch {}
         }
-        if (!files[j]) await ff(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=${FPS}`, '-frames:v', String(shots[j].frames), '-vf', NORM, ...ENC, out]);
+        if (files[j]) continue;
+        const prev = j - 1, next = j + 1;
+        try {
+            if (prev >= 0 && files[prev] && files[prev] !== 'merged' && shots[prev].used && !shots[prev].beat && !sh.lead) {
+                await again(prev, shots[prev].frames + sh.frames, { beat: sh.beat ? { ...sh.beat, at: sh.beat.at + shots[prev].frames / FPS } : undefined, dipOut: sh.dipOut });
+                shots[prev].frames += sh.frames; files[j] = 'merged'; log(`  кадър ${sh.index + 1}: предишният продължава`); continue;
+            }
+            if (next < shots.length && files[next] && files[next] !== 'merged' && shots[next].used && !sh.beat) {
+                await again(next, shots[next].frames + sh.frames, { lead: sh.lead, dipIn: sh.dipIn, beat: shots[next].beat ? { ...shots[next].beat, at: shots[next].beat.at + d } : undefined, label: null });
+                shots[next].frames += sh.frames; files[j] = 'merged'; log(`  кадър ${sh.index + 1}: следващият започва по-рано`); continue;
+            }
+        } catch (e) { log(`  кадър ${sh.index + 1}: ${e.message}`); }
+        await ff(['-f', 'lavfi', '-i', `color=c=0x14171c:s=${W}x${H}:r=${FPS}`, '-frames:v', String(sh.frames), '-vf', `vignette=PI/4${sh.lead ? `,fade=t=in:st=0:d=${sh.lead}` : ''},${NORM}`, ...ENC, out]);
         files[j] = out;
     }
+    files.splice(0, files.length, ...files.filter((f) => f !== 'merged'));
     const list = join(work, 'list.txt');
     writeFileSync(list, files.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join('\n'));
     const part = join(dir, `part-${k}.mp4`);
