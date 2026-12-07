@@ -808,13 +808,13 @@ async function noStranger(s) {
 // A person's pictures: only those where they are the ONE person (a portrait, or plainly the only
 // one): a test put "Andrew Carnegie" over a photo of three men, and showed him lost in a crowd —
 // the file names said nothing of it. One request per person; no answer: the main image only.
-const ONE_PERSON = `You check pictures for a documentary. For each numbered picture say whether it shows exactly ONE person clearly as its subject (a portrait, or one person plainly alone in the frame). Pictures with two or more people, a crowd, a group, or where the person is small or hard to make out do not pass. Return only JSON: {"one": [numbers that pass]}`;
+const ONE_PERSON = `You check pictures for a documentary. For each numbered picture say whether it shows exactly ONE person clearly as its subject (a portrait, or one person plainly alone in the frame). Pictures with two or more people, a crowd, a group, or where the person is small or hard to make out do not pass; nor one whose file name says it shows someone else (his wife, his son, a namesake) or plainly cannot be them (a woman for a man, a child for a grown man, an era that does not fit). Return only JSON: {"one": [numbers that pass]}`;
 async function onlyThem(items, who) {
     const shown = (await Promise.all(items.slice(0, 10).map(async (c) => { const t = c.thumb ? await thumbOf(c.thumb) : null; return t && { c, t }; }))).filter(Boolean);
     if (!shown.length) return items.filter((c) => c.main);
     try {
         const parts = [{ text: `The person: ${who}.` }];
-        shown.forEach(({ t }, k) => parts.push({ text: `${k + 1}:` }, { inline_data: { mime_type: t.mime, data: t.data } }));
+        shown.forEach(({ c, t }, k) => parts.push({ text: `${k + 1}: (file "${String(c.title || '').replace(/^File:/, '').slice(0, 120)}")` }, { inline_data: { mime_type: t.mime, data: t.data } }));
         const j = (await ask({ task: 'look', system: ONE_PERSON, parts, json: true, maxTokens: 1024, what: `портрети: ${who}` })).json;
         const ok = new Set((Array.isArray(j?.one) ? j.one : []).map((n) => shown[Number(n) - 1]?.c).filter(Boolean));
         return items.filter((c) => ok.has(c));
@@ -909,7 +909,9 @@ async function exactPictures() {
             if (s.subject.type === 'person') await noStranger(s);
             continue;
         }
-        const shotsN = Math.max(1, Math.ceil((s.end - s.start) / MAX_SHOT));
+        // (as many as the scene has shots — the same count the long-scene split below makes: a picture
+        // kept for a shot that is never made is lost to the later scenes of the same person)
+        const shotsN = s.end - s.start > MAX_SHOT * 1.3 ? Math.ceil((s.end - s.start) / MAX_SHOT) : 1;
         const mine = fresh.slice(0, shotsN).map((c) => ({ ...c, score: 9, why: `точно: ${e.label}` }));
         mine.forEach((c) => shownAt.set(c.id, s.start));
         if (s.assets[0]) used.delete(s.assets[0].id);

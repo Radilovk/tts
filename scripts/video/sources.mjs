@@ -583,10 +583,13 @@ async function resolveEntity(name, hint) {
 // The last way when Wikidata cannot be reached at all: Commons searched by the name itself — files
 // named after the thing (a person: only files with the surname, never a group; checked again by the
 // vision model, make-video.mjs onlyThem). No years, no places of work.
+// a file named with a person that is not a picture of them alone: a group, a relative, a place
+// named after them, their grave or house
+const NOT_HIM = / and | with |\b(group|meeting|celebration|conference|family|members|team|visit|ceremony|party|wife|husband|widow|son|daughter|mother|father|brother|sister|grave|tomb|house|home|birthplace|statue|memorial|plaque|signature|autograph|near|street|school|park)\b/i;
 async function byNameOnCommons(name, type) {
     const items = (await commonsFiles({ generator: 'search', gsrsearch: `"${name}" filetype:bitmap`, gsrnamespace: '6', gsrlimit: '20' }, 'photo').catch(() => []))
         .filter((c) => String(c.title).toLowerCase().includes(name.toLowerCase().split(/\s+/).pop()))
-        .filter((c) => type !== 'person' || !/ and | with |\b(group|meeting|celebration|conference|family|members|team|visit|ceremony|party)\b/i.test(c.title));
+        .filter((c) => type !== 'person' || !NOT_HIM.test(c.title));
     return { id: '', label: name, description: '', names: {}, years: '', items: items.map((c) => ({ ...c, byName: true })), related: [], makers: [], via: 'commons' };
 }
 async function entityMediaNow(name, hint, type) {
@@ -630,6 +633,15 @@ async function entityMediaNow(name, hint, type) {
     if (type === 'person') {
         const surname = String(nameOf(e.labels) || name).split(/\s+/).pop().toLowerCase();
         items = items.filter((c) => c.main || (String(c.title).toLowerCase().includes(surname) && !/ and | with |\b(group|meeting|celebration|conference|family|members|team|visit|ceremony)\b/i.test(c.title)));
+        // few pictures for a film that returns to them again and again (each return wants another
+        // one, never the same): the files on Commons named with their full name, not yet tied to
+        // the item (the vision check in make-video still keeps only those where they are alone)
+        if (items.length < 6) {
+            const full = String(nameOf(e.labels) || name).toLowerCase().split(/\s+/).filter((w) => w.length > 1);
+            const more = (await byNameOnCommons(nameOf(e.labels) || name, type).catch(() => ({ items: [] }))).items
+                .filter((c) => full.every((w) => String(c.title).toLowerCase().replace(/[_-]/g, ' ').includes(w)) && !items.some((x) => x.id === c.id));
+            items.push(...more.slice(0, 8).map((c) => ({ ...c, entity: id, main: false })));
+        }
         // no picture of them: the places of their work, which are real and theirs (employer P108,
         // university P69) — shown instead of a stranger
         if (!items.length) {
