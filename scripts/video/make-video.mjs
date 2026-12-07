@@ -9,6 +9,8 @@
 //                      (така GitHub Actions рендира на няколко машини наведнъж)
 //   --shards N         при пълен локален ход: на колко части да се рендира (по подразбиране 1)
 //   --stage script     само текстът по темата → <out>/script.txt (+ script-title.txt) — за одобрение преди видеото
+//   --stage footage    само подборът на кадри за даден текст (без писане, без глас, без рендиране) →
+//                      <out>/footage-*.jpg + scenes.json — евтина проверка на кадрите (~10–20× по-евтино от видео)
 //   --category health|science|politics|politics-bg   темата (правила за писане, езици за дублаж)
 //
 // Keys (environment / GitHub secrets): GEMINI_API_KEY (voice, writing, scenes); GEMINI_FREE_KEY,
@@ -277,7 +279,8 @@ const cache = {
     },
     put: async (k, pcm) => writeFileSync(join(cacheDir, `${k}.pcm`), Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength)),
 };
-const voiceDone = (async () => {
+const FOOTAGE_ONLY = opt.stage === 'footage';
+const voiceDone = FOOTAGE_ONLY ? Promise.resolve() : (async () => {
     const parts = new Array(blocks.length);
     let n = 0;
     await pool(blocks, 8, async (block, b) => {
@@ -923,6 +926,62 @@ for (const s of scenes) {
     }
     cuts.push(s.end);
     sets.forEach((assets, k) => shots.push({ ...s, start: cuts[k], end: cuts[k + 1], assets, paraStart: k === 0 && sentences[s.from].paraStart, label: k === 0 ? s.label || null : null }));
+}
+
+// No picture twice in one film: a repeat looks like a mistake (a test showed the same blood-pressure
+// monitor in two shots in a row, the same clip again a minute later). Each shot takes the first of
+// its own pictures not shown yet, else an unused one of its scene's other candidates. Only the exact
+// thing may come back (the same portrait when the story returns to that person) and a name card.
+{
+    const keyOf = (a) => a.page || a.url || a.id;
+    const seen = new Set();
+    let moved = 0, left = 0;
+    for (const sh of shots) {
+        const fresh = sh.assets.filter((a) => a.exact || !seen.has(keyOf(a)));
+        if (fresh[0] && fresh[0] !== sh.assets[0]) moved++;
+        if (fresh.length) sh.assets = fresh;
+        else {
+            const alt = [...(sh.shortlist || []), ...(sh.clips || [])].find((a) => (a.url || a.resolve) && !seen.has(keyOf(a)) && !(sh.stranger && a.kind !== 'card'));
+            if (alt) { sh.assets = [alt]; moved++; } else left++;
+        }
+        if (sh.assets[0]) seen.add(keyOf(sh.assets[0]));
+    }
+    if (moved || left) log(`Без повторения: сменени ${moved} кадъра${left ? `, ${left} без друг избор` : ''}`);
+}
+
+// --stage footage: only the choice of pictures, for a cheap look — a sheet of every shot's picture
+// (its thumbnail) with its time and, for the exact thing, its name; nothing is voiced or rendered
+if (FOOTAGE_ONLY) {
+    const { spawnSync } = await import('node:child_process');
+    const dir = join(OUT, 'footage-frames');
+    mkdirSync(dir, { recursive: true });
+    const FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
+    const esc = (t) => String(t).replace(/[\\:',;\[\]%]/g, '\\$&');
+    let k = 0;
+    for (const sh of shots) {
+        const a = sh.assets[0];
+        const f = join(dir, `f-${String(k++).padStart(4, '0')}.jpg`);
+        const t = a?.thumb ? await thumbOf(a.thumb) : null;
+        const tag = `${Math.floor(sh.start / 60)}:${String(Math.floor(sh.start % 60)).padStart(2, '0')}${sh.label ? ` ${sh.label.name}` : ''}${a?.exact ? ' ✓' : ''}${a?.kind === 'card' ? ' [карта]' : ''}`;
+        const src = join(dir, 'src');
+        if (t) writeFileSync(src, Buffer.from(t.data, 'base64'));
+        const input = t ? ['-i', src] : ['-f', 'lavfi', '-i', 'color=c=0x14171c:s=384x216'];
+        spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...input, '-frames:v', '1', '-vf',
+            `scale=384:216:force_original_aspect_ratio=decrease,pad=384:216:(ow-iw)/2:(oh-ih)/2,drawtext=fontfile=${FONT}:text='${esc(tag)}':fontsize=18:fontcolor=yellow:box=1:boxcolor=black@0.6:x=4:y=4`, f]);
+    }
+    const files = (await import('node:fs')).readdirSync(dir).filter((x) => /^f-.*\.jpg$/.test(x)).sort();
+    for (let i = 0; i * 48 < files.length; i++) {
+        const list = join(dir, `l${i}.txt`);
+        writeFileSync(list, files.slice(i * 48, (i + 1) * 48).map((x) => `file '${join(dir, x)}'`).join('\n'));
+        const n = Math.min(48, files.length - i * 48);
+        spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-vf', `tile=6x${Math.ceil(n / 6)}:padding=4`, '-frames:v', '1', '-q:v', '4', join(OUT, `footage-${i + 1}.jpg`)]);
+    }
+    (await import('node:fs')).rmSync(dir, { recursive: true, force: true });
+    writeFileSync(join(OUT, 'scenes.json'), JSON.stringify(shots.map((s) => ({ start: s.start, end: s.end, text: s.text, visual: s.visual, subject: s.subject || null, label: s.label || null, assets: s.assets.slice(0, 3).map((a) => ({ kind: a.kind, page: a.page, source: a.source, exact: !!a.exact })) })), null, 2));
+    log(`Проверка на кадрите: ${shots.length} кадъра, ${shots.filter((s) => s.assets[0]?.exact).length} точни → ${OUT}/footage-*.jpg`);
+    log(`Цена (платен ключ): ${(spend.text + spend.voice).toFixed(2)} $`);
+    writeFileSync(join(OUT, 'cost.txt'), `${(spend.text + spend.voice).toFixed(3)}\n`);
+    process.exit(0);
 }
 
 // ---------- 5. the plan, captions; then rendering ----------

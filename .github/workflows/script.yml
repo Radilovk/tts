@@ -4,6 +4,9 @@ name: Script
 # judge a script cheaply. Start it from Actions → "Script", or with a request file
 # video/scripts/<name>.json committed to a claude/ branch: {"topic": "…", "max_chars": 12000,
 # "category": "science"}. The script is in the run's summary and artifact.
+# A cheap check of the FOOTAGE for a given text (no writing, no voice, no render — the pictures
+# the film would show, as contact sheets footage-*.jpg in the artifact): a request file with
+# {"footage_text": "video/scripts/<file>.txt", "max_chars": 6000, "category": "science"}.
 
 on:
   workflow_dispatch:
@@ -14,6 +17,7 @@ on:
   push:
     branches: ['claude/**']
     paths: ['video/scripts/*.json']
+    # (the text of a footage check sits next to it: video/scripts/<file>.txt)
 
 permissions:
   contents: read
@@ -44,6 +48,12 @@ jobs:
             cp "$f" req/r.json
           fi
           cat req/r.json
+      - name: Tools for the footage check
+        run: |
+          if grep -q footage_text req/r.json; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+            npm install --no-save --no-package-lock --no-audit --no-fund --prefix scripts/video @huggingface/transformers@4 > /dev/null
+          fi
       - name: Write
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -51,11 +61,17 @@ jobs:
         run: |
           node -e '
             const r = JSON.parse(require("fs").readFileSync("req/r.json", "utf8"));
-            const a = ["scripts/video/make-video.mjs", "--topic", r.topic, "--max-chars", String(r.max_chars || 12000), "--category", r.category || "science", "--lang", "bg", "--stage", "script", "--out", "out"];
+            const a = r.footage_text
+              ? ["scripts/video/make-video.mjs", r.footage_text, "--stage", "footage", "--no-review", "--fast", "--max-chars", String(r.max_chars || 6000), "--category", r.category || "science", "--lang", "bg", "--out", "out", ...(r.title ? ["--title", r.title] : [])]
+              : ["scripts/video/make-video.mjs", "--topic", r.topic, "--max-chars", String(r.max_chars || 12000), "--category", r.category || "science", "--lang", "bg", "--stage", "script", "--out", "out"];
             const p = require("child_process").spawnSync("node", a, { stdio: "inherit" });
             process.exit(p.status ?? 1);'
-          { echo "## $(cat out/script-title.txt)"; echo; echo "$(wc -m < out/script.txt) знака · цена $(cat out/cost.txt) \$"; echo; cat out/script.txt; } >> "$GITHUB_STEP_SUMMARY"
-          echo "===== SCRIPT ====="; cat out/script-title.txt; cat out/script.txt; echo "===== SOURCES ====="; cat out/sources.json 2>/dev/null || true
+          if [ -f out/script.txt ]; then
+            { echo "## $(cat out/script-title.txt)"; echo; echo "$(wc -m < out/script.txt) знака · цена $(cat out/cost.txt) \$"; echo; cat out/script.txt; } >> "$GITHUB_STEP_SUMMARY"
+            echo "===== SCRIPT ====="; cat out/script-title.txt; cat out/script.txt; echo "===== SOURCES ====="; cat out/sources.json 2>/dev/null || true
+          else
+            echo "Проверка на кадрите · цена $(cat out/cost.txt 2>/dev/null) \$ · листовете са в артефакта (footage-*.jpg)" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
