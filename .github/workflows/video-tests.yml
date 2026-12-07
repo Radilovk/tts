@@ -21,6 +21,9 @@ jobs:
           node-version: 22
       - name: Syntax
         run: for f in scripts/video/*.mjs scripts/video/test/*.mjs; do node --check "$f" || exit 1; done
+      # mistakes the syntax check cannot see (a name used before it is defined crashed a footage check)
+      - name: Lint
+        run: npx -y eslint@9 --no-config-lookup --rule '{"no-use-before-define":["error",{"functions":false,"classes":false,"variables":false}],"no-dupe-keys":"error","no-unreachable":"error","no-self-assign":"error","no-const-assign":"error","no-redeclare":"error"}' --parser-options ecmaVersion:2025 --parser-options sourceType:module scripts/video/*.mjs scripts/video/test/*.mjs
       - name: Rules (and the 400-film simulation)
         run: node --test scripts/video/test/rules.test.mjs
       - name: ffmpeg
