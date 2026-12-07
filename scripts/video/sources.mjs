@@ -45,7 +45,13 @@ async function getJson(url, headers = {}) {
         const r = await fetch(url, { headers: { 'User-Agent': UA, ...headers }, signal: AbortSignal.timeout(20000) });
         if (r.status === 429) { await sleep(5000 * (i + 1)); continue; }
         if (!r.ok) throw new Error(`${new URL(url).host}: HTTP ${r.status}`);
-        return r.json();
+        const j = await r.json();
+        // Wikimedia says "too busy" with a 200 and an error in the body (a check lost Andrew Carnegie's
+        // portraits to one: an empty answer read as "no such person") — wait and ask again
+        const code = String(j?.error?.code || '');
+        if (/busy|ratelimit|maxlag|toomany|overload|readonly/i.test(code)) { await sleep((process.env.REPLAY === 'replay' ? 50 : 4000) * (i + 1)); continue; }
+        if (code) throw new Error(`${new URL(url).host}: ${code}`);
+        return j;
     }
     throw new Error(`${new URL(url).host}: лимит на заявките`);
 }
@@ -493,9 +499,11 @@ const NOT_A_PICTURE = /\b(map|maps|karte|carte|mapa|newspaper|daily|gazette|jour
 const NOT_THE_THING = /\b(edition|disambiguation|family name|given name|surname|scholarly article|wikimedia (list|category|template))\b/i;
 const titlesParam = (names) => ({ titles: names.map((n) => `File:${n}`).join('|') });
 const entityCache = new Map();
+// names whose lookup FAILED (a network or service error — not "no such thing"): the run reports them
+export const entityErrors = new Set();
 export function entityMedia(name, hint = '', log = () => {}, type = '') {
     const k = `${name}|${hint}|${type}`.toLowerCase();
-    if (!entityCache.has(k)) entityCache.set(k, entityMediaNow(name, hint, type).catch((e) => { log(`  Wikidata (${name}): ${e.message}`); return null; }));
+    if (!entityCache.has(k)) entityCache.set(k, entityMediaNow(name, hint, type).catch((e) => { log(`  Wikidata (${name}): ${e.message}`); entityErrors.add(name); return null; }));
     return entityCache.get(k);
 }
 // Names from Wikidata labels. Wikidata moved most people's names to the "mul" (multilingual) label: an

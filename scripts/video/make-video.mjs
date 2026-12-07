@@ -48,7 +48,7 @@ const { findPauses, alignSentences } = await import('../../js/align.js');
 const { setWriterLog, writeNarration, editForVoice, leftovers, generate, parseJson, SPOKEN_RULES, setUsageHook } = await import('../../js/writer.js');
 const { geminiCost } = await import('../../js/engines.js');
 const { SCENARIO } = await import('../../js/scenario.js');
-const { searchAll, pixabay, entityMedia } = await import('./sources.mjs');
+const { searchAll, pixabay, entityMedia, entityErrors } = await import('./sources.mjs');
 const { ask, setLlmLog, llmStats } = await import('./llm.mjs');
 const { rankByClip, textSims, imageSim } = await import('./clip.mjs');
 const SUBJECT_TYPES = /^(person|place|building|object|artwork|book|event|organisation|organization|species)$/;
@@ -918,6 +918,7 @@ async function exactPictures() {
         exactOf.set(s, mine.slice(1));
         n++;
     }
+    if (entityErrors.size) log(`ВНИМАНИЕ: Wikidata не отговори за ${[...entityErrors].join(', ')} — показани без своя снимка поради грешка, не защото няма`);
     log(`Точни кадри: ${n} от ${named.length} сцени с конкретен обект (${subjects.length} обекта, ${Math.round((Date.now() - t) / 1000)} с)${none.length ? ` — без свободна снимка: ${[...new Set(none)].join(', ')}` : ''}`);
 }
 await exactPictures();
