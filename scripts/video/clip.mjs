@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 // Local CLIP (OpenAI CLIP ViT-B/32, quantized ONNX via @huggingface/transformers): ranks every
 // candidate frame against the English description of the scene, on the CPU of the runner, for
 // free (~3 s to load, a few ms per picture). The vision model then looks only at the best few.
@@ -25,6 +28,36 @@ async function load(log) {
 }
 
 const unit = (v) => { const n = Math.hypot(...v) || 1; return v.map((x) => x / n); };
+
+// A recorded or replayed run (scripts/video/test/replay.mjs) keeps CLIP's embeddings with the network
+// answers: computed on another machine the numbers differ in the last digits, the ranking of near
+// ties changes, and the replay then asks the models about other pictures than the recording did.
+const REC = process.env.REPLAY && process.env.REPLAY_DIR ? join(process.env.REPLAY_DIR, 'clip') : null;
+if (REC) mkdirSync(REC, { recursive: true });
+const recFile = (kind, data) => join(REC, `${kind}-${createHash('sha256').update(data).digest('hex').slice(0, 32)}.json`);
+async function cached(kind, keys, compute) {
+    if (!REC) return compute(keys.map((_, i) => i));
+    const out = keys.map((k) => { const f = recFile(kind, k); return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null; });
+    const miss = out.map((v, i) => (v ? -1 : i)).filter((i) => i >= 0);
+    if (miss.length) {
+        const got = await compute(miss);
+        miss.forEach((i, k) => { out[i] = got[k]; if (got[k]) writeFileSync(recFile(kind, keys[i]), JSON.stringify(got[k].map((x) => Math.round(x * 1e6) / 1e6))); });
+    }
+    return out;
+}
+// unit text embeddings of texts; unit image embeddings of pictures (Buffers) — null for one that cannot be read
+async function textEmbeds(m, texts) {
+    return cached('t', texts, async (idx) => (await m.text(m.tok(idx.map((i) => texts[i]), { padding: true, truncation: true }))).text_embeds.tolist().map(unit));
+}
+async function imageEmbeds(m, bufs) {
+    return cached('i', bufs, async (idx) => {
+        const imgs = [], ok = [];
+        for (const i of idx) { try { imgs.push(await m.t.RawImage.fromBlob(new Blob([bufs[i]]))); ok.push(i); } catch {} }
+        const res = idx.map(() => null);
+        if (imgs.length) (await m.vis(await m.proc(imgs))).image_embeds.tolist().forEach((v, k) => { res[idx.indexOf(ok[k])] = unit(v); });
+        return res;
+    });
+}
 const embCache = new Map();     // thumb URL → embedding (a candidate can come back for another scene)
 
 // → the same items with `.clip` (cosine similarity), best first; or null when CLIP is unavailable
@@ -32,18 +65,11 @@ const embCache = new Map();     // thumb URL → embedding (a candidate can come
 export async function rankByClip(description, items, log = () => {}) {
     const m = await load(log);
     if (!m || !items.length) return null;
-    const { text_embeds } = await m.text(m.tok([description], { padding: true, truncation: true }));
-    const q = unit(text_embeds.tolist()[0]);
+    const q = (await textEmbeds(m, [description]))[0];
     const todo = items.filter((it) => !embCache.has(it.thumbUrl));
     for (let i = 0; i < todo.length; i += 16) {
         const batch = todo.slice(i, i + 16);
-        const imgs = [], ok = [];
-        for (const it of batch) {
-            try { imgs.push(await m.t.RawImage.fromBlob(new Blob([Buffer.from(it.data, 'base64')]))); ok.push(it); } catch {}
-        }
-        if (!imgs.length) continue;
-        const { image_embeds } = await m.vis(await m.proc(imgs));
-        image_embeds.tolist().forEach((v, k) => embCache.set(ok[k].thumbUrl, unit(v)));
+        (await imageEmbeds(m, batch.map((it) => Buffer.from(it.data, 'base64')))).forEach((v, k) => { if (v) embCache.set(batch[k].thumbUrl, v); });
     }
     return items.filter((it) => embCache.has(it.thumbUrl))
         .map((it) => ({ ...it, clip: embCache.get(it.thumbUrl).reduce((a, x, k) => a + x * q[k], 0) }))
@@ -61,13 +87,12 @@ const JUNK_MARGIN = 0.05;
 export async function looksLikeJunk(frames, visual, log = () => {}) {
     const m = await load(log);
     if (!m || !frames.length) return null;
-    if (!junkEmb) junkEmb = (await m.text(m.tok(JUNK, { padding: true, truncation: true }))).text_embeds.tolist().map(unit);
-    const want = unit((await m.text(m.tok([visual], { padding: true, truncation: true }))).text_embeds.tolist()[0]);
-    const imgs = [];
-    for (const f of frames) { try { imgs.push(await m.t.RawImage.fromBlob(new Blob([f]))); } catch {} }
-    if (!imgs.length) return null;
+    if (!junkEmb) junkEmb = await textEmbeds(m, JUNK);
+    const want = (await textEmbeds(m, [visual]))[0];
+    const embs = (await imageEmbeds(m, frames.map((f) => Buffer.from(f)))).filter(Boolean);
+    if (!embs.length) return null;
     const dot = (a, b) => a.reduce((s, x, k) => s + x * b[k], 0);
-    return (await m.vis(await m.proc(imgs))).image_embeds.tolist().map(unit)
+    return embs
         .some((v) => { const m2 = Math.max(...junkEmb.map((j) => dot(v, j))) - dot(v, want); return m2 > JUNK_MARGIN; });
 }
 
@@ -80,12 +105,11 @@ let blankEmb = null;
 export async function looksBlank(frames, log = () => {}) {
     const m = await load(log);
     if (!m || !frames.length) return null;
-    if (!blankEmb) blankEmb = (await m.text(m.tok([...BLANK, 'a photo of a real scene'], { padding: true, truncation: true }))).text_embeds.tolist().map(unit);
-    const imgs = [];
-    for (const f of frames) { try { imgs.push(await m.t.RawImage.fromBlob(new Blob([f]))); } catch {} }
-    if (!imgs.length) return null;
+    if (!blankEmb) blankEmb = await textEmbeds(m, [...BLANK, 'a photo of a real scene']);
+    const embs = (await imageEmbeds(m, frames.map((f) => Buffer.from(f)))).filter(Boolean);
+    if (!embs.length) return null;
     const dot = (a, b) => a.reduce((s, x, k) => s + x * b[k], 0);
-    return (await m.vis(await m.proc(imgs))).image_embeds.tolist().map(unit)
+    return embs
         .every((v) => Math.max(dot(v, blankEmb[0]), dot(v, blankEmb[1])) - dot(v, blankEmb[2]) > 0.006);
 }
 
@@ -94,7 +118,7 @@ export async function looksBlank(frames, log = () => {}) {
 export async function textSims(texts, items, log = () => {}) {
     const m = await load(log);
     if (!m) return null;
-    const T = (await m.text(m.tok(texts, { padding: true, truncation: true }))).text_embeds.tolist().map(unit);
+    const T = await textEmbeds(m, texts);
     return items.map((it) => {
         const v = embCache.get(it.thumbUrl || it.thumb);
         return v ? T.map((t) => t.reduce((s, x, k) => s + x * v[k], 0)) : T.map(() => 0);

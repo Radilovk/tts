@@ -823,7 +823,7 @@ async function exactPictures() {
     const t = Date.now();
     const subjects = [...new Map(named.map((s) => [s.subject.name.toLowerCase(), s.subject])).values()];
     const found = new Map();
-    await pool(subjects, 4, async (sub) => {
+    const prep = async (sub) => {
         const e = await entityMedia(sub.name, sub.hint, log, sub.type);
         if (!e?.items.length) { found.set(sub.name.toLowerCase(), e); return; }
         // the main picture (chosen by the editors) first; the files that only "depict" it (a crowd
@@ -835,7 +835,29 @@ async function exactPictures() {
         let items = [...main, ...good];
         if (sub.type === 'person' && items.length) items = await onlyThem(items, e.label);
         found.set(sub.name.toLowerCase(), { ...e, items });
+    };
+    await pool(subjects, 4, prep);
+    // a thing with no free picture of its own: its maker's portrait (the author of the book), and
+    // its scenes become his — with his name on the screen, over his picture
+    const viaMaker = new Map();
+    await pool(subjects.filter((sub) => sub.type !== 'person' && !found.get(sub.name.toLowerCase())?.items?.length && found.get(sub.name.toLowerCase())?.makers?.length), 2, async (sub) => {
+        const m = found.get(sub.name.toLowerCase()).makers[0];
+        const msub = { name: m.en, hint: '', type: 'person', label: m.labels[LANG] || m.en, role: '' };
+        if (!found.has(msub.name.toLowerCase())) await prep(msub);
+        if (found.get(msub.name.toLowerCase())?.items?.length) viaMaker.set(sub.name.toLowerCase(), msub);
     });
+    for (const s of named) {
+        const msub = viaMaker.get(s.subject.name.toLowerCase());
+        if (msub) { const same = named.find((x) => x.subject.name.toLowerCase() === msub.name.toLowerCase())?.subject; s.subject = same || msub; }
+    }
+    if (viaMaker.size) log(`Без своя снимка — авторът им: ${[...viaMaker.entries()].map(([k, m]) => `${k} → ${m.label}`).join(', ')}`);
+    // a person's name as the viewer should read it: the fullest form the narration uses ("Наполеон
+    // Хил", not the later "Хил"), else the name in the film's language from Wikidata
+    const fullName = (sub) => {
+        const forms = named.filter((x) => x.subject.name.toLowerCase() === sub.name.toLowerCase()).map((x) => x.subject.label || '').sort((a, b) => b.split(/\s+/).length - a.split(/\s+/).length || b.length - a.length);
+        const wd = found.get(sub.name.toLowerCase())?.names?.[LANG];
+        return forms[0] && (forms[0].split(/\s+/).length > 1 || !wd) ? forms[0] : wd || forms[0] || '';
+    };
     const shownAt = new Map();      // picture → when it was last shown (s)
     const named1 = new Set();
     let n = 0;
@@ -849,7 +871,7 @@ async function exactPictures() {
         if (list.length && s.subject.type === 'person' && !named1.has(s.subject.name.toLowerCase())) {
             named1.add(s.subject.name.toLowerCase());
             const years = /–/.test(e?.years || '') ? e.years : '';
-            const name = s.subject.label || '';
+            const name = fullName(s.subject);
             if (name) s.label = { name, role: [s.subject.role, years].filter(Boolean).join(' · ') };
         }
         if (!list.length) {

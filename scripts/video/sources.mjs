@@ -498,15 +498,20 @@ export function entityMedia(name, hint = '', log = () => {}, type = '') {
     if (!entityCache.has(k)) entityCache.set(k, entityMediaNow(name, hint, type).catch((e) => { log(`  Wikidata (${name}): ${e.message}`); return null; }));
     return entityCache.get(k);
 }
+// Names from Wikidata labels. Wikidata moved most people's names to the "mul" (multilingual) label: an
+// English label is often missing now (Napoleon Hill has only "mul", "bg", "es") — "mul" stands in for
+// every language that has no label of its own
+const nameOf = (labels, lang = 'en') => labels?.[lang]?.value || labels?.mul?.value || labels?.en?.value || '';
+const names = (labels) => Object.fromEntries(['en', 'bg', 'de', 'es', 'fr'].map((l) => [l, nameOf(labels, l)]).filter(([, v]) => v));
 // The main image of other Wikidata items (a person's university or employer)
 async function mainImages(ids) {
     if (!ids.length) return [];
-    const d = await getJson(`${WD}/w/api.php?${new URLSearchParams({ action: 'wbgetentities', format: 'json', ids: ids.slice(0, 6).join('|'), props: 'claims|labels', languages: 'en|bg|de|es|fr' })}`);
+    const d = await getJson(`${WD}/w/api.php?${new URLSearchParams({ action: 'wbgetentities', format: 'json', ids: ids.slice(0, 6).join('|'), props: 'claims|labels', languages: 'en|mul|bg|de|es|fr' })}`);
     // each picture keeps the name of the place it shows (for the words on screen: the place's name, not the person's)
     const byFile = new Map();
     for (const e of Object.values(d.entities || {})) {
         const f = e.claims?.P18?.[0]?.mainsnak?.datavalue?.value;
-        if (f) byFile.set(`File:${f}`.replace(/_/g, ' '), Object.fromEntries(Object.entries(e.labels || {}).map(([l, v]) => [l, v.value])));
+        if (f) byFile.set(`File:${f}`.replace(/_/g, ' '), names(e.labels));
     }
     if (!byFile.size) return [];
     const files = await commonsFiles(titlesParam([...byFile.keys()].map((t) => t.slice(5))), 'photo', true).catch(() => []);
@@ -551,7 +556,7 @@ async function entityMediaNow(name, hint, type) {
     // one is he?)
     let related = [];
     if (type === 'person') {
-        const surname = String(e.labels?.en?.value || name).split(/\s+/).pop().toLowerCase();
+        const surname = String(nameOf(e.labels) || name).split(/\s+/).pop().toLowerCase();
         items = items.filter((c) => c.main || (String(c.title).toLowerCase().includes(surname) && !/ and | with |\b(group|meeting|celebration|conference|family|members|team|visit|ceremony)\b/i.test(c.title)));
         // no picture of them: the places of their work, which are real and theirs (employer P108,
         // university P69) — shown instead of a stranger
@@ -560,8 +565,21 @@ async function entityMediaNow(name, hint, type) {
             related = (await mainImages(ids).catch(() => [])).map((c) => ({ ...c, entity: id, related: true }));
         }
     }
+    // A thing with no free picture of its own (a book still under copyright, a lost painting): the
+    // person who made it — author P50, creator P170, architect P84, discoverer or inventor P61 — so
+    // the film shows HIM, the real maker, not a similar-looking other book (a test showed "an old
+    // book" for "Think and Grow Rich"; Napoleon Hill's portrait is free)
+    let makers = [];
+    if (type !== 'person' && !items.length) {
+        const ids = [...val('P50'), ...val('P170'), ...val('P84'), ...val('P61')].map((v) => v.id).filter(Boolean).slice(0, 3);
+        if (ids.length) {
+            const got = await Promise.all(ids.map((m) => getJson(`${WD}/wiki/Special:EntityData/${m}.json`).then((d) => d.entities?.[m]).catch(() => null)));
+            makers = got.filter((m) => nameOf(m?.labels)).map((m) => ({ id: m.id, en: nameOf(m.labels), labels: names(m.labels) }));
+        }
+    }
     return {
-        id, label: e.labels?.en?.value || name, description: e.descriptions?.en?.value || pick.h.description || '',
-        years: born ? `${born}${died ? `–${died}` : ''}` : '', items, related,
+        id, label: nameOf(e.labels) || name, description: e.descriptions?.en?.value || pick.h.description || '',
+        names: names(e.labels),
+        years: born ? `${born}${died ? `–${died}` : ''}` : '', items, related, makers,
     };
 }

@@ -16,13 +16,14 @@ import { join, resolve } from 'node:path';
 const MODE = process.env.REPLAY;
 const DIR = resolve(process.env.REPLAY_DIR || 'cassette');
 const PASS = /(^|\.)huggingface\.co$|(^|\.)hf\.co$|cdn-lfs|api\.github\.com$|workers\.dev$/;
+const PAID = /googleapis\.com$|openrouter\.ai$|cloudflare\.com$|pixabay\.com$|pexels\.com$/;
 const SECRET = /^(key|api_key|apikey|wskey|token|access_token|client_secret)$/i;
 const KEY_ENV = /_(API_KEY|KEY|TOKEN|ACCOUNT_ID)$|^GEMINI_/;
 
 if (MODE === 'record' || MODE === 'replay') {
     mkdirSync(DIR, { recursive: true });
     const real = globalThis.fetch;
-    const stats = { hit: 0, miss: 0, saved: 0, pass: 0, misses: [] };
+    const stats = { hit: 0, miss: 0, saved: 0, pass: 0, live: 0, misses: [] };
     const metaFile = join(DIR, 'meta.json');
     if (MODE === 'record') writeFileSync(metaFile, JSON.stringify({ date: new Date().toISOString(), argv: [process.argv[1], ...process.argv.slice(2)].map((x) => x.replace(process.cwd() + '/', '')), keys: Object.keys(process.env).filter((k) => KEY_ENV.test(k) && process.env[k]) }, null, 1));
     else if (existsSync(metaFile)) for (const k of JSON.parse(readFileSync(metaFile, 'utf8')).keys || []) process.env[k] ||= 'replay';
@@ -39,6 +40,9 @@ if (MODE === 'record' || MODE === 'replay') {
         const { url, id } = await idOf(input, init);
         const file = join(DIR, `${id}.json`);
         if (MODE === 'replay') {
+            // (REPLAY_LIVE_FREE: an answer the recording lacks may come live from a free source —
+            // Wikidata, Commons, the archives — never from a model or a paid search: nothing is paid for)
+            if (!existsSync(file) && process.env.REPLAY_LIVE_FREE && !PAID.test(url.host)) { stats.live++; return real(input, init); }
             if (!existsSync(file)) { stats.miss++; if (stats.misses.length < 20) stats.misses.push(`${init.method || 'GET'} ${url.href.slice(0, 120)}`); throw new Error(`replay: няма запис за ${url.host}`); }
             stats.hit++;
             const r = JSON.parse(readFileSync(file, 'utf8'));
@@ -51,7 +55,7 @@ if (MODE === 'record' || MODE === 'replay') {
         return new Response(res.status === 204 || res.status === 304 ? null : buf, { status: res.status, statusText: res.statusText, headers });
     };
     process.on('exit', () => {
-        const line = MODE === 'record' ? `Запис на мрежата: ${stats.saved} отговора → ${DIR}` : `Повторение: ${stats.hit} от записа, ${stats.miss} липсващи${stats.misses.length ? `:\n  ${stats.misses.join('\n  ')}` : ''}`;
+        const line = MODE === 'record' ? `Запис на мрежата: ${stats.saved} отговора → ${DIR}` : `Повторение: ${stats.hit} от записа${stats.live ? `, ${stats.live} живо от безплатни източници` : ''}, ${stats.miss} липсващи${stats.misses.length ? `:\n  ${stats.misses.join('\n  ')}` : ''}`;
         console.log(`${line}${stats.pass ? ` (${stats.pass} без запис: модели)` : ''}`);
     });
 }
