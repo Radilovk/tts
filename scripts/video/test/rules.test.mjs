@@ -65,17 +65,22 @@ test('pause in the picture: split shot, freeze on the last word, lead-in, no sam
     assert.deepEqual(checkPlan({ plan }).errors, []);
 });
 
-test('no repeats: stock once, the exact thing may return, a stranger scene keeps its own', () => {
+test('no repeats: stock once, the exact thing once too, a stranger scene keeps its own', () => {
     const S = (...as) => ({ start: 0, assets: as, shortlist: [{ page: 'alt1', url: 'x', kind: 'video' }, { page: 'alt2', url: 'x', kind: 'video' }] });
     const st = (p) => ({ page: p, url: p, kind: 'video', score: 5 });
     const ex = (p) => ({ page: p, url: p, kind: 'photo', exact: true });
     const shots = [S(st('a')), S(st('a')), S(ex('P')), S(ex('P')), { ...S(st('a')), stranger: true }];
     shots.forEach((s, i) => { s.start = i * 50; });
     const r = noRepeat(shots);
-    // the stranger scene has nothing of its own left (never a shortlist picture that may show people):
-    // it is not shown twice — the shot before it holds on
-    assert.equal(r.left, 1);
-    assert.deepEqual(shots.map((s) => assetKey(s.assets[0])), ['a', 'alt1', 'P', 'P']);
+    // the stranger scene has nothing of its own left (never a shortlist picture that may show people),
+    // and the portrait's second shot has no other portrait (never its stock: it may show a stranger):
+    // neither is shown twice — the shot before each holds on
+    assert.equal(r.left, 2);
+    assert.deepEqual(shots.map((s) => assetKey(s.assets[0])), ['a', 'alt1', 'P']);
+    // another portrait of the same person: that one is shown
+    const two = [S(ex('P')), S(ex('P'), ex('P2'))];
+    noRepeat(two);
+    assert.deepEqual(two.map((s) => assetKey(s.assets[0])), ['P', 'P2']);
 });
 
 test('rhythm: three stills in a row → the middle one becomes an unused clip', () => {
@@ -107,14 +112,16 @@ test('the rule check catches each mistake a test film made', () => {
         shot(15, { page: 'stock2', url: 'u', kind: 'video' }),
         shot(20, { page: 'hill', url: 'u', kind: 'photo', exact: true }, { name: 'Наполеон Хил' }),
         shot(25, { page: 'stock3', url: 'u', kind: 'video' }),
+        shot(30, { page: 'hill', url: 'u', kind: 'photo', exact: true }),
     ], sentences: [{ text: 'Защо?', start: 0, pause: 2 }, { text: 'Да.', start: 8 }] };
-    plan.shots[5].frames = 132;
+    plan.shots[6].frames = 132; plan.total = 35.3;
     const { errors } = checkPlan({ plan });
     assert.ok(errors.some((e) => /Йотинген.*стоков/.test(e)));
     assert.ok(errors.some((e) => /Уадън.*карта/.test(e)));
     assert.ok(errors.some((e) => /повторен кадър/.test(e)));
     assert.ok(errors.some((e) => /няма ефект/.test(e)));
     assert.ok(!errors.some((e) => /Хил/.test(e)));
+    assert.ok(errors.some((e) => /същата точна снимка.*hill/.test(e)), 'the same portrait twice');
 });
 
 test('accent on screen: words only in a film with no other language; too long → reflection', () => {
@@ -158,6 +165,8 @@ test('simulation: 400 random films keep every rule', () => {
         }
         // random repeats and pictures from earlier films
         shots.forEach((s) => { if (rand() < 0.15 && pic) s.assets.unshift({ page: `p${Math.floor(rand() * pic)}`, url: 'u', kind: 'video', score: 9 }); });
+        // a person the story returns to: a few portraits, the same one asked for again and again
+        shots.forEach((s) => { if (rand() < 0.12) s.assets.unshift(...Array.from({ length: 1 + Math.floor(rand() * 2) }, () => ({ page: `portrait${Math.floor(rand() * 3)}`, url: 'u', kind: 'photo', exact: true }))); });
         const past = new Set(Array.from({ length: pic }, (_, i) => `p${i}`).filter(() => rand() < 0.3));
         placeBeats(shots, sentences);
         noRepeat(shots, { pastKeys: past, share: 0.15 });

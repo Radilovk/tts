@@ -51,11 +51,12 @@ export function placeBeats(shots, sentences) {
         // (a shot with no other picture is not split: the next shot starts earlier instead — the
         // same picture again right after the pause would look like a mistake)
         const others = [...sh.assets.slice(1), ...(sh.stranger ? [] : [...(sh.shortlist || []), ...(sh.clips || [])])].filter((a) => assetKey(a) !== assetKey(sh.assets[0]));
-        if (sh.end > back + 1.5 && (others.length || j + 1 >= shots.length)) {
-            shots.splice(j + 1, 0, { ...sh, start: back, assets: others.length ? [...sh.assets.slice(1), sh.assets[0]] : [...sh.assets], label: null, paraStart: false, beat: undefined, lead: undefined });
+        // (the film's last shot with no other picture: no pause there — the same picture would come back)
+        if (sh.end > back + 1.5 && others.length) {
+            shots.splice(j + 1, 0, { ...sh, start: back, assets: [...sh.assets.slice(1), sh.assets[0]], label: null, paraStart: false, beat: undefined, lead: undefined });
             sh.end = back;
         } else if (j + 1 < shots.length) { sh.end = back; shots[j + 1].start = back; }
-        else return;
+        else { x.skipped = x.pause; x.pause = 0; return; }   // the voice's silence stays, over a moving picture
         const nx = shots[j + 1];
         const lead = x.pauseStyle === 'accent' ? 0 : Math.min(0.8, x.pause * 0.4);
         if (lead) { sh.end = back - lead; nx.start = back - lead; nx.lead = lead; }
@@ -69,8 +70,8 @@ export function placeBeats(shots, sentences) {
 // ---------- no repeats ----------
 export const assetKey = (a) => a?.page || a?.url || a?.id || '';
 
-// No picture twice in one film (only the exact thing may come back — the same portrait when the
-// story returns to that person — and a name card). Pictures earlier films showed (pastKeys): at most
+// No picture twice in one film — the exact thing neither (when the story returns to a person: another
+// picture of them, or none; only a name card may come back). Pictures earlier films showed (pastKeys): at most
 // `share` of this film's stock shots; beyond it, or when a fresh picture is about as good, a fresh one.
 // A shot that speaks of a person with no picture (.stranger) takes only its own pictures (its
 // shortlist may show people). → { moved, left, fromPast, stock, pastMoved }
@@ -80,7 +81,10 @@ export function noRepeat(shots, { pastKeys = new Set(), share = 0.15 } = {}) {
     const stock = shots.filter((sh) => !sh.assets[0]?.exact).length;
     let pastLeft = Math.floor(stock * share);
     for (const sh of shots) {
-        let fresh = sh.assets.filter((a) => a.exact || !seen.has(assetKey(a)));
+        const card = (a) => a.kind === 'card';
+        // (a shot of the exact thing keeps to its exact pictures: its stock may show a stranger)
+        const mine = sh.assets[0]?.exact && !card(sh.assets[0]) ? sh.assets.filter((a) => a.exact) : sh.assets;
+        let fresh = mine.filter((a) => card(a) || !seen.has(assetKey(a)));
         if (pastKeys.size && fresh[0] && !fresh[0].exact && pastKeys.has(assetKey(fresh[0]))) {
             const pool = sh.stranger ? fresh : [...fresh, ...(sh.shortlist || []), ...(sh.clips || [])];
             const newer = pool.filter((a) => (a.url || a.resolve) && !a.exact && !seen.has(assetKey(a)) && !pastKeys.has(assetKey(a)));
@@ -91,7 +95,7 @@ export function noRepeat(shots, { pastKeys = new Set(), share = 0.15 } = {}) {
         if (fresh[0] && fresh[0] !== sh.assets[0]) moved++;
         if (fresh.length) sh.assets = fresh;
         else {
-            const alt = sh.stranger ? null : [...(sh.shortlist || []), ...(sh.clips || [])].find((a) => (a.url || a.resolve) && !seen.has(assetKey(a)));
+            const alt = sh.stranger || sh.assets[0]?.exact ? null : [...(sh.shortlist || []), ...(sh.clips || [])].find((a) => (a.url || a.resolve) && !seen.has(assetKey(a)));
             if (alt) { sh.assets = [alt]; moved++; } else left++;
         }
         if (sh.assets[0]) seen.add(assetKey(sh.assets[0]));
@@ -100,7 +104,7 @@ export function noRepeat(shots, { pastKeys = new Set(), share = 0.15 } = {}) {
     // after a pause, to the one after it — the pause's shot keeps its end where the voice returns)
     for (let i = shots.length - 1; i >= 0 && shots.length > 1; i--) {
         const sh = shots[i], a = sh.assets[0];
-        if (!a || a.exact || shots.findIndex((x) => x !== sh && x.assets[0] && assetKey(x.assets[0]) === assetKey(a)) < 0) continue;
+        if (!a || a.kind === 'card' || shots.findIndex((x) => x !== sh && x.assets[0] && assetKey(x.assets[0]) === assetKey(a)) < 0) continue;
         const prev = shots[i - 1], next = shots[i + 1];
         if (prev && !prev.beat && !sh.lead) { prev.end = sh.end; if (sh.beat) prev.beat = { ...sh.beat }; }
         else if (next && !sh.beat && !next.lead) { next.start = sh.start; if (sh.lead) next.lead = sh.lead; next.paraStart ||= sh.paraStart; }

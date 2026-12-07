@@ -35,7 +35,8 @@ export function checkPlan({ plan = null, scenes = null, history = null }) {
         if (s.subject?.type === 'person' && s.label?.name && s.label.name === s.subject.label && !first(s)?.exact) err(s.start, `името на ${s.subject.label} без негова снимка`);
     });
 
-    // 2. no picture twice: stock never; the exact thing only after a while (the story returns to it)
+    // 2. no picture twice: stock never; the exact thing neither — when the story returns to a person,
+    // another picture of them, or none (the owner's rule); only a name card may come back
     const at = new Map();
     shots.forEach((s, i) => {
         const a = first(s);
@@ -43,10 +44,8 @@ export function checkPlan({ plan = null, scenes = null, history = null }) {
         const k = assetKey(a);
         if (!k) return;
         if (at.has(k)) {
-            const j = at.get(k), gap = s.start - shots[j].start;
-            if (!a.exact) err(s.start, `повторен кадър (и в ${mmss(shots[j].start)}): ${k}`);
-            else if (i === j + 1) err(s.start, `същата снимка два кадъра подред: ${k}`);
-            else if (gap < 40) warn(s.start, `същата точна снимка след ${Math.round(gap)} с: ${k}`);
+            const j = at.get(k);
+            err(s.start, `${a.exact ? 'същата точна снимка' : 'повторен кадър'} (и в ${mmss(shots[j].start)}): ${k}`);
         }
         at.set(k, i);
     });

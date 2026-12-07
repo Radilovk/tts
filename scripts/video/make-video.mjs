@@ -468,6 +468,7 @@ async function thumb64(url) {
     } catch { return null; }
 }
 const thumbs = new Map();    // thumb URL → promise of { mime, data } (a candidate can come back for another scene)
+const SAME_PHOTO = 0.95;        // CLIP likeness of two files of one photograph (another scan, a crop)
 const thumbOf = (url) => { if (!thumbs.has(url)) thumbs.set(url, thumb64(url)); return thumbs.get(url); };
 
 const SHOW = 5;
@@ -836,6 +837,10 @@ async function exactPictures() {
         const good = ranked.filter((c) => c.clip == null || c.clip >= CLIP_OK).map(({ data, thumbUrl, clip, ...c }) => c);
         let items = [...main, ...good];
         if (sub.type === 'person' && items.length) items = await onlyThem(items, e.label);
+        // one picture once: another scan or crop of the same photograph is not another picture
+        const mainSeen = await Promise.all(main.map(async (c) => { const th = c.thumb && await thumbOf(c.thumb); return th && { thumbUrl: c.thumb, data: th.data }; }));
+        await rankByClip(e.label, mainSeen.filter(Boolean), log).catch(() => null);
+        items = items.filter((c, k) => items.slice(0, k).every((o) => (imageSim(c.thumb, o.thumb) ?? 0) < SAME_PHOTO));
         found.set(sub.name.toLowerCase(), { ...e, items });
     };
     await pool(subjects, 4, prep);
@@ -876,8 +881,13 @@ async function exactPictures() {
             const name = fullName(s.subject);
             if (name) s.label = { name, role: [s.subject.role, years].filter(Boolean).join(' · ') };
         }
-        if (!list.length) {
-            none.push(fullName(s.subject) || s.subject.name);
+        // each return of the story to the thing shows another picture of it (the owner's rule), never
+        // the same one again: when all have been shown, it is as if it had none — a person gets their
+        // places or a people-free picture (no stranger, no name), a thing the search's picks
+        const fresh = list.filter((c) => !shownAt.has(c.id));
+        if (!fresh.length) {
+            if (list.length) delete s.label;
+            else none.push(fullName(s.subject) || s.subject.name);
             // a person with no picture: the places of their work (their university, their employer)
             // (each place once: a third view of the same university is a repeat, not an idea)
             const rel = (e?.related || []).filter((x) => !shownAt.has(x.id));
@@ -899,20 +909,7 @@ async function exactPictures() {
             if (s.subject.type === 'person') await noStranger(s);
             continue;
         }
-        // a picture of the thing comes back only after a while (≥ 90 s): when the story returns to the
-        // person later, their portrait again is a reminder; four times in a minute is a repeat
         const shotsN = Math.max(1, Math.ceil((s.end - s.start) / MAX_SHOT));
-        // (none that old: the least recently shown one, if it was at least 40 s ago — the story is
-        // back at that person; a dark gap or a stranger would be worse)
-        let fresh = list.filter((c) => !shownAt.has(c.id) || s.start - shownAt.get(c.id) >= 90)
-            .sort((a, b) => (shownAt.get(a.id) ?? -1e9) - (shownAt.get(b.id) ?? -1e9));
-        if (!fresh.length) fresh = list.filter((c) => s.start - shownAt.get(c.id) >= 40).sort((a, b) => shownAt.get(a.id) - shownAt.get(b.id)).slice(0, 1);
-        if (!fresh.length) {
-            // nothing fresh: a person gets no stranger (and no name), a thing keeps the search's picks
-            if (s.subject.type === 'person') await noStranger(s);
-            delete s.label;
-            continue;
-        }
         const mine = fresh.slice(0, shotsN).map((c) => ({ ...c, score: 9, why: `точно: ${e.label}` }));
         mine.forEach((c) => shownAt.set(c.id, s.start));
         if (s.assets[0]) used.delete(s.assets[0].id);
@@ -1022,6 +1019,8 @@ for (const s of scenes) {
 // its second half takes another picture of its scene (the no-repeat pass below finds one).
 {
     const n = placeBeats(shots, sentences);
+    const skipped = sentences.filter((x) => x.skipped).length;
+    if (skipped) log(`Паузи без ефект в картината: ${skipped} (в последния кадър, без друга картина за след нея)`);
     if (n) log(`Паузи в картината: ${n} (${sentences.filter((x) => x.pause).map((x) => (x.pauseStyle === 'accent' ? 'акцент' : 'размисъл')).join(', ')})`);
 }
 
