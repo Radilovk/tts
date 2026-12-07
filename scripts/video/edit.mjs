@@ -110,3 +110,29 @@ export function noRepeat(shots, { pastKeys = new Set(), share = 0.15 } = {}) {
     const fromPast = shots.filter((sh) => sh.assets[0] && !sh.assets[0].exact && pastKeys.has(assetKey(sh.assets[0]))).length;
     return { moved, left, fromPast, stock, pastMoved };
 }
+
+// ---------- the rhythm ----------
+// Never three stock stills in a row (a film of stills is a slideshow): the middle one gives way to a
+// clip of its own scene not shown anywhere yet (and not from an earlier film). Run last, after
+// noRepeat — the passes before it (the exact pictures, the extra shots) can make such runs.
+// → the number of stills swapped
+export function breakStillRuns(shots, { pastKeys = new Set() } = {}) {
+    const used = new Set(shots.map((s) => assetKey(s.assets[0])));
+    const still = (s) => s.assets[0]?.kind === 'photo' && !s.assets[0].exact;
+    let n = 0;
+    for (let i = 1; i + 1 < shots.length; i++) {
+        if (!(still(shots[i - 1]) && still(shots[i]) && still(shots[i + 1]))) continue;
+        for (const k of [i, i + 1, i - 1]) {
+            const sh = shots[k];
+            const pool = sh.stranger ? sh.assets : [...sh.assets, ...(sh.shortlist || []), ...(sh.clips || [])];
+            const clip = pool.find((a) => a.kind === 'video' && (a.url || a.resolve) && !used.has(assetKey(a)) && !pastKeys.has(assetKey(a)));
+            if (!clip) continue;
+            used.delete(assetKey(sh.assets[0]));
+            sh.assets = [clip, ...sh.assets.filter((a) => a !== clip)];
+            used.add(assetKey(clip));
+            n++;
+            break;
+        }
+    }
+    return n;
+}

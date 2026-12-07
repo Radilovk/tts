@@ -1,10 +1,10 @@
-// The film's rules, tested without the network, a model or a video: node --test scripts/video/test/
+// The film's rules, tested without the network, a model or a video: node --test scripts/video/test/rules.test.mjs
 // Besides fixed cases, a simulation: hundreds of random films (scenes, shot lengths, pauses,
 // pictures, earlier films) go through the same functions make-video uses, and the rule check
 // (check-plan.mjs) must find nothing wrong in any of them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePauses, pauseOf, placeBeats, noRepeat, assetKey } from '../edit.mjs';
+import { parsePauses, pauseOf, placeBeats, noRepeat, breakStillRuns, assetKey } from '../edit.mjs';
 import { checkPlan } from '../check-plan.mjs';
 import { beatFilter } from '../render.mjs';
 
@@ -76,6 +76,15 @@ test('no repeats: stock once, the exact thing may return, a stranger scene keeps
     // it is not shown twice — the shot before it holds on
     assert.equal(r.left, 1);
     assert.deepEqual(shots.map((s) => assetKey(s.assets[0])), ['a', 'alt1', 'P', 'P']);
+});
+
+test('rhythm: three stills in a row → the middle one becomes an unused clip', () => {
+    const ph = (p) => ({ page: p, url: p, kind: 'photo' }), vi = (p) => ({ page: p, url: p, kind: 'video' });
+    const shots = [{ assets: [ph('a')] }, { assets: [ph('b'), vi('a')], shortlist: [vi('v1')] }, { assets: [ph('c')] }];
+    assert.equal(breakStillRuns(shots), 1);
+    assert.equal(shots[1].assets[0].page, 'v1');
+    const none = [{ assets: [ph('a')] }, { assets: [ph('b')] }, { assets: [ph('c')] }];
+    assert.equal(breakStillRuns(none), 0);
 });
 
 test('earlier films: at most 15 % of the stock shots', () => {
@@ -152,6 +161,7 @@ test('simulation: 400 random films keep every rule', () => {
         const past = new Set(Array.from({ length: pic }, (_, i) => `p${i}`).filter(() => rand() < 0.3));
         placeBeats(shots, sentences);
         noRepeat(shots, { pastKeys: past, share: 0.15 });
+        breakStillRuns(shots, { pastKeys: past });
         const plan = finish(shots, sentences, total);
         const { errors } = checkPlan({ plan });
         assert.deepEqual(errors, [], `film ${f}: ${errors.join('; ')}`);

@@ -79,7 +79,10 @@ jobs:
             const a = r.footage_text
               ? ["scripts/video/make-video.mjs", r.footage_text, "--stage", "footage", "--no-review", "--fast", "--max-chars", String(r.max_chars || 6000), "--category", r.category || "science", "--lang", "bg", "--out", "out", ...(r.title ? ["--title", r.title] : [])]
               : ["scripts/video/make-video.mjs", "--topic", r.topic, "--max-chars", String(r.max_chars || 12000), "--category", r.category || "science", "--lang", "bg", "--stage", "script", "--out", "out"];
-            const p = require("child_process").spawnSync("node", a, { stdio: "inherit" });
+            // a footage check records every network answer (out/cassette, no keys in it): the same run can
+            // then be repeated offline and free while the logic is changed (scripts/video/test/rerun.mjs)
+            const rec = r.footage_text ? { REPLAY: "record", REPLAY_DIR: "out/cassette" } : {};
+            const p = require("child_process").spawnSync("node", [...(r.footage_text ? ["--import", "./scripts/video/test/replay.mjs"] : []), ...a], { stdio: "inherit", env: { ...process.env, ...rec } });
             process.exit(p.status ?? 1);'
           if [ -f out/script.txt ]; then
             { echo "## $(cat out/script-title.txt)"; echo; echo "$(wc -m < out/script.txt) знака · цена $(cat out/cost.txt) \$"; echo; cat out/script.txt; } >> "$GITHUB_STEP_SUMMARY"

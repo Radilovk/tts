@@ -1,0 +1,37 @@
+# The free checks of the video pipeline, on every change to its code — no keys, no API, no cost
+# (a public repo's Actions minutes are free): the rules (with a simulation of 400 random films) and a
+# 30-second render from generated pictures (freeze, fades, a dead link, labels, length).
+name: Video tests
+on:
+  push:
+    paths: ['scripts/video/**', 'js/writer.js', 'js/scenario.js', '.github/workflows/video-tests.yml']
+  pull_request:
+    paths: ['scripts/video/**', 'js/writer.js', 'js/scenario.js']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax
+        run: for f in scripts/video/*.mjs scripts/video/test/*.mjs; do node --check "$f" || exit 1; done
+      - name: Rules (and the 400-film simulation)
+        run: node --test scripts/video/test/rules.test.mjs
+      - name: ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core > /dev/null
+      - name: Render test (30 s, generated pictures)
+        run: node scripts/video/test/render-smoke.mjs out/render-test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: render-test
+          path: |
+            out/render-test/look-*.jpg
+            out/render-test/review-*.jpg
+          if-no-files-found: ignore

@@ -60,10 +60,14 @@ export function llmStats() { return [...stats.entries()].map(([k, n]) => `${k}: 
 // once (a queue made later requests wait behind slow ones — a test run stalled for 15 minutes)
 let freeBusy = false;
 let freeRestUntil = 0;
+// a recorded or replayed run (scripts/video/test/replay.mjs): the choice of provider must not depend on
+// timing, or the replay asks a different provider than the recording did — the free key is not
+// skipped while busy, and once it refuses it rests until the end of the run
+const STEADY = !!process.env.REPLAY;
 
 function available(p) {
     if (dropped.has(p)) return false;
-    if (p === 'gemini-free' && (freeBusy || Date.now() < freeRestUntil)) return false;
+    if (p === 'gemini-free' && ((freeBusy && !STEADY) || Date.now() < freeRestUntil)) return false;
     if (p === 'cloudflare') return !!(env.CLOUDFLARE_API_TOKEN && CF_BASE);
     if (p === 'openrouter') return !!env.OPENROUTER_API_KEY;
     if (p === 'gemini-free') return !!env.GEMINI_FREE_KEY;
@@ -190,7 +194,7 @@ export async function ask({ task, system, prompt = '', parts = null, json = fals
             const daily = /PerDay|limit:\s*0\b/i.test(e.raw || '');
             if (p === 'gemini-free' && !daily && !e.drop) {
                 // a minute's limit or a slow answer: rest a minute, then the free key again
-                freeRestUntil = Date.now() + 60_000;
+                freeRestUntil = STEADY ? Infinity : Date.now() + 60_000;
                 fails.set(p, 0);
                 log(`  gemini-free почива минута (${e.message.slice(0, 80)})`);
             } else if (p.startsWith('gemini-paid')) {

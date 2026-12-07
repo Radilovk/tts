@@ -33,7 +33,7 @@
 //      re-encoding.
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
-import { parsePauses, pauseOf, placeBeats, noRepeat, assetKey } from './edit.mjs';
+import { parsePauses, pauseOf, placeBeats, noRepeat, breakStillRuns, assetKey } from './edit.mjs';
 import { join, resolve, basename, extname } from 'node:path';
 
 globalThis.window ??= globalThis;
@@ -1005,6 +1005,8 @@ for (const s of scenes) {
 {
     const r = noRepeat(shots, { pastKeys, share: PAST_SHARE });
     if (r.moved || r.left) log(`Без повторения: сменени ${r.moved} кадъра${r.left ? `, ${r.left} без друг избор` : ''}`);
+    const runs = breakStillRuns(shots, { pastKeys });
+    if (runs) log(`Ритъм: ${runs} снимки сменени с клип (три снимки подред)`);
     if (pastKeys.size) log(`От предишни видеа: ${r.fromPast} от ${r.stock} стокови кадъра (${Math.round((r.fromPast / Math.max(1, r.stock)) * 100)} %, таван ${Math.round(PAST_SHARE * 100)} %), сменени ${r.pastMoved}`);
 }
 // this film's stock pictures join the history (not for a footage check: nothing is published)
