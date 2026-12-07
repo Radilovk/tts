@@ -1,0 +1,64 @@
+name: Script
+
+# Only the narration script by the scenario (js/scenario.js), no voice and no video — to read and
+# judge a script cheaply. Start it from Actions → "Script", or with a request file
+# video/scripts/<name>.json committed to a claude/ branch: {"topic": "…", "max_chars": 12000,
+# "category": "science"}. The script is in the run's summary and artifact.
+
+on:
+  workflow_dispatch:
+    inputs:
+      topic: { description: 'Тема', required: true }
+      max_chars: { description: 'Дължина в знаци (≈1300 на минута)', required: false, default: '12000' }
+      category: { description: 'health, science, politics, politics-bg', required: false, default: 'science' }
+  push:
+    branches: ['claude/**']
+    paths: ['video/scripts/*.json']
+
+permissions:
+  contents: read
+
+jobs:
+  script:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: The request
+        env:
+          IN_TOPIC: ${{ inputs.topic }}
+          IN_MAX: ${{ inputs.max_chars }}
+          IN_CAT: ${{ inputs.category }}
+        run: |
+          mkdir -p req
+          if [ -n "$IN_TOPIC" ]; then
+            node -e 'const e=process.env; require("fs").writeFileSync("req/r.json", JSON.stringify({ topic: e.IN_TOPIC, max_chars: Number(e.IN_MAX) || 12000, category: e.IN_CAT || "science" }))'
+          else
+            f=$(git diff --name-only --diff-filter=AM HEAD~1 HEAD -- 'video/scripts/*.json' | head -1)
+            [ -n "$f" ] || { echo "Няма заявка"; exit 1; }
+            cp "$f" req/r.json
+          fi
+          cat req/r.json
+      - name: Write
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_FREE_KEY: ${{ secrets.GEMINI_FREE_KEY }}
+        run: |
+          node -e '
+            const r = JSON.parse(require("fs").readFileSync("req/r.json", "utf8"));
+            const a = ["scripts/video/make-video.mjs", "--topic", r.topic, "--max-chars", String(r.max_chars || 12000), "--category", r.category || "science", "--lang", "bg", "--stage", "script", "--out", "out"];
+            const p = require("child_process").spawnSync("node", a, { stdio: "inherit" });
+            process.exit(p.status ?? 1);'
+          { echo "## $(cat out/script-title.txt)"; echo; echo "$(wc -m < out/script.txt) знака · цена $(cat out/cost.txt) \$"; echo; cat out/script.txt; } >> "$GITHUB_STEP_SUMMARY"
+          echo "===== SCRIPT ====="; cat out/script-title.txt; cat out/script.txt; echo "===== SOURCES ====="; cat out/sources.json 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: script
+          path: out/
+          if-no-files-found: warn

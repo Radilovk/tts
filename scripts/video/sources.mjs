@@ -445,3 +445,95 @@ async function searchAllNow(query, kind, keys, log, field, era) {
     for (let i = 0; out.some((l) => i < l.length); i++) for (const l of out) if (l[i]) mixed.push(l[i]);
     return mixed;
 }
+
+// ---- The exact thing (Wikidata + Wikimedia Commons, no key) ----
+// When the narration names one real, specific thing — a person, a building, a coin, a book, an
+// event, a species — the film shows THAT thing, not something like it. Wikidata gives the thing
+// one id; Commons files are tied to it by the editors themselves: its main image (P18), its video
+// (P10), files marked "depicts" it (P180) and its own category (P373). A file "depicts" the
+// person only if someone looked and said so — no guessing from a keyword. Free licences only.
+// → { id, label, description, years, items: [candidate…] } or null (nothing certain)
+const WD = 'https://www.wikidata.org';
+const words = (t) => new Set(String(t || '').toLowerCase().match(/\p{L}{3,}/gu) || []);
+async function commonsFiles(params, kind, main = false) {
+    const video = kind === 'video';
+    const p = new URLSearchParams({
+        action: 'query', format: 'json', origin: '*', ...params,
+        prop: video ? 'videoinfo' : 'imageinfo',
+        [video ? 'viprop' : 'iiprop']: video ? 'url|size|derivatives|extmetadata' : 'url|size|extmetadata|mime',
+        [video ? 'viurlwidth' : 'iiurlwidth']: '640',
+    });
+    const d = await commonsJson(`https://commons.wikimedia.org/w/api.php?${p}`);
+    return Object.values(d.query?.pages || {}).flatMap((pg) => {
+        const ii = (video ? pg.videoinfo : pg.imageinfo)?.[0];
+        const m = ii?.extmetadata || {};
+        const lic = strip(m.LicenseShortName?.value);
+        if (!ii || !FREE.test(lic) || !ii.thumburl) return [];
+        const base = { source: 'Wikimedia Commons', thumb: ii.thumburl, author: strip(m.Artist?.value).slice(0, 80), page: ii.descriptionurl, license: lic, title: pg.title, exact: true };
+        if (video) {
+            if (!(ii.duration >= 3) || ii.height < 240) return [];
+            const der = (ii.derivatives || []).filter((x) => x.src && /webm|mp4/.test(x.type || '') && (x.height || 0) <= 1080).sort((a, b) => (b.height || 0) - (a.height || 0))[0];
+            const url = der?.src || (ii.size < 300e6 ? ii.url : '');
+            return url ? [{ ...base, id: `commons-v-${pg.pageid}`, kind: 'video', url, width: der?.width || ii.width, height: der?.height || ii.height, duration: Math.round(ii.duration) }] : [];
+        }
+        // a portrait or a coin is often small or upright: shown whole (render.mjs, "fit"), so only
+        // too small to look sharp is skipped; drawings of the thing (svg) and scans of pages are not photos
+        // (the thing's own main image may be smaller: often the only portrait there is)
+        const [big, small] = main ? [500, 300] : [700, 380];
+        if (!/jpeg|png|tiff|webp/.test(ii.mime || '') || Math.max(ii.width, ii.height) < big || Math.min(ii.width, ii.height) < small) return [];
+        if (NOT_A_PICTURE.test(pg.title)) return [];
+        // the original (Commons serves only its own thumbnail sizes: a 3000-px one answered 400)
+        if (ii.size > 50e6) return [];
+        return [{ ...base, id: `commons-${pg.pageid}`, kind: 'photo', url: ii.url, width: ii.width, height: ii.height }];
+    });
+}
+// maps, newspaper pages, signatures, coats of arms, diagrams: words and lines, not the thing
+const NOT_A_PICTURE = /\b(map|maps|karte|carte|mapa|newspaper|daily|gazette|journal|signature|autograph|coat of arms|logo|flag of|diagram|chart|graph|plan of|infographic|stamp of|title page|page \d)\b/i;
+// a Wikidata item that is not the thing itself: an edition, a namesake, a disambiguation page
+const NOT_THE_THING = /\b(edition|disambiguation|family name|given name|surname|scholarly article|wikimedia (list|category|template))\b/i;
+const titlesParam = (names) => ({ titles: names.map((n) => `File:${n}`).join('|') });
+const entityCache = new Map();
+export function entityMedia(name, hint = '', log = () => {}) {
+    const k = `${name}|${hint}`.toLowerCase();
+    if (!entityCache.has(k)) entityCache.set(k, entityMediaNow(name, hint).catch((e) => { log(`  Wikidata (${name}): ${e.message}`); return null; }));
+    return entityCache.get(k);
+}
+async function entityMediaNow(name, hint) {
+    const s = await getJson(`${WD}/w/api.php?${new URLSearchParams({ action: 'wbsearchentities', format: 'json', language: 'en', type: 'item', limit: '7', search: name })}`);
+    const hits = s.search || [];
+    if (!hits.length) return null;
+    // the right one of several with the name: the one whose description shares the most words
+    // with the hint ("American self-help author"); a hit that shares none is accepted only when it
+    // is the first and the name matches its label exactly
+    const hw = words(hint);
+    const scored = hits.filter((h) => !NOT_THE_THING.test(h.description || '')).map((h, i) => ({ h, i, n: [...words(h.description)].filter((w) => hw.has(w)).length }));
+    if (!scored.length) return null;
+    const pick = scored.sort((a, b) => b.n - a.n || a.i - b.i)[0];
+    if (hw.size && !pick.n && !(pick.i === 0 && String(pick.h.label || '').toLowerCase() === name.toLowerCase())) return null;
+    const id = pick.h.id;
+    const e = (await getJson(`${WD}/wiki/Special:EntityData/${id}.json`)).entities?.[id];
+    if (!e) return null;
+    const val = (p) => (e.claims?.[p] || []).map((c) => c.mainsnak?.datavalue?.value).filter(Boolean);
+    const year = (p) => { const t = val(p)[0]?.time; return t ? Number(t.slice(0, 5)) : null; };
+    const born = year('P569'), died = year('P570');
+    const [videosMain, imagesMain, videosDep, imagesDep] = await Promise.all([
+        val('P10').length ? commonsFiles(titlesParam(val('P10').slice(0, 5)), 'video', true).catch(() => []) : [],
+        val('P18').length ? commonsFiles(titlesParam(val('P18').slice(0, 5)), 'photo', true).catch(() => []) : [],
+        commonsFiles({ generator: 'search', gsrsearch: `haswbstatement:P180=${id} filetype:video`, gsrnamespace: '6', gsrlimit: '10' }, 'video').catch(() => []),
+        commonsFiles({ generator: 'search', gsrsearch: `haswbstatement:P180=${id} filetype:bitmap`, gsrnamespace: '6', gsrlimit: '30' }, 'photo').catch(() => []),
+    ]);
+    let items = [...videosMain, ...imagesMain, ...videosDep, ...imagesDep];
+    // too few: the thing's own Commons category
+    const cat = val('P373')[0];
+    if (items.length < 3 && cat) {
+        for (const kind of ['video', 'photo']) {
+            items.push(...await commonsFiles({ generator: 'categorymembers', gcmtitle: `Category:${cat}`, gcmtype: 'file', gcmlimit: '30' }, kind).catch(() => []));
+        }
+    }
+    // (the main image and video first: chosen by the editors as THE picture of the thing)
+    items = [...new Map(items.map((c) => [c.id, { ...c, entity: id, main: videosMain.includes(c) || imagesMain.includes(c) }])).values()];
+    return {
+        id, label: e.labels?.en?.value || name, description: e.descriptions?.en?.value || pick.h.description || '',
+        years: born ? `${born}${died ? `–${died}` : ''}` : '', items,
+    };
+}

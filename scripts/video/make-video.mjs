@@ -45,7 +45,7 @@ const { findPauses, alignSentences } = await import('../../js/align.js');
 const { setWriterLog, writeNarration, editForVoice, leftovers, generate, parseJson, SPOKEN_RULES, setUsageHook } = await import('../../js/writer.js');
 const { geminiCost } = await import('../../js/engines.js');
 const { SCENARIO } = await import('../../js/scenario.js');
-const { searchAll, pixabay } = await import('./sources.mjs');
+const { searchAll, pixabay, entityMedia } = await import('./sources.mjs');
 const { ask, setLlmLog, llmStats } = await import('./llm.mjs');
 const { rankByClip, textSims, imageSim } = await import('./clip.mjs');
 const { renderShard, finish } = await import('./render.mjs');
@@ -177,7 +177,21 @@ if (opt.topic) {
         try { text = (await editForVoice({ apiKey, text })).text; break; } catch (e) { log(`  редакцията не успя (${e.message})${k < freeFirst.length - 1 ? ' — опитвам с платения ключ' : ''}`); }
     }
 }
-let paras = prepareLongText(text);
+// A paragraph of only "…" (the scenario's pause for thought, after the viewer is asked to commit to
+// a guess and after the key reveal): the voice is silent there for a moment and the picture goes
+// on. It is never read: the paragraph before it gets the pause. At most one per ~2 500 characters.
+const PAUSE_MARK = /^\s*(?:…|\.{3})\s*$/;
+let paras = [];
+const pauseAfter = new Set();      // paragraph indices followed by a pause
+// (a "…" line glued to its paragraph by a single line break counts too)
+for (const block of String(text).replace(/\r/g, '').replace(/^[ \t]*(?:…|\.{3})[ \t]*$/gm, '\n…\n').split(/\n[ \t]*\n+/)) {
+    if (PAUSE_MARK.test(block)) { if (paras.length) pauseAfter.add(paras.length - 1); continue; }
+    paras.push(...prepareLongText(block));
+}
+{
+    const cap = Math.max(2, Math.round(paras.reduce((a, p) => a + p.length, 0) / 2500));
+    [...pauseAfter].slice(cap).forEach((i) => pauseAfter.delete(i));
+}
 // The length asked for. A text written from a topic was written FOR it (introduction, body,
 // finale — about 10% over): it is never cut, or the finale would be what is lost (it was: the
 // last paragraphs fell off and the film stopped mid-thought). A given text longer than asked is
@@ -189,6 +203,7 @@ if (maxChars && !opt.topic) {
     for (const p of paras) { if (n && n + p.length > maxChars) break; keep.push(p); n += p.length; }
     if (keep.length < paras.length) {
         paras = keep;
+        for (const i of [...pauseAfter]) if (i >= keep.length - 1) pauseAfter.delete(i);
         try {
             const r = await generate({
                 apiKey: KEY, task: 'edit', maxTokens: 2048, what: 'финал',
@@ -212,6 +227,7 @@ if (LANG !== 'bg') {
     const { translateScript } = await import('./translate.mjs');
     source = { lang: 'bg', title, paragraphs: paras };
     const r = await translateScript({ paras, title, lang: LANG, category: CATEGORY, generate, parseJson, apiKey: KEY, log });
+    if (r.paras.length !== paras.length) pauseAfter.clear();     // (paragraphs no longer line up)
     paras = r.paras;
     title = r.title;
 }
@@ -226,15 +242,24 @@ log(`„${title}“: ${paras.length} абзаца, ${paras.reduce((a, p) => a + 
 const VOICE_BYTES = LANG === 'bg' ? geminiMaxBytes(1800) : 1800;
 const blocks = planBlocks(paras, { maxBytes: VOICE_BYTES, keepParagraphs: true });
 const sentences = [];
+// the pause goes after the last sentence of its paragraph: found by that sentence's text (blocks
+// keep paragraphs on their own lines; a paragraph split over two blocks ends the same way)
+// question → longer (time to answer to oneself), a reveal → a beat
+const pauseOf = new Map([...pauseAfter].map((i) => {
+    const ss = splitSentences(paras[i], LANG, 450).filter((x) => /\p{L}/u.test(x));
+    const last = ss[ss.length - 1] || '';
+    return [last, /\?\s*$/.test(last) ? 2.2 : 1.6];
+}));
 const blockSents = blocks.map((block) => {
     const out = [];
     for (const p of block.split('\n')) {
-        splitSentences(p, LANG, 450).filter((s) => /\p{L}/u.test(s)).forEach((s, j) => { out.push(sentences.length); sentences.push({ text: s, paraStart: j === 0 }); });
+        const ss = splitSentences(p, LANG, 450).filter((s) => /\p{L}/u.test(s));
+        ss.forEach((s, j) => { out.push(sentences.length); sentences.push({ text: s, paraStart: j === 0, pause: j === ss.length - 1 ? pauseOf.get(s) || 0 : 0 }); });
     }
     return out;
 });
 // estimated times, replaced by the real ones once the voice is ready
-{ let t = 0; for (const s of sentences) { s.start = t; t += s.text.length / CHARS_PER_SEC + 0.35; } }
+{ let t = 0; for (const s of sentences) { s.start = t; t += s.text.length / CHARS_PER_SEC + 0.35 + (s.pause || 0); } }
 let total = sentences.length ? sentences[sentences.length - 1].start + sentences[sentences.length - 1].text.length / CHARS_PER_SEC : 0;
 const sentEnd = (i) => (i + 1 < sentences.length ? sentences[i + 1].start : total);
 
@@ -296,7 +321,30 @@ const voiceDone = (async () => {
     total = offset;
     const pcm = new Int16Array(parts.reduce((a, p) => a + p.pcm.length, 0) + GAP.length * (parts.length - 1));
     { let o = 0; parts.forEach((p, b) => { pcm.set(p.pcm, o); o += p.pcm.length + (b < parts.length - 1 ? GAP.length : 0); }); }
-    writeFileSync(join(OUT, 'voice.wav'), Buffer.from(await pcmToWav(pcm, RATE).arrayBuffer()));
+    // the pauses for thought: silence put in where the next sentence begins (the voice's own gap
+    // stays as well), every later sentence moves on by as much
+    let voice = pcm;
+    const holes = sentences.map((s, i) => (s.pause && i + 1 < sentences.length ? i : -1)).filter((i) => i >= 0);
+    if (holes.length) {
+        const add = holes.map((i) => Math.round(sentences[i].pause * RATE));
+        voice = new Int16Array(pcm.length + add.reduce((a, b) => a + b, 0));
+        let from = 0, to = 0, shift = 0;
+        holes.forEach((i, k) => {
+            const at = Math.min(pcm.length, Math.round(sentences[i + 1].start * RATE));
+            voice.set(pcm.subarray(from, at), to);
+            to += at - from + add[k];
+            from = at;
+        });
+        voice.set(pcm.subarray(from), to);
+        let h = 0;
+        for (let i = 0; i < sentences.length; i++) {
+            sentences[i].start += shift;
+            if (holes[h] === i) { shift += add[h] / RATE; h++; }
+        }
+        total += shift;
+        log(`Паузи за размисъл: ${holes.length} (${holes.map((i) => sentences[i].pause).join(', ')} с)`);
+    }
+    writeFileSync(join(OUT, 'voice.wav'), Buffer.from(await pcmToWav(voice, RATE).arrayBuffer()));
     log(`Глас готов: ${(total / 60).toFixed(1)} мин, ${sentences.length} изречения (${el()})`);
 })();
 voiceDone.catch(() => {});
@@ -306,8 +354,8 @@ const SCENE_SYSTEM = `You are a documentary film editor and footage researcher. 
 Rules:
 - Every sentence belongs to exactly one scene; scenes are consecutive and cover all sentences given.
 - A scene lasts about 5–10 seconds (use the durations); one long sentence may be one scene; never more than ~12 s.
-- "visual": ONE shot — what is SEEN MOVING, concrete and filmable (subject, action, setting). Never two shots ("X, then Y"), never text on screen (title cards, charts, journal pages, diagrams with labels). Turn abstract ideas into concrete actions a footage library has ("the brain predicts" → "neurons firing"; "memory fades" → "footprints washed away by a wave"; "society changes" → "crowd crossing a city street"). Real named things (a scientist, an event, a place, an instrument, an organ) are shown as themselves.
-- "queries": 3 English search terms for FOOTAGE that surely EXISTS in free libraries — think what a stock or archive library actually holds, not what the text names. A named person, a specific surgical technique, a statistic or a theory has no footage: show the everyday reality around it (for "Gillies rebuilt soldiers' faces" → "vintage hospital ward", "surgeon operating", "ww1 wounded soldiers"). Each term: subject + action, 1–3 words, as a video library tags them ("neurons firing", "cells dividing", "heart beating", "pendulum swinging", "soldiers marching", "chalk writing equations", "crowd walking"). NO camera or style words ("slow-motion", "shot", "tracking", "close-up", "macro", "cinematic", "aerial", "footage", "4k"), NO sentences, NO single abstract nouns ("brain", "science"). Order: most specific; an alternative; a broad but still moving fallback in the same field ("microscope cells", "laboratory scientist", "city crowd"). Reuse the same terms for scenes about the same thing.
+- "visual": ONE shot — what is SEEN MOVING, concrete and filmable (subject, action, setting). Never two shots ("X, then Y"), never text on screen (title cards, charts, journal pages, diagrams with labels). Turn abstract ideas into concrete actions a footage library has ("the brain predicts" → "neurons firing"; "memory fades" → "footprints washed away by a wave"; "society changes" → "crowd crossing a city street"). Real named things (a scientist, an event, a place, an instrument, an organ) are shown as themselves — see "subject".
+- "queries": 3 English search terms for FOOTAGE that surely EXISTS in free libraries — think what a stock or archive library actually holds, not what the text names. A statistic, a theory or a general technique has no footage: show the everyday reality around it (for "surgeons learned to rebuild faces" → "vintage hospital ward", "surgeon operating", "ww1 wounded soldiers"). A SPECIFIC named thing is never replaced by something like it: it goes in "subject" and the film shows that thing itself; the queries are only the fallback around it. Each term: subject + action, 1–3 words, as a video library tags them ("neurons firing", "cells dividing", "heart beating", "pendulum swinging", "soldiers marching", "chalk writing equations", "crowd walking"). NO camera or style words ("slow-motion", "shot", "tracking", "close-up", "macro", "cinematic", "aerial", "footage", "4k"), NO sentences, NO single abstract nouns ("brain", "science"). Order: most specific; an alternative; a broad but still moving fallback in the same field ("microscope cells", "laboratory scientist", "city crowd"). Reuse the same terms for scenes about the same thing.
 - What the fields look like in footage libraries:
   history — archival film and newsreels (Wikimedia Commons and Internet Archive public-domain reels: "ww1 soldiers trench", "1930s newsreel crowd", "steam locomotive", "factory assembly line 1950s"), ruins and castles, old towns, museum artifacts, maps; name the era and place.
   biology — microscopy ("cells dividing", "bacteria moving", "blood cells flowing"), animals behaving, plants growing, DNA, ecosystems.
@@ -318,12 +366,13 @@ Rules:
   mathematics — "chalk writing equations", "geometric pattern", "spiral shell", "fractal", "honeycomb bees", "abacus counting", "clock gears".
   physics — "pendulum swinging", "laser beam", "lightning storm", "iron filings magnet", "water waves", "galaxy rotating", "particle accelerator", "rocket launch"; for space and astronomy name the object plainly ("black hole", "spiral galaxy", "supernova", "exoplanet", "telescope dome") — NASA, ESA/Hubble, ESA/Webb and ESO footage is tagged that way.
 - "kind": "video" by default. "photo" ONLY for a subject that has no motion and exists only as a still: a historical portrait of a named person, a painting, a manuscript, an old map or engraving.
+- "subject": when the narration in this scene names or plainly refers to ONE specific, real, identifiable thing — a person, a building or monument, an artwork, a coin or artifact, a book or document, a ship, machine or instrument, a historical event, an organisation, a place, a species, a named experiment or discovery — {"name": "its exact English Wikipedia title (e.g. Napoleon Hill, Parthenon, Rosetta Stone, Think and Grow Rich, Battle of Verdun)", "hint": "3–6 English words that tell it apart from namesakes (e.g. American self-help author; ancient Egyptian stele)", "type": "person|place|building|object|artwork|book|event|organisation|species|other", "label": "its name exactly as the narration says it (${LANG_NAME})", "role": "a person only: who they are in 2–5 words (${LANG_NAME}), only what the narration says or what is certain: profession and field"}; otherwise null. One subject per scene — the one the passage is about. Start a new scene where a specific thing is first named, so its picture comes with its name; a later scene about the same thing repeats the same "name". Never a subject for a generic thing ("a scientist", "a book about success", "the brain").
 - "field": the scene's subject area — one of history, biology, medicine, psychology, society, philosophy, math, physics, space.
 - "era": when what is shown happens, if it matters for the picture ("1914-1918", "ancient Greece", "1950s"); "any" when the shot is timeless (a microscope view, a heart beating, a galaxy, a forest). For an era, add the era to the queries ("ww1 …", "1920s …", "vintage …").
 - Keep a visual thread: a recurring subject looks consistent; avoid faces in close-up unless the text is about a person.
 - Also give "broad": 4 general footage terms for the WHOLE film (era, place, field: "ww1 soldiers", "vintage hospital", "old surgery", "microscope bacteria") — used when a scene finds nothing of its own.
 - "genre", once for the whole film: history | politics | society | philosophy | health | biology | psychology | physics | space | technology | nature. Every scene's "field" and its pictures stay within that genre: a war, an election or a revolution is told with pictures of its time and place, not with laboratories, microscopes or hospitals, unless the sentence itself is plainly about medicine; a health or biology film is not illustrated with battles or politicians.
-Return only JSON: {"genre":"biology","broad":["…"],"scenes":[{"from":0,"to":2,"visual":"…","queries":["neurons firing","brain cells signals","microscope cells"],"kind":"video","field":"biology","era":"any"}]}`;
+Return only JSON: {"genre":"biology","broad":["…"],"scenes":[{"from":0,"to":2,"visual":"…","queries":["neurons firing","brain cells signals","microscope cells"],"kind":"video","field":"biology","era":"any","subject":null}]}`;
 
 // Strip camera / style words a model sometimes still slips into a query, and keep the noun
 const CAMERA = /\b(ultra|extreme|slow[- ]?motion|slow|motion|time[- ]?lapse|timelapse|high[- ]?speed|tracking|handheld|steadicam|dolly|pan(ning)?|zoom|aerial|drone|overhead|top[- ]?down|close[- ]?up|macro|wide|medium|establishing|cinematic|editorial|archival|footage|b[- ]?roll|4k|8k|hd|shot|clip|view|animation|visualization|visualisation|render|3d|still|photograph|photo|portrait|side|front|rear|dark|bright|minimalist|sudden|intense)\b/gi;
@@ -350,7 +399,9 @@ async function planScenes(first, last, depth = 0) {
         if (s.to < next) continue;
         const from = next, to = Math.min(last, s.to);
         const queries = [...new Set((s.queries || []).map(cleanQuery).filter((q) => q.length > 1))].slice(0, 3);
-        out.push({ ...s, from, to, queries, kind: s.kind === 'photo' ? 'photo' : 'video' });
+        const subject = s.subject && typeof s.subject === 'object' && String(s.subject.name || '').trim()
+            ? { name: String(s.subject.name).trim().slice(0, 100), hint: String(s.subject.hint || '').slice(0, 100), type: String(s.subject.type || 'other').toLowerCase(), label: String(s.subject.label || '').trim().slice(0, 60), role: String(s.subject.role || '').trim().slice(0, 60) } : null;
+        out.push({ ...s, from, to, queries, subject, kind: s.kind === 'photo' ? 'photo' : 'video' });
         next = to + 1;
         if (next > last) break;
     }
@@ -702,6 +753,58 @@ else {
     assign();
 }
 
+// ---------- 3b. the exact thing: a named person, building, coin, book, event is shown as ITSELF ----------
+// (scripts/video/sources.mjs, entityMedia: Wikidata + the Commons files tied to it). It replaces
+// whatever the search chose for the scene; the search's picks stay as fallbacks. A later scene
+// about the same thing shows its next pictures. A person is named on screen the first time
+// (a lower third: name, who they are, years) — also when no free picture of them exists, so the
+// viewer is never shown a stranger as if it were them.
+const exactOf = new Map();      // scene → its other exact pictures, for its later shots
+async function exactPictures() {
+    const named = scenes.filter((s) => s.subject);
+    if (!named.length) return;
+    const t = Date.now();
+    const subjects = [...new Map(named.map((s) => [s.subject.name.toLowerCase(), s.subject])).values()];
+    const found = new Map();
+    await pool(subjects, 4, async (sub) => {
+        const e = await entityMedia(sub.name, sub.hint, log);
+        if (!e?.items.length) { found.set(sub.name.toLowerCase(), e); return; }
+        // the main picture (chosen by the editors) first; the files that only "depict" it (a crowd
+        // where he is one of many, a cartoon) ordered by CLIP against the thing, the weakest left out
+        const main = e.items.filter((c) => c.main);
+        const rest = (await Promise.all(e.items.filter((c) => !c.main).map(async (c) => { const th = await thumbOf(c.thumb); return th && { ...c, thumbUrl: c.thumb, data: th.data }; }))).filter(Boolean);
+        const ranked = rest.length ? (await rankByClip(`a photograph of ${e.label}, ${e.description}`, rest, log).catch(() => null)) || rest : [];
+        const good = ranked.filter((c) => c.clip == null || c.clip >= CLIP_OK).map(({ data, thumbUrl, clip, ...c }) => c);
+        found.set(sub.name.toLowerCase(), { ...e, items: [...main, ...good] });
+    });
+    const next = new Map();
+    const named1 = new Set();
+    let n = 0;
+    const none = [];
+    for (const s of named) {
+        const e = found.get(s.subject.name.toLowerCase());
+        const list = e?.items || [];
+        if (s.subject.type === 'person' && !named1.has(s.subject.name.toLowerCase())) {
+            named1.add(s.subject.name.toLowerCase());
+            const years = /–/.test(e?.years || '') ? e.years : '';
+            const name = s.subject.label || '';
+            if (name) s.label = { name, role: [s.subject.role, years].filter(Boolean).join(' · ') };
+        }
+        if (!list.length) { none.push(s.subject.label || s.subject.name); continue; }
+        const shotsN = Math.max(1, Math.ceil((s.end - s.start) / MAX_SHOT));
+        const k0 = next.get(e.id) || 0;
+        const mine = Array.from({ length: Math.min(list.length, shotsN) }, (_, j) => list[(k0 + j) % list.length])
+            .map((c) => ({ ...c, score: 9, why: `точно: ${e.label}` }));
+        next.set(e.id, k0 + mine.length);
+        if (s.assets[0]) used.delete(s.assets[0].id);
+        s.assets = [mine[0], ...s.assets.filter((a) => !a.exact)].slice(0, 5);
+        exactOf.set(s, mine.slice(1));
+        n++;
+    }
+    log(`Точни кадри: ${n} от ${named.length} сцени с конкретен обект (${subjects.length} обекта, ${Math.round((Date.now() - t) / 1000)} с)${none.length ? ` — без свободна снимка: ${[...new Set(none)].join(', ')}` : ''}`);
+}
+await exactPictures();
+
 // Reserves: the runners-up of the scene and its neighbours, judged again for THIS scene, in batches
 async function reserves(needs) {
     // needs: [{ scene, slot }] — scene needs one more verified asset
@@ -750,12 +853,14 @@ for (const s of scenes) {
 }
 // (fast mode: the scene's own other shots — it keeps five — not moments of one clip cut again,
 // which showed the same footage over and over)
-if (!FAST) await reserves(extra);
+for (const x of extra) { const rest = exactOf.get(x.scene); if (rest?.length) x.got = rest.shift(); }
+if (!FAST) await reserves(extra.filter((x) => !x.got));
 else {
     // each extra shot: the next of the scene's own shots that is not a near copy of one it already shows
     const shown = new Map();
     for (const x of extra) {
         const have = shown.get(x.scene) || [x.scene.assets[0]].filter(Boolean);
+        if (x.got) { have.push(x.got); shown.set(x.scene, have); continue; }
         // after a photo, a clip if the scene has one (never a run of stills)
         const order = have[have.length - 1]?.kind === 'photo' ? [...x.scene.assets].sort((p, q) => (p.kind === 'video' ? 0 : 1) - (q.kind === 'video' ? 0 : 1)) : x.scene.assets;
         const alt = order.find((a) => !have.includes(a) && have.every((h) => (imageSim(a.thumb, h.thumb) ?? 0) <= 0.86));
@@ -778,7 +883,7 @@ for (const s of scenes) {
         cuts.push(near != null && Math.abs(near - ideal) < 3 ? near : ideal);
     }
     cuts.push(s.end);
-    sets.forEach((assets, k) => shots.push({ ...s, start: cuts[k], end: cuts[k + 1], assets, paraStart: k === 0 && sentences[s.from].paraStart }));
+    sets.forEach((assets, k) => shots.push({ ...s, start: cuts[k], end: cuts[k + 1], assets, paraStart: k === 0 && sentences[s.from].paraStart, label: k === 0 ? s.label || null : null }));
 }
 
 // ---------- 5. the plan, captions; then rendering ----------
@@ -800,16 +905,16 @@ const intro = paras.find((p) => p.length > 120) || paras[0];
 // The publishing package: chapters, A/B titles, thumbnail texts, pinned comment, poll, Shorts
 const { makePackage } = await import('./package.mjs');
 const pack = await makePackage({ sentences: sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i) })), total, title, lang: LANG, generate, parseJson, apiKey: KEY, log });
-const keep = (a) => ({ kind: a.kind, url: a.url, duration: a.duration || 0, source: a.source, page: a.page, author: a.author, license: a.license, score: a.score, why: a.why, reserve: !!a.reserve, broad: !!a.broad });
+const keep = (a) => ({ kind: a.kind, url: a.url, duration: a.duration || 0, source: a.source, page: a.page, author: a.author, license: a.license, score: a.score, why: a.why, reserve: !!a.reserve, broad: !!a.broad, exact: !!a.exact });
 const plan = {
     category: CATEGORY, lang: LANG, source, voice: gemini.voice, style: gemini.style, sources, package: pack,
-    sentences: sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i), para: !!s.paraStart })),
+    sentences: sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i), para: !!s.paraStart, pause: s.pause || 0 })),
     res: 1080, crf: FAST ? 22 : 21, mode: FAST ? 'fast' : 'quality',
     title, total, intro: `${intro.slice(0, 400)}${intro.length > 400 ? '…' : ''}`, burnSubtitles: !!opt['burn-subtitles'],
-    shots: shots.map((s) => ({ start: s.start, end: s.end, frames: s.frames, dipIn: !!s.dipIn, dipOut: !!s.dipOut, visual: s.visual, assets: s.assets.filter((a) => a.url).map(keep) })),
+    shots: shots.map((s) => ({ start: s.start, end: s.end, frames: s.frames, dipIn: !!s.dipIn, dipOut: !!s.dipOut, visual: s.visual, label: s.label || null, assets: s.assets.filter((a) => a.url).map(keep) })),
 };
 writeFileSync(join(OUT, 'plan.json'), JSON.stringify(plan));
-writeFileSync(join(OUT, 'scenes.json'), JSON.stringify(shots.map((s) => ({ start: s.start, end: s.end, text: s.text, visual: s.visual, queries: s.queries, field: s.field, era: s.era, assets: s.assets.map(keep) })), null, 2));
+writeFileSync(join(OUT, 'scenes.json'), JSON.stringify(shots.map((s) => ({ start: s.start, end: s.end, text: s.text, visual: s.visual, queries: s.queries, field: s.field, era: s.era, subject: s.subject || null, label: s.label || null, assets: s.assets.map(keep) })), null, 2));
 const clipsN = shots.filter((s) => s.assets[0]?.kind === 'video').length;
 log(`План: ${shots.length} кадъра (${clipsN} клипа, ${shots.length - clipsN} снимки), ${(total / 60).toFixed(1)} мин (${el()})`);
 log(`Модели: ${llmStats()}`);

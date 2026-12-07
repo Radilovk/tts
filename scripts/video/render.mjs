@@ -15,7 +15,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync, createWri
 import { spawn, spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { cpus } from 'node:os';
+import { cpus, tmpdir } from 'node:os';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
@@ -57,6 +57,33 @@ const MOVES = [
 ];
 const log = (m) => console.log(m);
 
+// The lower third (a documentary's name super): a person named the first time they appear —
+// the name, below it who they are and their years. Fades in after the shot begins, out before
+// it ends. The words go through files (drawtext's textfile), so no quote or colon breaks the filter.
+const FONT = ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', '/usr/share/fonts/TTF/DejaVuSans.ttf'].find((f) => existsSync(f));
+const FONT_B = ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/TTF/DejaVuSans-Bold.ttf'].find((f) => existsSync(f)) || FONT;
+let labelN = 0;
+export function labelFilter(label, d) {
+    if (!label?.name || !FONT) return '';
+    const t0 = 0.5, t1 = Math.min(d - 0.3, 6);
+    if (t1 - t0 < 1.8) return '';
+    const dir = join(tmpdir(), `labels-${process.pid}`);
+    mkdirSync(dir, { recursive: true });
+    const k = labelN++;
+    const f1 = join(dir, `${k}-name.txt`), f2 = join(dir, `${k}-role.txt`);
+    writeFileSync(f1, String(label.name).trim());
+    if (label.role) writeFileSync(f2, String(label.role).trim());
+    const esc = (p) => p.replace(/[\\:',;\[\]]/g, '\\$&');
+    const a = `if(lt(t,${t0}),0,if(lt(t,${t0 + 0.4}),(t-${t0})/0.4,if(lt(t,${(t1 - 0.4).toFixed(2)}),1,if(lt(t,${t1.toFixed(2)}),(${t1.toFixed(2)}-t)/0.4,0))))`;
+    const x = Math.round(W * 0.06), y = Math.round(H * (label.role ? 0.76 : 0.8));
+    const fs1 = Math.round(H * 0.05), fs2 = Math.round(H * 0.031);
+    const common = `fontcolor=white:alpha='${a}':shadowcolor=black@0.6:shadowx=2:shadowy=2:enable='between(t,${t0},${t1.toFixed(2)})'`;
+    // a soft dark band under the words, so they read over any picture
+    const band = `drawbox=x=0:y=${y - Math.round(fs1 * 0.6)}:w=${Math.round(W * 0.55)}:h=${Math.round(fs1 * (label.role ? 2.9 : 2.1))}:color=black@0.35:t=fill:enable='between(t,${(t0 + 0.2).toFixed(2)},${(t1 - 0.2).toFixed(2)})'`;
+    return `,${band},drawtext=fontfile=${esc(FONT_B)}:textfile=${esc(f1)}:fontsize=${fs1}:x=${x}:y=${y}:${common}`
+        + (label.role ? `,drawtext=fontfile=${esc(FONT)}:textfile=${esc(f2)}:fontsize=${fs2}:x=${x}:y=${y + Math.round(fs1 * 1.35)}:${common}` : '');
+}
+
 const ff = (args) => new Promise((res, rej) => {
     const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args], { stdio: ['ignore', 'inherit', 'inherit'] });
     p.on('error', rej);
@@ -65,6 +92,11 @@ const ff = (args) => new Promise((res, rej) => {
 async function pool(items, n, fn) {
     let i = 0;
     await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const k = i++; await fn(items[k], k); } }));
+}
+function imageSize(file) {
+    const r = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0:s=x', file], { encoding: 'utf8' });
+    const [w, h] = String(r.stdout).trim().split('x').map(Number);
+    return [w || 0, h || 0];
 }
 export function probeDuration(file) {
     const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { encoding: 'utf8' });
@@ -171,8 +203,9 @@ function hasText(file) {
 
 // One shot → an MP4 of exactly `frames` frames (the timeline is in frames, so nothing drifts)
 // at: a start time forced by the caller (a stand-in shot takes a part of the clip not yet shown)
-async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null) {
+async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null, label = null) {
     const d = frames / FPS;
+    const lab = labelFilter(label, d);
     const fades = `${fadeIn ? `,fade=t=in:st=0:d=${DIP}` : ''}${fadeOut ? `,fade=t=out:st=${(d - DIP).toFixed(3)}:d=${DIP}` : ''}`;
     if (shot.kind === 'video') {
         const D = probeDuration(file) || shot.duration || d;
@@ -189,7 +222,7 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null
                 const len = f / FPS, slot = avail / k;
                 const st = head + j * slot + Math.max(0, (slot - len) / 2);
                 const sub = `${out}.p${j}.mp4`;
-                const fi = j === 0 && fadeIn ? `,fade=t=in:st=0:d=${DIP}` : '';
+                const fi = (j === 0 && fadeIn ? `,fade=t=in:st=0:d=${DIP}` : '') + (j === 0 ? labelFilter(label, len) : '');
                 const fo = j === k - 1 && fadeOut ? `,fade=t=out:st=${(len - DIP).toFixed(3)}:d=${DIP}` : '';
                 await ff(['-ss', st.toFixed(3), '-t', (len + 0.5).toFixed(3), '-i', file, '-an',
                     '-vf', `${detectCrop(file, st)}scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=1${fi}${fo},${NORM}`,
@@ -206,15 +239,24 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null
         const bars = detectCrop(file, start);
         // input-side -t: the clip's tail (outro, logo) is never read; the last good frame is held
         await ff(['-ss', start.toFixed(3), '-t', len.toFixed(3), '-i', file, '-an',
-            '-vf', `${bars}${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ''}scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=${(d + 1).toFixed(3)}${fades},${NORM}`,
+            '-vf', `${bars}${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ''}scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=${(d + 1).toFixed(3)}${lab}${fades},${NORM}`,
             '-frames:v', String(frames), ...ENC, out]);
     } else {
         // photos move (Ken Burns): 10–20 % over the shot, eased; drawn from a 2× canvas so the
         // move is smooth (zoompan places the crop on whole pixels — at 1× a slow move shook)
-        const za = Math.min(0.2, 0.1 + 0.01 * (frames / FPS)).toFixed(3);
-        const [z, x, y] = MOVES[i % MOVES.length].map((e) => e.replace(/FR/g, String(frames)).replace(/ZA/g, za));
+        // The exact thing (a portrait, a coin, a stele — often upright or square) is shown WHOLE:
+        // over a blurred, darkened copy of itself, with a slow push in — cropping it to 16:9 cut off
+        // heads and inscriptions. Other photos fill the frame.
+        const za = (shot.exact ? Math.min(0.08, 0.04 + 0.004 * (frames / FPS)) : Math.min(0.2, 0.1 + 0.01 * (frames / FPS))).toFixed(3);
+        const [z, x, y] = (shot.exact ? MOVES[0] : MOVES[i % MOVES.length]).map((e) => e.replace(/FR/g, String(frames)).replace(/ZA/g, za));
+        const [w0, h0] = imageSize(file);
+        const fit = shot.exact && w0 && h0 && w0 / h0 < 1.6;
+        const W2 = W * 2, H2 = H * 2;
+        const base = fit
+            ? `split[a][b];[a]scale=${W2}:${H2}:force_original_aspect_ratio=increase,crop=${W2}:${H2},boxblur=40:3,eq=brightness=-0.18:saturation=0.7[bg];[b]scale=${W2}:${Math.round(H2 * 0.92)}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2`
+            : `scale=${W2}:${H2}:force_original_aspect_ratio=increase,crop=${W2}:${H2}`;
         await ff(['-loop', '1', '-i', file, '-frames:v', String(frames),
-            '-vf', `scale=${W * 2}:${H * 2}:force_original_aspect_ratio=increase,crop=${W * 2}:${H * 2},zoompan=z='${z}':x='${x}':y='${y}':d=${frames}:s=${W}x${H}:fps=${FPS},setsar=1,${GRADE}${fades},${NORM}`,
+            '-filter_complex', `${base},zoompan=z='${z}':x='${x}':y='${y}':d=${frames}:s=${W}x${H}:fps=${FPS},setsar=1,${GRADE}${lab}${fades},${NORM}`,
             ...ENC, out]);
     }
 }
@@ -252,8 +294,8 @@ export async function renderShard(dir, k, n) {
                     const D = probeDuration(f);
                     if (!D) continue;
                     if (await junk(f, segment(D, shot.frames / FPS), shot.visual || '')) { log(`  отхвърлен (лого/надпис): ${a.page}`); continue; }
-                } else if (hasText(f)) { log(`  отхвърлена снимка (надписи): ${a.page}`); continue; }
-                await renderShot(a, f, out, shot.frames, shot.index, shot.dipIn, shot.dipOut);
+                } else if (!a.exact && hasText(f)) { log(`  отхвърлена снимка (надписи): ${a.page}`); continue; }
+                await renderShot(a, f, out, shot.frames, shot.index, shot.dipIn, shot.dipOut, null, shot.label);
                 files[j] = out;
                 shot.used = a;
                 break;
@@ -282,7 +324,7 @@ export async function renderShard(dir, k, n) {
                 else if (shown.start - 0.5 >= d) at = shown.start - 0.5 - d;
                 else continue;
             }
-            try { await renderShot(a, join(work, f), out, shots[j].frames, shots[j].index + 3, shots[j].dipIn, shots[j].dipOut, at); files[j] = out; } catch {}
+            try { await renderShot(a, join(work, f), out, shots[j].frames, shots[j].index + 3, shots[j].dipIn, shots[j].dipOut, at, shots[j].label); files[j] = out; } catch {}
         }
         if (!files[j]) await ff(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=${FPS}`, '-frames:v', String(shots[j].frames), '-vf', NORM, ...ENC, out]);
         files[j] = out;

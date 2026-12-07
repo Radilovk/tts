@@ -17,7 +17,7 @@ const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 // How a text must be written so a voice reads it smoothly (Chirp 3 HD / Azure read
 // exactly what they get: an abbreviation, a bracket or a symbol breaks the melody).
 export const SPOKEN_RULES = `ПРАВИЛА ЗА ЗАПИС ЗА ГЛАС (текстът ще бъде прочетен от синтезиран глас дума по дума; всичко написано се изговаря):
-- Само изречения в абзаци; всеки абзац завършва с точка, въпрос или удивителна. Без заглавия, списъци, номерации, таблици, Markdown, емоджита, бележки под линия, без указания в скоби като [пауза], [музика], (шепнешком) — те биха се прочели на глас.
+- Само изречения в абзаци; всеки абзац завършва с точка, въпрос или удивителна. Без заглавия, списъци, номерации, таблици, Markdown, емоджита, бележки под линия, без указания в скоби като [пауза], [музика], (шепнешком) — те биха се прочели на глас. Единственото позволено указание: отделен абзац само с многоточие „…“ — пауза за размисъл (тишина, не се чете), само там, където сценарият я иска.
 - Ритъм: повечето изречения между десет и двадесет и две думи, с ясен подлог и сказуемо. Дългото изречение с няколко подчинени части се разделя на две или три. Сменяй дължината: кратко изречение след по-дълго носи акцента. Без вложени подчинени изречения едно в друго.
 - Пунктуацията е интонацията: точка за завършена мисъл, запетая за кратка пауза, многоточие само за рядка смислова пауза. Без скоби, наклонени черти и тирета вместо запетая; пояснението става отделно изречение или се вплита със запетаи. Точка и запетая и кавички — пестеливо.
 - ВСИЧКИ числа с думи, в правилния род и число: „двадесет и пет процента“, „две клетки“, „два неврона“, „три цяло и пет“, „една трета“. Години и дати изцяло: „през хиляда деветстотин осемдесет и шеста година“, „на четвърти юли“. Векове с думи, без римски цифри: „през деветнадесети век“. Много големи или много малки числа се закръгляват („около сто милиарда неврона“); формули и уравнения се описват с думи.
@@ -290,31 +290,50 @@ const SHARPEN = `Ти си безмилостен редактор на доку
 - обща метафора вместо доказателство (река, океан, буря, танц, симфония, гоблен, пъзел), когато до нея няма конкретен факт;
 - клишета: „представете си“ (без конкретна сцена след него), „истината е много по-сложна“, „ключът се крие в“, „нека се потопим“, „нека разгледаме“, „в заключение“, „както вече споменахме“, „удивителен танц“, „сложна симфония“, „в един свят, в който“, „но това не е всичко“, „отговорът може да ви изненада“, „невероятно“, „най-странното“;
 - изречения, натъпкани с числа, години и имена — оставят се само тези, които носят причинната връзка;
-- уговорки, натрупани без нужда, там където доказателството е силно.
-За всяко такова изречение дай замяна: конкретно изречение от дадените котви (кой, къде, кога, какво измериха) в същия тон и на същото място в мисълта, или празен низ, ако изречението просто трябва да изчезне. Не измисляй факти извън котвите. Не пипай добрите изречения. Най-много дванадесет замени.
+- уговорки, натрупани без нужда, там където доказателството е силно;
+- измислени подробности за реални хора: мисли, чувства, жестове, реплики и действия, които не са в котвите („не вярва на очите си“, „проверява отново“) — замени с документираното или махни;
+- числа и твърдения без котва (популярна статистика без ясен източник) — махни ги или ги замени с котва.
+За всяко такова изречение дай замяна: конкретно изречение от дадените котви (кой, къде, кога, какво измериха) в същия тон и на същото място в мисълта, или празен низ, ако изречението просто трябва да изчезне. Не измисляй факти извън котвите. Не пипай добрите изречения и абзаците само с „…“ (паузите). Най-много дванадесет замени.
 Правилата за запис за глас важат и за замените: числата с думи, без латиница, символи и скоби.
 Върни само JSON: {"edits": [{"old": "точното изречение, копирано буква по буква", "new": "замяната или празно"}]}`;
 
 export async function sharpen(text, anchors, anchorText, call) {
     const prompt = `КОТВИ (единствените факти, които можеш да добавиш):\n${anchors.length ? anchors.map(anchorText).join('\n') : '— няма; само махай или стягай'}\n\nТЕКСТ:\n${text}`;
     const r = await call({ system: `${SHARPEN}\n\n${SPOKEN_RULES}`, prompt, json: true, maxTokens: 16384, what: 'конкретност', task: 'plan' });
-    const edits = (parseJson(r.text).edits || []).filter((e) => e && typeof e.old === 'string' && e.old.trim().length > 15).slice(0, 12);
+    return applyEdits(text, parseJson(r.text).edits, 12, 0.85);
+}
+
+// Exact-sentence edits: replacements first, then cuts while the text keeps `keep` of its length
+// (the length of a video is planned; a pass must not shorten it much). A pause paragraph ("…")
+// is never touched.
+function applyEdits(text, list, max, keep, later = false) {
+    const edits = (Array.isArray(list) ? list : []).filter((e) => e && typeof e.old === 'string' && e.old.trim().length > 15 && e.old.trim() !== '…').slice(0, max);
     let out = text;
-    // replacements first, then cuts while the act keeps at least 85 % of its length (the length
-    // of a video is planned; a pass must not shorten it much)
     const order = [...edits.filter((e) => String(e.new || '').trim()), ...edits.filter((e) => !String(e.new || '').trim())];
     for (const e of order) {
         const old = e.old.trim();
-        const at = out.indexOf(old);
-        if (at < 0 || out.indexOf(old, at + 1) >= 0) continue;     // only an exact, single match
+        // only an exact, single match — or, for a repetition, its LAST telling (the same sentence twice)
+        let at = out.indexOf(old);
+        if (at >= 0 && out.indexOf(old, at + 1) >= 0) { if (!later) continue; at = out.lastIndexOf(old); }
+        if (at < 0) continue;
         const repl = String(e.new || '').trim();
         if (repl.length > old.length * 3 + 200) continue;           // a replacement, not a new passage
-        if (!repl && out.length - old.length < text.length * 0.85) continue;
+        if (!repl && out.length - old.length < text.length * keep) continue;
         out = out.slice(0, at) + repl + out.slice(at + old.length);
     }
     // tidy what a cut left behind: double spaces, a space before a stop, empty paragraphs
     out = out.replace(/[ \t]{2,}/g, ' ').replace(/ +([.,!?…])/g, '$1').replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]+/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-    return out.length > text.length * 0.8 ? out : text;
+    return out.length > text.length * Math.min(0.8, keep) ? out : text;
+}
+
+// The seams (V7.1): the acts are written in parallel, so where two meet an argument or an example
+// is often said twice (a test script gave the defenders' case nearly word for word in two acts).
+// One pass over the whole text cuts the SECOND telling.
+const SEAMS = `Получаваш целия текст на документален разказ за глас. Частите му са писани поотделно, затова на шевовете между тях се повтарят идеи. Намери изреченията, които повтарят аргумент, пример, факт или формулировка, казани ПО-РАНО в текста — почти дословно или със същия смисъл; винаги второто появяване, никога първото. Също преходи, които обявяват отново вече казаното. За всяко дай точното изречение, копирано буква по буква, и празна замяна (махане) или кратко свързващо изречение без повторената информация, ако махането би прекъснало мисълта. Нарочните връщания към драматичния въпрос и към персонажа не са повторение. Не пипай абзаците само с „…“. Най-много десет.
+Върни само JSON: {"edits": [{"old": "точното изречение", "new": ""}]}`;
+export async function seams(text, call) {
+    const r = await call({ system: `${SEAMS}\n\n${SPOKEN_RULES}`, prompt: `ТЕКСТ:\n${text}`, json: true, maxTokens: 16384, what: 'повторения', task: 'edit' });
+    return applyEdits(text, parseJson(r.text).edits, 10, 0.92, true);
 }
 
 // → { title, text, model, inTokens, outTokens, plan }
@@ -421,7 +440,7 @@ ${neighbours}
 ${anchorsOf(s).length ? `Котвите на тази част (разкажи ги конкретно — какво направиха и какво измериха; имена, години и числа само там, където носят причинната връзка, най-много едно-две в изречение; метафората само след котвата):\n${anchorsOf(s).map(anchorText).join('\n')}` : 'Стъпи на котвите от плана, които пасват на тази част.'}
 Обем: около ${s.chars} знака (не по-малко от ${Math.round(s.chars * 0.85)}). ${extra}
 ${i === 0 ? 'Това е началото на разказа.' : i === sections.length - 1 ? 'Това е финалът на целия разказ.' : 'Това е средна част — започни така, че да продължава естествено предходната, и не завършвай разказа.'} Не повтаряй идеи от другите части.
-Върни само самия текст за четене на глас: абзаци, разделени с празен ред, без заглавия, без номера, без Markdown, без бележки за музика или паузи.`;
+Върни само самия текст за четене на глас: абзаци, разделени с празен ред, без заглавия, без номера, без Markdown, без бележки за музика. Паузата за размисъл (ако тази част има залог на зрителя или ключовото разкритие) — отделен абзац само с „…“.`;
         const r = await call({
             system: scenario, prompt, what: s.name, task: 'write', maxTokens: Math.round(s.chars * 0.8) + 24576,
             onDelta: (n, thinking, m) => onProgress?.(0.08 + 0.8 * wrote / sections.length, `Пиша: ${s.name} · ${m} · ${thinking && !n ? 'обмисля…' : `${n} знака`}`),
@@ -462,8 +481,12 @@ ${i === 0 ? 'Това е началото на разказа.' : i === sections
             } catch (e) { if (e.name === 'AbortError') throw e; }
         }));
     }
+    let text = parts.filter(Boolean).join('\n\n');
+    if (expand && parts.length > 1) {
+        onProgress?.(0.98, 'Проверявам шевовете…');
+        try { text = await seams(text, call); } catch (e) { if (e.name === 'AbortError') throw e; }
+    }
     onProgress?.(1, '');
-    const text = parts.filter(Boolean).join('\n\n');
     return { title: String(plan.title || '').trim(), text, model: [...used].join(', '), ...usage, plan: { ...plan, sections } };
 }
 
