@@ -772,7 +772,12 @@ const exactOf = new Map();      // scene → its other exact pictures, for its l
 // a wrong face.
 const NO_PEOPLE = `You check pictures for a documentary. The narrator is speaking about a real person of whom no photograph is available, so the picture must not show ANY person who could be taken for them. For each numbered picture answer whether a person is visible: a face, a body, a figure, a silhouette, a crowd, a person in the background or out of focus. Only hands or arms at work (writing, typing) do not count as a person. Leave out also pictures that are pages of text, title pages, tables, letters or forms, and pictures that have nothing to do with the narration. Return only JSON: {"free": [numbers of the good pictures with NO person]}`;
 async function noStranger(s) {
-    const own = [...new Map([...s.assets, ...(s.shortlist || []), ...(s.clips || [])].filter((a) => !a.exact && a.thumb).map((a) => [a.id, a])).values()].slice(0, 8);
+    // its own candidates, then its neighbours' (the more to choose from, the less often a dark gap)
+    if (s.assets[0]) used.delete(s.assets[0].id);
+    const i = scenes.indexOf(s);
+    const near = [0, -1, 1, -2, 2, -3, 3].map((d) => scenes[i + d]).filter(Boolean);
+    const own = [...new Map(near.flatMap((x) => [...(x === s ? x.assets : x.assets.slice(1)), ...(x.shortlist || []), ...(x.clips || [])])
+        .filter((a) => !a.exact && a.thumb && !used.has(a.id)).map((a) => [a.id, a])).values()].slice(0, 12);
     const shown = (await Promise.all(own.map(async (a) => { const t = await thumbOf(a.thumb); return t && { a, t }; }))).filter(Boolean);
     let free = [];
     if (shown.length) {
@@ -783,11 +788,25 @@ async function noStranger(s) {
             free = (Array.isArray(j?.free) ? j.free : []).map((n) => shown[Number(n) - 1]?.a).filter((a) => a && !used.has(a.id));
         } catch (e) { log(`  без хора: ${e.message}`); }
     }
-    if (s.assets[0]) used.delete(s.assets[0].id);
     s.assets = free.length ? free.slice(0, 5) : [{ id: `card-${s.idx}`, kind: 'card', exact: true, url: 'card:', source: 'card', score: 9 }];
     if (s.assets[0]) used.add(s.assets[0].id);
     s.nameCard = !free.length;
     s.stranger = true;
+}
+// A person's pictures: only those where they are the ONE person (a portrait, or plainly the only
+// one): a test put "Andrew Carnegie" over a photo of three men, and showed him lost in a crowd —
+// the file names said nothing of it. One request per person; no answer: the main image only.
+const ONE_PERSON = `You check pictures for a documentary. For each numbered picture say whether it shows exactly ONE person clearly as its subject (a portrait, or one person plainly alone in the frame). Pictures with two or more people, a crowd, a group, or where the person is small or hard to make out do not pass. Return only JSON: {"one": [numbers that pass]}`;
+async function onlyThem(items, who) {
+    const shown = (await Promise.all(items.slice(0, 10).map(async (c) => { const t = c.thumb ? await thumbOf(c.thumb) : null; return t && { c, t }; }))).filter(Boolean);
+    if (!shown.length) return items.filter((c) => c.main);
+    try {
+        const parts = [{ text: `The person: ${who}.` }];
+        shown.forEach(({ t }, k) => parts.push({ text: `${k + 1}:` }, { inline_data: { mime_type: t.mime, data: t.data } }));
+        const j = (await ask({ task: 'look', system: ONE_PERSON, parts, json: true, maxTokens: 1024, what: `портрети: ${who}` })).json;
+        const ok = new Set((Array.isArray(j?.one) ? j.one : []).map((n) => shown[Number(n) - 1]?.c).filter(Boolean));
+        return items.filter((c) => ok.has(c));
+    } catch (e) { log(`  портрети (${who}): ${e.message}`); return items.filter((c) => c.main); }
 }
 async function exactPictures() {
     const named = scenes.filter((s) => s.subject);
@@ -804,7 +823,9 @@ async function exactPictures() {
         const rest = (await Promise.all(e.items.filter((c) => !c.main).map(async (c) => { const th = await thumbOf(c.thumb); return th && { ...c, thumbUrl: c.thumb, data: th.data }; }))).filter(Boolean);
         const ranked = rest.length ? (await rankByClip(`a photograph of ${e.label}, ${e.description}`, rest, log).catch(() => null)) || rest : [];
         const good = ranked.filter((c) => c.clip == null || c.clip >= CLIP_OK).map(({ data, thumbUrl, clip, ...c }) => c);
-        found.set(sub.name.toLowerCase(), { ...e, items: [...main, ...good] });
+        let items = [...main, ...good];
+        if (sub.type === 'person' && items.length) items = await onlyThem(items, e.label);
+        found.set(sub.name.toLowerCase(), { ...e, items });
     });
     const shownAt = new Map();      // picture → when it was last shown (s)
     const named1 = new Set();
@@ -848,8 +869,11 @@ async function exactPictures() {
         // a picture of the thing comes back only after a while (≥ 90 s): when the story returns to the
         // person later, their portrait again is a reminder; four times in a minute is a repeat
         const shotsN = Math.max(1, Math.ceil((s.end - s.start) / MAX_SHOT));
-        const fresh = list.filter((c) => !shownAt.has(c.id) || s.start - shownAt.get(c.id) >= 90)
+        // (none that old: the least recently shown one, if it was at least 40 s ago — the story is
+        // back at that person; a dark gap or a stranger would be worse)
+        let fresh = list.filter((c) => !shownAt.has(c.id) || s.start - shownAt.get(c.id) >= 90)
             .sort((a, b) => (shownAt.get(a.id) ?? -1e9) - (shownAt.get(b.id) ?? -1e9));
+        if (!fresh.length) fresh = list.filter((c) => s.start - shownAt.get(c.id) >= 40).sort((a, b) => shownAt.get(a.id) - shownAt.get(b.id)).slice(0, 1);
         if (!fresh.length) {
             // nothing fresh: a person gets no stranger (and no name), a thing keeps the search's picks
             if (s.subject.type === 'person') await noStranger(s);
