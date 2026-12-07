@@ -246,6 +246,9 @@ jobs:
           name: plan
           path: out/plan
       - name: Render part ${{ matrix.k }}
+        env:
+          # the accent's words on the screen only in a film with no other language (a dub would show Bulgarian words)
+          BEAT_TEXT: ${{ needs.plan.outputs.langs == '[]' && 'on' || 'off' }}
         run: node scripts/video/render.mjs shard out/plan ${{ matrix.k }} ${{ needs.plan.outputs.n }}
       - uses: actions/upload-artifact@v4
         with:

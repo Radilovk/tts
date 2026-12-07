@@ -96,7 +96,11 @@ export function labelFilter(label, d, card = false) {
 export function beatFilter(beat, d) {
     if (!beat || !(beat.at > 0) || beat.at >= d - 0.3) return '';
     const at = beat.at;
-    if (beat.style !== 'accent' || !beat.text || !FONT) {
+    // a dubbed video (another language on its own audio track; YouTube's auto-dub too) gets no words
+    // burned in: the accent is the freeze and the darkening alone (the owner's choice)
+    if (beat.style === 'accent' && (process.env.BEAT_TEXT === 'off' || !beat.text || !FONT))
+        return `,drawbox=x=0:y=0:w=iw:h=ih:color=black@0.5:t=fill:enable='gte(t,${at.toFixed(3)})'`;
+    if (beat.style !== 'accent') {
         const st = at + 0.1;
         return `,fade=t=out:st=${st.toFixed(3)}:d=${Math.max(0.4, d - st).toFixed(3)}`;
     }
