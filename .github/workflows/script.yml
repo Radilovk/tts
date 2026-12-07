@@ -43,7 +43,7 @@ jobs:
           if [ -n "$IN_TOPIC" ]; then
             node -e 'const e=process.env; require("fs").writeFileSync("req/r.json", JSON.stringify({ topic: e.IN_TOPIC, max_chars: Number(e.IN_MAX) || 12000, category: e.IN_CAT || "science" }))'
           else
-            f=$(git diff --name-only --diff-filter=AM HEAD~1 HEAD -- 'video/scripts/*.json' | head -1)
+            f=$(git diff --name-only --diff-filter=AMR HEAD~1 HEAD -- 'video/scripts/*.json' | head -1)
             [ -n "$f" ] || { echo "Няма заявка"; exit 1; }
             cp "$f" req/r.json
           fi
