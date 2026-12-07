@@ -877,7 +877,7 @@ async function exactPictures() {
             if (name) s.label = { name, role: [s.subject.role, years].filter(Boolean).join(' · ') };
         }
         if (!list.length) {
-            none.push(s.subject.label || s.subject.name);
+            none.push(fullName(s.subject) || s.subject.name);
             // a person with no picture: the places of their work (their university, their employer)
             // (each place once: a third view of the same university is a repeat, not an idea)
             const rel = (e?.related || []).filter((x) => !shownAt.has(x.id));
