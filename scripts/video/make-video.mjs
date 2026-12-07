@@ -768,8 +768,8 @@ const exactOf = new Map();      // scene → its other exact pictures, for its l
 // the narrator (and the name super) speaks of her is taken for her (a test put "Gabriele Oettingen"
 // over a stock clip of a young woman). CLIP could not tell (a silhouette at a window and a group of
 // students scored as "no people"), so the vision model looks: only pictures with no person in them
-// (hands at work are fine) stay. None such, or no answer: a name card — the name on a dark ground,
-// never a wrong face.
+// (hands at work are fine) stay. None such, or no answer: a dark pause shot (no words on it) — never
+// a wrong face.
 const NO_PEOPLE = `You check pictures for a documentary. The narrator is speaking about a real person of whom no photograph is available, so the picture must not show ANY person who could be taken for them. For each numbered picture answer whether a person is visible: a face, a body, a figure, a silhouette, a crowd, a person in the background or out of focus. Only hands or arms at work (writing, typing) do not count as a person. Leave out also pictures that are pages of text, title pages, tables, letters or forms, and pictures that have nothing to do with the narration. Return only JSON: {"free": [numbers of the good pictures with NO person]}`;
 async function noStranger(s) {
     const own = [...new Map([...s.assets, ...(s.shortlist || []), ...(s.clips || [])].filter((a) => !a.exact && a.thumb).map((a) => [a.id, a])).values()].slice(0, 8);
@@ -784,7 +784,7 @@ async function noStranger(s) {
         } catch (e) { log(`  без хора: ${e.message}`); }
     }
     if (s.assets[0]) used.delete(s.assets[0].id);
-    s.assets = free.length ? free.slice(0, 5) : [{ id: `card-${s.idx}`, kind: 'card', exact: true, url: 'card:', source: 'name card', score: 9, label: { name: s.subject.label || s.subject.name, role: s.subject.role || '' } }];
+    s.assets = free.length ? free.slice(0, 5) : [{ id: `card-${s.idx}`, kind: 'card', exact: true, url: 'card:', source: 'card', score: 9 }];
     if (s.assets[0]) used.add(s.assets[0].id);
     s.nameCard = !free.length;
     s.stranger = true;
@@ -813,7 +813,10 @@ async function exactPictures() {
     for (const s of named) {
         const e = found.get(s.subject.name.toLowerCase());
         const list = e?.items || [];
-        if (s.subject.type === 'person' && !named1.has(s.subject.name.toLowerCase())) {
+        // The words on screen always name what the picture shows (the owner's rule): a person's name
+        // only over a picture of that person; over their university, the university's name; with no
+        // picture of them, no name at all.
+        if (list.length && s.subject.type === 'person' && !named1.has(s.subject.name.toLowerCase())) {
             named1.add(s.subject.name.toLowerCase());
             const years = /–/.test(e?.years || '') ? e.years : '';
             const name = s.subject.label || '';
@@ -830,8 +833,10 @@ async function exactPictures() {
                 if (s.assets[0]) used.delete(s.assets[0].id);
                 // (no stock behind it: a fallback could show a stranger — the other places, then a name card)
                 const others = rel.filter((x) => x.id !== c.id);
+                const place = c.placeLabels?.[LANG] || c.placeLabels?.en || '';
+                if (place && !named1.has(`place:${c.id}`)) { named1.add(`place:${c.id}`); s.label = { name: place, role: '' }; }
                 s.assets = [{ ...c, score: 8, why: `мястото на ${s.subject.label || e.label}` }, ...others.slice(0, 2),
-                    { id: `card-${s.idx}`, kind: 'card', exact: true, url: 'card:', source: 'name card', score: 9, label: { name: s.subject.label || s.subject.name, role: s.subject.role || '' } }];
+                    { id: `card-${s.idx}`, kind: 'card', exact: true, url: 'card:', source: 'card', score: 9 }];
                 s.stranger = true;
                 exactOf.set(s, others.slice(0, 2));
                 continue;
@@ -849,8 +854,6 @@ async function exactPictures() {
         exactOf.set(s, mine.slice(1));
         n++;
     }
-    // a name card carries the name in every scene of that person (there is nothing else to show)
-    for (const s of named) if (s.nameCard && !s.label) s.label = { name: s.subject.label || s.subject.name, role: s.subject.role || '' };
     log(`Точни кадри: ${n} от ${named.length} сцени с конкретен обект (${subjects.length} обекта, ${Math.round((Date.now() - t) / 1000)} с)${none.length ? ` — без свободна снимка: ${[...new Set(none)].join(', ')}` : ''}`);
 }
 await exactPictures();

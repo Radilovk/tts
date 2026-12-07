@@ -307,7 +307,8 @@ export async function renderShard(dir, k, n) {
                     if (!D) continue;
                     if (await junk(f, segment(D, shot.frames / FPS), shot.visual || '')) { log(`  отхвърлен (лого/надпис): ${a.page}`); continue; }
                 } else if (!a.exact && hasText(f)) { log(`  отхвърлена снимка (надписи): ${a.page}`); continue; }
-                await renderShot(a, f, out, shot.frames, shot.index, shot.dipIn, shot.dipOut, null, shot.label);
+                // (the words name what the planned picture shows: a stand-in picture gets none)
+                await renderShot(a, f, out, shot.frames, shot.index, shot.dipIn, shot.dipOut, null, a.exact ? shot.label : null);
                 files[j] = out;
                 shot.used = a;
                 break;
@@ -336,7 +337,7 @@ export async function renderShard(dir, k, n) {
                 else if (shown.start - 0.5 >= d) at = shown.start - 0.5 - d;
                 else continue;
             }
-            try { await renderShot(a, join(work, f), out, shots[j].frames, shots[j].index + 3, shots[j].dipIn, shots[j].dipOut, at, shots[j].label); files[j] = out; } catch {}
+            try { await renderShot(a, join(work, f), out, shots[j].frames, shots[j].index + 3, shots[j].dipIn, shots[j].dipOut, at, null); files[j] = out; } catch {}
         }
         if (!files[j]) await ff(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=${FPS}`, '-frames:v', String(shots[j].frames), '-vf', NORM, ...ENC, out]);
         files[j] = out;

@@ -501,9 +501,16 @@ export function entityMedia(name, hint = '', log = () => {}, type = '') {
 // The main image of other Wikidata items (a person's university or employer)
 async function mainImages(ids) {
     if (!ids.length) return [];
-    const d = await getJson(`${WD}/w/api.php?${new URLSearchParams({ action: 'wbgetentities', format: 'json', ids: ids.slice(0, 6).join('|'), props: 'claims|labels', languages: 'en' })}`);
-    const files = Object.values(d.entities || {}).flatMap((e) => (e.claims?.P18 || []).slice(0, 1).map((c) => c.mainsnak?.datavalue?.value)).filter(Boolean);
-    return files.length ? commonsFiles(titlesParam(files), 'photo', true).catch(() => []) : [];
+    const d = await getJson(`${WD}/w/api.php?${new URLSearchParams({ action: 'wbgetentities', format: 'json', ids: ids.slice(0, 6).join('|'), props: 'claims|labels', languages: 'en|bg|de|es|fr' })}`);
+    // each picture keeps the name of the place it shows (for the words on screen: the place's name, not the person's)
+    const byFile = new Map();
+    for (const e of Object.values(d.entities || {})) {
+        const f = e.claims?.P18?.[0]?.mainsnak?.datavalue?.value;
+        if (f) byFile.set(`File:${f}`.replace(/_/g, ' '), Object.fromEntries(Object.entries(e.labels || {}).map(([l, v]) => [l, v.value])));
+    }
+    if (!byFile.size) return [];
+    const files = await commonsFiles(titlesParam([...byFile.keys()].map((t) => t.slice(5))), 'photo', true).catch(() => []);
+    return files.map((c) => ({ ...c, placeLabels: byFile.get(String(c.title).replace(/_/g, ' ')) || {} }));
 }
 async function entityMediaNow(name, hint, type) {
     const s = await getJson(`${WD}/w/api.php?${new URLSearchParams({ action: 'wbsearchentities', format: 'json', language: 'en', type: 'item', limit: '7', search: name })}`);
