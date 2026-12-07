@@ -12,6 +12,7 @@ const cassette = resolve(process.argv[2] || 'cassette');
 const out = resolve(process.argv[3] || 'out/rerun');
 const meta = JSON.parse(readFileSync(join(cassette, 'meta.json'), 'utf8'));
 const argv = [...meta.argv];
+if (!/\.mjs$/.test(argv[0] || '')) argv.unshift('scripts/video/make-video.mjs');     // (an early recording kept only the arguments)
 const o = argv.indexOf('--out');
 if (o >= 0) argv[o + 1] = out; else argv.push('--out', out);
 const env = { ...process.env, REPLAY: 'replay', REPLAY_DIR: cassette };

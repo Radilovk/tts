@@ -636,8 +636,8 @@ async function fastSelect() {
             const bad = Math.max(abstractScene(s) ? -1 : Math.max(sims[k][0], sims[k][1]), past(s) ? Math.max(sims[k][2], sims[k][3], sims[k][4]) : -1);
             const bonus = past(s) && ARCHIVE.test(c.source) ? ARCHIVE_BONUS : 0;
             // (a picture an earlier film showed steps back: taken again only when clearly better)
-            const past = pastKeys.has(assetKey(c)) ? 0.04 : 0;
-            return [{ ...c, clip: c.clip - Math.max(0, bad - c.clip) + bonus - past }];
+            const reused = pastKeys.has(assetKey(c)) ? 0.04 : 0;
+            return [{ ...c, clip: c.clip - Math.max(0, bad - c.clip) + bonus - reused }];
         }).sort((a, b) => b.clip - a.clip);
     };
     // measured on a real film: frames of one shoot 0.85–0.98 alike (CLIP), different shots ≤ 0.82

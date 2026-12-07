@@ -24,7 +24,7 @@ if (MODE === 'record' || MODE === 'replay') {
     const real = globalThis.fetch;
     const stats = { hit: 0, miss: 0, saved: 0, pass: 0, misses: [] };
     const metaFile = join(DIR, 'meta.json');
-    if (MODE === 'record') writeFileSync(metaFile, JSON.stringify({ date: new Date().toISOString(), argv: process.argv.slice(2), keys: Object.keys(process.env).filter((k) => KEY_ENV.test(k) && process.env[k]) }, null, 1));
+    if (MODE === 'record') writeFileSync(metaFile, JSON.stringify({ date: new Date().toISOString(), argv: [process.argv[1], ...process.argv.slice(2)].map((x) => x.replace(process.cwd() + '/', '')), keys: Object.keys(process.env).filter((k) => KEY_ENV.test(k) && process.env[k]) }, null, 1));
     else if (existsSync(metaFile)) for (const k of JSON.parse(readFileSync(metaFile, 'utf8')).keys || []) process.env[k] ||= 'replay';
     const idOf = async (input, init = {}) => {
         const url = new URL(typeof input === 'string' ? input : input.url);
