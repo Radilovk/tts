@@ -510,6 +510,7 @@ async function rank(s, list) {
     }).filter((c) => c.clip == null || c.clip >= CLIP_OK).sort((a, b) => (b.clip ?? 0) - (a.clip ?? 0)).map(({ data, thumbUrl, ...c }) => c);
 }
 // a scene's own search (stock clips; for a still subject also the archives' photos): 4, clips first
+const OWN = 6;
 async function ownCandidates(s) {
     const fk = { ...keys, stockOnly: true };
     const q = s.queries[0] || s.visual;
@@ -524,8 +525,10 @@ async function ownCandidates(s) {
     // a still-scene keeps two photos)
     const r = await rank(s, l);
     const nPhotos = s.kind === 'photo' ? 2 : 1;
-    const clips = r.filter((c) => c.kind === 'video').slice(0, 4 - Math.min(nPhotos, r.filter((c) => c.kind !== 'video').length));
-    return [...clips, ...r.filter((c) => c.kind !== 'video').slice(0, 4 - clips.length)];
+    // six: on three recorded checks a scene had 1.5 fitting pictures of its 8, and every repeat the critic
+    // saw was a scene with no second fitting one (more pictures cost little: the Eye's cost is its answer)
+    const clips = r.filter((c) => c.kind === 'video').slice(0, OWN - Math.min(nPhotos + 1, r.filter((c) => c.kind !== 'video').length));
+    return [...clips, ...r.filter((c) => c.kind !== 'video').slice(0, OWN - clips.length)];
 }
 // the retry: the Eye's own search terms (it saw what was missing) in every library, clips then photos
 async function moreCandidates(s, terms, seen) {
@@ -652,7 +655,7 @@ if (pastKeys.size) log(`История на кадрите: ${pastKeys.size} к�
                 .map((c) => ({ ...c, exact: true, person: s.subject.type === 'person' ? s.subject.name.toLowerCase() : null }));
         }
         const near = [scenes[i - 1], scenes[i + 1]].map((x) => x?.own?.[0]).filter(Boolean);
-        s.cands = [...new Map([...exact, ...s.own, ...near].map((c) => [c.id, c])).values()].slice(0, 8);
+        s.cands = [...new Map([...exact, ...s.own, ...near].map((c) => [c.id, c])).values()].slice(0, 10);
     });
     log(`Събиране: ${scenes.reduce((a, s) => a + s.cands.length, 0)} кандидата за ${scenes.length} сцени (${Math.round((Date.now() - t) / 1000)} с, ${el()})`);
 }
@@ -700,7 +703,10 @@ async function look(list) {
     const t = Date.now();
     const terms = await look(scenes);
     const best = (s) => Math.max(0, ...s.cands.map((c) => c.score));
-    const again = scenes.filter((s) => best(s) < (keyMoment(s) ? KEY_OK : OK));
+    // (fewer than two fitting: one fitting picture is shown once, and a second slot or a pause then repeats
+    // something like it — the critic's most common complaint)
+    const fits = (s) => s.cands.filter((c) => c.score >= OK).length;
+    const again = scenes.filter((s) => best(s) < (keyMoment(s) ? KEY_OK : OK) || fits(s) < 2);
     await Promise.all([
         pool(again, 8, async (s) => {
             const more = await moreCandidates(s, terms.get(s) || [], new Set(s.cands.map((c) => c.id)));

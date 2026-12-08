@@ -28,5 +28,8 @@ const avg = shots.reduce((a, s) => a + s.asset.score, 0) / Math.max(1, shots.len
 console.log(`Сцени ${scenes.length}, кадри ${shots.length}: клипове ${shots.length - photos.length}, снимки ${photos.length} (${Math.round((photos.length / Math.max(1, shots.length)) * 100)} %), точни ${shots.filter((s) => s.asset.exact).length}`);
 console.log(`Оценка на Окото за избраните: средно ${avg.toFixed(1)}; под ${OK}: ${shots.filter((s) => s.asset.score < OK).length}; от съседна сцена: ${shots.filter((s) => s.borrowed).length}`);
 console.log(`Дълги кадри: ${long.length}${long.length ? ` (${long.map((s) => `${t(s.start)} ${s.asset.kind} ${(s.end - s.start).toFixed(0)} с`).join(', ')})` : ''}; три снимки подред: ${runs}; покрито ${covered.toFixed(0)} от ${total.toFixed(0)} с`);
+let alike = 0;
+shots.forEach((x, i) => { for (let k = 1; k <= 3 && i - k >= 0; k++) if ((imageSim(x.asset.thumb, shots[i - k].asset.thumb) ?? 0) > 0.78) { alike++; break; } });
+console.log(`Прилича на някой от предишните 3 (CLIP > 0.78): ${alike}`);
 console.log(`Сливания ${log.merged}, деления ${log.splits}, скромни (5) ${log.weak}`);
 for (const s of shots) if (s.asset.score < OK || s.borrowed) console.log(`  ${t(s.start)}–${t(s.end)} ${s.asset.kind} ${s.asset.score}${s.borrowed ? ' (от съседна)' : ''}: ${String(scenes[s.scene].text || '').slice(0, 80)}`);

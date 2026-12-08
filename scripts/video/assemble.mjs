@@ -3,7 +3,7 @@
 // rule (this file), and a change here can be tried for free on a recorded run (eye.json):
 //   · nothing on screen the Eye did not score as fitting its line (≥ OK; a key moment wants ≥ KEY_OK);
 //   · no picture twice, and no near copy of one already shown;
-//   · two pictures side by side do not look alike;
+//   · a picture does not look like one of the few just before or after it;
 //   · the named thing is shown as itself (its own picture, preferred), a person's portraits spaced out;
 //   · clips before photos; a photo holds ≤ maxPhoto s, a clip ≤ maxClip s;
 //   · pictures from earlier films step back;
@@ -13,7 +13,7 @@
 // strong picture is not spent on an easy scene.
 
 export const OK = 6, KEY_OK = 7;
-export const RULES = { maxPhoto: 7, maxClip: 10, minShot: 3, personGap: 30, seriesGap: 30, seriesNear: 90, alike: 0.82, copy: 0.9 };
+export const RULES = { maxPhoto: 7, maxClip: 10, minShot: 3, personGap: 30, seriesGap: 30, seriesNear: 90, alike: 0.78, near: 3, copy: 0.9 };
 
 // one shoot: a stock library's clips by one author are mostly one actor in one setting (a check put one
 // author's man in a library on screen four times, and the critic saw each as a repeat)
@@ -42,9 +42,19 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
     const queue = [...slots].sort(order);
     const log = { filled: 0, weak: 0, merged: 0, splits: 0 };
 
+    // the shots around it, R.near each way: a viewer remembers more than the last one — on three recorded
+    // checks the shots the critic called repeats were like one of the three before (CLIP ≥ 0.77, most);
+    // the rest mostly below 0.75
     const neighbours = (slot) => {
         const i = slots.indexOf(slot);
-        return [slots[i - 1], slots[i + 1]].filter((x) => x?.asset).map((x) => x.asset);
+        const out = [];
+        if (i < 0) {        // a part not yet placed (step 5): the shots by time
+            const before = slots.filter((x) => x.asset && x.end <= slot.start + 0.01).slice(-R.near);
+            const after = slots.filter((x) => x.asset && x.start >= slot.end - 0.01).slice(0, R.near);
+            return [...before, ...after].map((x) => x.asset);
+        }
+        for (let k = 1; k <= R.near; k++) for (const x of [slots[i - k], slots[i + k]]) if (x?.asset) out.push(x.asset);
+        return out;
     };
     // how many stills touch this slot in a row (before and after it, as filled so far)
     const stillRun = (slot) => {
@@ -63,7 +73,7 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
         if (c.past) v -= 1;                                     // shown in an earlier film
         if (slot.key && c.score < KEY_OK) v -= 1;
         if (c.kind === 'photo' && slot.end - slot.start > R.maxPhoto * 1.15) v -= 0.3;   // it will need a second picture
-        for (const n of neighbours(slot)) if (like(c, n) > R.alike) v -= 2;     // two alike side by side
+        if (neighbours(slot).some((n) => like(c, n) > R.alike)) v -= 2;        // alike one just seen
         if (c.exact && c.person) {
             for (const u of used) if (u.c.person === c.person && Math.abs(u.slot.start - slot.start) < R.personGap) v -= 4;
         }
