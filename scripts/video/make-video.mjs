@@ -660,6 +660,41 @@ if (pastKeys.size) log(`История на кадрите: ${pastKeys.size} к�
     log(`Събиране: ${scenes.reduce((a, s) => a + s.cands.length, 0)} кандидата за ${scenes.length} сцени (${Math.round((Date.now() - t) / 1000)} с, ${el()})`);
 }
 
+// ---------- 3b. THE OWNER'S OWN PICTURES (--media: links and uploaded files, media.mjs) ----------
+// Each is read (a frame of a clip), one request names the scenes it fits (up to three), and it joins
+// them as a candidate: the Eye scores it there like any other, the assembly shows it once where it fits best.
+const PLACE_SYSTEM = `You help a documentary editor place the film maker's OWN pictures, which they want in the film. You get the film's scenes (numbered: what the narrator says) and the pictures (numbered, a clip as one frame, with the maker's note when there is one — the note says where it belongs). For each picture name the scenes where it carries the meaning best, best first, at most 3. Only when it fits no scene at all, give []. Return only JSON: {"1": [scene numbers], "2": […], …}`;
+let mine = [];
+if (opt.media) {
+    const t = Date.now();
+    const { readMediaFile, resolveMedia } = await import('./media.mjs');
+    const list = readMediaFile(opt.media);
+    const got = new Array(list.length);
+    await pool(list, 4, async (e, n) => { got[n] = await resolveMedia(e, n, keys); });
+    for (const c of got) if (c.error) log(`  свой кадър ${c.id.replace('mine-', '№')}: ${c.error} — ${String(c.page || '').slice(0, 90)}`);
+    mine = got.filter((c) => !c.error);
+    for (const c of mine) { thumbs.set(c.thumb, Promise.resolve(c.thumbData)); delete c.thumbData; }
+    if (mine.length) {
+        const parts = [{ text: `Film: "${title}".\nScenes:\n${scenes.map((s, i) => `${i + 1}. ${s.text.slice(0, 220).replace(/\s+/g, ' ')}`).join('\n')}\n\nPictures:` }];
+        for (const [k, c] of mine.entries()) {
+            const th = await thumbOf(c.thumb);
+            parts.push({ text: `\n${k + 1} (${c.kind})${c.note ? ` — note: "${c.note}"` : ''}:` }, { inline_data: { mime_type: th.mime, data: th.data } });
+        }
+        let j = {};
+        try { j = (await ask({ task: 'look', system: PLACE_SYSTEM, parts, json: true, maxTokens: 2048, what: `свои кадри (${mine.length})` })).json || {}; }
+        catch (e) { log(`  свои кадри: ${e.message.slice(0, 100)}`); }
+        let placed = 0;
+        mine.forEach((c, k) => {
+            const at = (Array.isArray(j[String(k + 1)]) ? j[String(k + 1)] : []).map((x) => Number(x) - 1).filter((i) => scenes[i]).slice(0, 3);
+            c.scenes = at;
+            if (at.length) placed++;
+            // (first in the scene's list, beyond its ten: a copy each, the Eye scores it per scene)
+            for (const i of at) scenes[i].cands.unshift({ ...c });
+        });
+        log(`Свои кадри: ${mine.length} от ${list.length} прочетени, за ${placed} моделът намери сцени (${Math.round((Date.now() - t) / 1000)} с)`);
+    }
+}
+
 // ---------- 4. THE EYE: the vision model scores every candidate for its line ----------
 // It only scores; the assembly (assemble.mjs) chooses. A scene where nothing reaches the bar searches
 // once more with the Eye's own terms, and those are scored too.
@@ -756,7 +791,7 @@ const shots = built.shots.map((p) => {
 }
 {
     const photos = shots.filter((sh) => sh.assets[0].kind === 'photo').length;
-    log(`Подреждане: ${shots.length} кадъра (${shots.length - photos} клипа, ${photos} снимки, ${Math.round((photos / shots.length) * 100)} %), точни ${shots.filter((sh) => sh.assets[0].exact).length}, със скромна оценка 5: ${built.log.weak}, от съседна сцена: ${built.log.borrowed || 0}, слети празни места: ${built.log.merged}`);
+    log(`Подреждане: ${shots.length} кадъра (${shots.length - photos} клипа, ${photos} снимки, ${Math.round((photos / shots.length) * 100)} %), точни ${shots.filter((sh) => sh.assets[0].exact).length}, със скромна оценка 5: ${built.log.weak}, от съседна сцена: ${built.log.borrowed || 0}, слети празни места: ${built.log.merged}${mine.length ? `, свои кадри: ${built.log.mine} от ${mine.length}${built.log.mineLeft.length ? ` (без място: ${built.log.mineLeft.map((id) => `№${id.replace('mine-', '')} — най-добра оценка ${Math.max(0, ...scenes.flatMap((x) => x.cands.filter((c) => c.id === id).map((c) => c.score ?? 0)))}`).join(', ')})` : ''}` : ''}`);
 }
 
 // The pauses for thought: a cut exactly where the voice comes back (render.mjs beatFilter). A pause

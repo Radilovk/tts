@@ -17,6 +17,11 @@ export function fakeAnswer({ task, system = '', prompt = '', parts = null }) {
     }
     // (the web search: one Commons page per scene — the licence is checked for real, from the cassette)
     if (task === 'find') return { A: ['https://commons.wikimedia.org/wiki/File:Microscope_slide.jpg'] };
+    // the owner's own pictures: picture k to scenes k and k + 1
+    if (/OWN pictures/.test(system)) {
+        const n = (all.match(/^\d+ \((video|photo)\)/gm) || []).length;
+        return Object.fromEntries(Array.from({ length: n }, (_, k) => [String(k + 1), [k + 1, k + 2]]));
+    }
     if (/exactly ONE person/.test(system)) return { one: [1, 2] };
     if (/must not show ANY person/.test(system)) return { free: [1, 2] };
     if (/critic of a documentary/.test(system)) {

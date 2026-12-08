@@ -11,12 +11,15 @@ import { spawnSync } from 'node:child_process';
 import { resolve, join } from 'node:path';
 
 const cassette = resolve(process.argv[2] || 'cassette');
-const out = resolve(process.argv.slice(3).find((a) => !a.startsWith('--')) || 'out/rerun');
+const out = resolve(process.argv.slice(3).find((a, i, l) => !a.startsWith('--') && l[i - 1] !== '--media') || 'out/rerun');
 const meta = JSON.parse(readFileSync(join(cassette, 'meta.json'), 'utf8'));
 const argv = [...meta.argv];
 if (!/\.mjs$/.test(argv[0] || '')) argv.unshift('scripts/video/make-video.mjs');     // (an early recording kept only the arguments)
 const o = argv.indexOf('--out');
 if (o >= 0) argv[o + 1] = out; else argv.push('--out', out);
+// (--media <file>: the owner's own pictures added to the recorded film — tried for free)
+const mi = process.argv.indexOf('--media');
+if (mi > 0) argv.push('--media', resolve(process.argv[mi + 1]));
 const env = { ...process.env, REPLAY: 'replay', REPLAY_DIR: cassette, REPLAY_LIVE_FREE: process.argv.includes('--offline') ? '' : '1' };
 for (const k of Object.keys(env)) if (/^(GEMINI_|PIXABAY|PEXELS|EUROPEANA|SMITHSONIAN|CLOUDFLARE|OPENROUTER)/.test(k)) delete env[k];     // (never a real key: nothing may be paid for)
 const r = spawnSync('node', ['--import', resolve('scripts/video/test/replay.mjs'), ...argv], { stdio: 'inherit', env });

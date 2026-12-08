@@ -8,7 +8,8 @@
 //   · clips before photos; a photo holds ≤ maxPhoto s, a clip ≤ maxClip s;
 //   · pictures from earlier films step back;
 //   · one shoot (a stock author) not twice within seriesGap, and rarely within seriesNear;
-//   · at most two portraits of one person within personGap.
+//   · at most two portraits of one person within personGap;
+//   · the owner's own pictures (mine) are placed first, each once, where they fit best.
 // The hardest slots are filled first (key moments, then the scenes with fewest fitting pictures), so a
 // strong picture is not spent on an easy scene.
 
@@ -101,14 +102,7 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
         return best;
     };
 
-    // 2. fill: the hardest first; a photo in a long slot leaves the rest of it to a second picture
-    while (queue.length) {
-        const slot = queue.shift();
-        let c = pick(slot, OK);
-        // (a key moment too: a fitting 5 beats its time handed to a neighbour — a check froze the opening
-        // on one photo for 46 s)
-        if (!c) { c = pick(slot, OK - 1); if (c) { slot.weak = true; log.weak++; } }
-        if (!c) continue;
+    const place = (slot, c) => {
         slot.asset = c;
         used.push({ c, slot });
         usedIds.add(c.id);
@@ -122,6 +116,34 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
             queue.unshift(rest);
             log.splits++;
         }
+    };
+
+    // 1b. the owner's own pictures first: each once, in the scene where the Eye scored it best (≥ OK − 1);
+    // one that fits nowhere is left out (log.mineLeft)
+    const mineIds = [...new Set(scenes.flatMap((s) => s.cands.filter((c) => c.mine).map((c) => c.id)))];
+    log.mine = 0; log.mineLeft = [];
+    for (const id of mineIds) {
+        let best = null;
+        for (const slot of slots) {
+            const c = !slot.asset && scenes[slot.scene].cands.find((x) => x.id === id);
+            if (c && allowed(slot, c, OK - 1) && (!best || c.score > best.c.score)) best = { slot, c };
+        }
+        if (!best) { log.mineLeft.push(id); continue; }
+        queue.splice(queue.indexOf(best.slot), 1);
+        if (best.c.score < OK) { best.slot.weak = true; log.weak++; }
+        place(best.slot, best.c);
+        log.mine++;
+    }
+
+    // 2. fill: the hardest first; a photo in a long slot leaves the rest of it to a second picture
+    while (queue.length) {
+        const slot = queue.shift();
+        let c = pick(slot, OK);
+        // (a key moment too: a fitting 5 beats its time handed to a neighbour — a check froze the opening
+        // on one photo for 46 s)
+        if (!c) { c = pick(slot, OK - 1); if (c) { slot.weak = true; log.weak++; } }
+        if (!c) continue;
+        place(slot, c);
     }
 
     // 3. a slot nothing fits: a picture its neighbour scenes (±2) found fitting for their own lines and
