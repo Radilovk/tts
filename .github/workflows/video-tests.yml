@@ -25,7 +25,7 @@ jobs:
       - name: Lint
         run: npx -y eslint@9 --no-config-lookup --rule '{"no-use-before-define":["error",{"functions":false,"classes":false,"variables":false}],"no-dupe-keys":"error","no-unreachable":"error","no-self-assign":"error","no-const-assign":"error","no-redeclare":"error"}' --parser-options ecmaVersion:2025 --parser-options sourceType:module scripts/video/*.mjs scripts/video/test/*.mjs
       - name: Rules (and the 400-film simulation), source backups
-        run: node --test scripts/video/test/rules.test.mjs scripts/video/test/sources.test.mjs scripts/video/test/cost.test.mjs
+        run: node --test scripts/video/test/rules.test.mjs scripts/video/test/sources.test.mjs scripts/video/test/cost.test.mjs scripts/video/test/voice.test.mjs
       - name: ffmpeg
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core > /dev/null
       - name: Render test (30 s, generated pictures)

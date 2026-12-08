@@ -33,7 +33,7 @@
 //      re-encoding.
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
-import { parsePauses, pauseOf, placeBeats, noRepeat, breakStillRuns, assetKey } from './edit.mjs';
+import { parsePauses, pauseOf, placeBeats, noRepeat, breakStillRuns, assetKey, insertSilences, closingStyle } from './edit.mjs';
 import { join, resolve, basename, extname } from 'node:path';
 
 globalThis.window ??= globalThis;
@@ -42,7 +42,7 @@ if (!globalThis.localStorage) {
     globalThis.localStorage = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
 }
 const { prepareLongText, planBlocks, narrateBlocks, geminiMaxBytes, RATE } = await import('../../js/narrate.js');
-const { pcmToWav, GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_VOICE } = await import('../../js/engines.js');
+const { pcmToWav, GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_VOICE, NARRATION_STYLES } = await import('../../js/engines.js');
 const { splitSentences } = await import('../../js/text.js');
 const { findPauses, alignSentences } = await import('../../js/align.js');
 const { setWriterLog, writeNarration, editForVoice, leftovers, generate, parseJson, SPOKEN_RULES, setUsageHook } = await import('../../js/writer.js');
@@ -244,7 +244,20 @@ log(`„${title}“: ${paras.length} абзаца, ${paras.reduce((a, p) => a + 
 // Gemini's voice repeated a passage (the words of 110–121 s again at 126–137 s). Shorter takes do
 // not drift, and they are voiced in parallel. (bytes: Cyrillic takes ~1.9 per character)
 const VOICE_BYTES = LANG === 'bg' ? geminiMaxBytes(1800) : 1800;
-const blocks = planBlocks(paras, { maxBytes: VOICE_BYTES, keepParagraphs: true });
+// A take ends at every pause: the narrator then closes the line as the end of a passage (a falling,
+// finished cadence and its natural decay) — inside a take the voice ran straight on and the silence
+// came over a line that sounded unfinished, as if stopped with a button
+const blocks = (() => {
+    const out = [];
+    let from = 0;
+    const cut = [...pauseAfter].sort((a, b) => a - b).filter((i) => i < paras.length - 1);
+    for (const i of [...cut, paras.length - 1]) {
+        if (i < from) continue;
+        out.push(...planBlocks(paras.slice(from, i + 1), { maxBytes: VOICE_BYTES, keepParagraphs: true }));
+        from = i + 1;
+    }
+    return out;
+})();
 const sentences = [];
 // the pause goes after the last sentence of its paragraph: found by that sentence's text (blocks
 // keep paragraphs on their own lines; a paragraph split over two blocks ends the same way)
@@ -270,7 +283,7 @@ let total = sentences.length ? sentences[sentences.length - 1].start + sentences
 const sentEnd = (i) => (i + 1 < sentences.length ? sentences[i + 1].start : total);
 
 // ---------- 2a. the voice (runs while the footage is chosen) ----------
-const gemini = { model: opt.model || GEMINI_DEFAULT_MODEL, voice: opt.voice || GEMINI_DEFAULT_VOICE, style: opt.style || 'clear', customStyle: '', lang: LANG };
+const gemini = { model: opt.model || GEMINI_DEFAULT_MODEL, voice: opt.voice || GEMINI_DEFAULT_VOICE, style: 'custom', customStyle: closingStyle((NARRATION_STYLES[opt.style || 'clear'] || NARRATION_STYLES.clear).short[LANG === 'bg' ? 'bg' : 'en'], LANG), lang: LANG };
 const cacheDir = join(OUT, '.cache');
 mkdirSync(cacheDir, { recursive: true });
 const cache = {
@@ -330,19 +343,14 @@ const voiceDone = FOOTAGE_ONLY ? Promise.resolve() : (async () => {
     { let o = 0; parts.forEach((p, b) => { pcm.set(p.pcm, o); o += p.pcm.length + (b < parts.length - 1 ? GAP.length : 0); }); }
     // the pauses for thought: silence put in where the next sentence begins (the voice's own gap
     // stays as well), every later sentence moves on by as much
+    // The silence goes in right after the line has died away (its last word, then ~0.25 s of
+    // natural decay), not just before the next sentence: there it came after the narrator's breath
+    // in, and the voice sounded cut off mid-gesture.
     let voice = pcm;
     const holes = sentences.map((s, i) => (s.pause && i + 1 < sentences.length ? i : -1)).filter((i) => i >= 0);
     if (holes.length) {
         const add = holes.map((i) => Math.round(sentences[i].pause * RATE));
-        voice = new Int16Array(pcm.length + add.reduce((a, b) => a + b, 0));
-        let from = 0, to = 0, shift = 0;
-        holes.forEach((i, k) => {
-            const at = Math.min(pcm.length, Math.round(sentences[i + 1].start * RATE));
-            voice.set(pcm.subarray(from, at), to);
-            to += at - from + add[k];
-            from = at;
-        });
-        voice.set(pcm.subarray(from), to);
+        voice = insertSilences(pcm, RATE, holes.map((i, k) => ({ next: Math.round(sentences[i + 1].start * RATE), len: add[k] })));
         let h = 0;
         for (let i = 0; i < sentences.length; i++) {
             sentences[i].start += shift;

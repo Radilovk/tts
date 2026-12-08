@@ -23,7 +23,8 @@ if (!globalThis.localStorage) {
     globalThis.localStorage = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
 }
 const { narrateBlocks, geminiMaxBytes, RATE } = await import('../../js/narrate.js');
-const { GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_VOICE, geminiCost } = await import('../../js/engines.js');
+const { GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_VOICE, geminiCost, NARRATION_STYLES } = await import('../../js/engines.js');
+import { closingStyle } from './edit.mjs';
 const { findPauses, alignSentences } = await import('../../js/align.js');
 const { generate, parseJson, setWriterLog, setUsageHook, SPOKEN_RULES } = await import('../../js/writer.js');
 
@@ -161,7 +162,7 @@ export async function dub(dir, lang) {
       });
       if (cur.length) blockIdx.push(cur); }
     const blocks = blockIdx.map((idx) => idx.map((i, k) => text[i] + (k < idx.length - 1 ? (S[idx[k + 1]].para ? '\n' : ' ') : '')).join(''));
-    const gemini = { model: GEMINI_DEFAULT_MODEL, voice: plan.voice || GEMINI_DEFAULT_VOICE, style: plan.style || 'clear', customStyle: '', lang };
+    const gemini = { model: GEMINI_DEFAULT_MODEL, voice: plan.voice || GEMINI_DEFAULT_VOICE, style: 'custom', customStyle: closingStyle((NARRATION_STYLES[plan.style || 'clear'] || NARRATION_STYLES.clear).short[lang === 'bg' ? 'bg' : 'en'], lang), lang };
     // The voice is kept whole per PARAGRAPH (with its own pauses and melody); cutting it into
     // sentences and placing each on its own made the track stop and restart between sentences
     // (pauses of 2.4 s, then a sped-up line). Dubbing syncs per phrase or paragraph: a paragraph
@@ -209,7 +210,12 @@ export async function dub(dir, lang) {
             while (lo < hi && Math.abs(whole[lo]) < thr) lo++;
             while (hi > lo && Math.abs(whole[hi]) < thr) hi--;
             const from = Math.max(0, lo - edge);
-            groups.push({ sents: idx.slice(k, e), pcm: whole.slice(from, Math.min(whole.length, hi + edge)),
+            // the end keeps the voice's natural decay (0.3 s past the last loud sample, faded out):
+            // cut 40 ms after it, a paragraph before a pause stopped as if with a button
+            const tail = whole.slice(from, Math.min(whole.length, hi + Math.round(RATE * 0.3)));
+            const fade = Math.min(tail.length, Math.round(RATE * 0.08));
+            for (let q = 1; q <= fade; q++) tail[tail.length - q] = Math.round(tail[tail.length - q] * (q / fade));
+            groups.push({ sents: idx.slice(k, e), pcm: tail,
                 offs: idx.slice(k, e).map((_, q) => Math.max(0, (marks[k + q] ?? 0) - (marks[k] ?? 0) - from / RATE)) });
             k = e;
         }
