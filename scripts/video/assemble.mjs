@@ -82,7 +82,9 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
     while (queue.length) {
         const slot = queue.shift();
         let c = pick(slot, OK);
-        if (!c && !slot.key) { c = pick(slot, OK - 1); if (c) { slot.weak = true; log.weak++; } }
+        // (a key moment too: a fitting 5 beats its time handed to a neighbour — a check froze the opening
+        // on one photo for 46 s)
+        if (!c) { c = pick(slot, OK - 1); if (c) { slot.weak = true; log.weak++; } }
         if (!c) continue;
         slot.asset = c;
         used.push({ c, slot });
@@ -136,7 +138,55 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
         log.merged++;
     }
 
-    // 5. each shot keeps two stand-ins (its own scene's fitting pictures nobody shows), used only if its
+    // 5. a shot the merging made too long (a photo past maxPhoto, a clip past maxClip × 1.5) is cut in two and
+    // the second part takes another fitting picture: its own scene's (≥ 5), else a neighbour scene's
+    // (≥ OK, not in a scene about a person); none: it stays (check-plan warns)
+    for (let i = 0; i < slots.length; i++) {
+        const x = slots[i];
+        if (!x.asset) continue;
+        const lim = x.asset.kind === 'photo' ? R.maxPhoto * 1.15 : R.maxClip * 1.5;
+        if (x.end - x.start <= lim) continue;
+        // (an even share: the first part as long as each of the parts the whole needs)
+        const len = x.end - x.start;
+        const half = { scene: x.scene, start: x.start + len / Math.ceil(len / (lim / 1.15)), end: x.end, key: x.key };
+        const own = pick(half, OK - 1);
+        let c = own;
+        if (!c && scenes[x.scene].subject?.type !== 'person') {
+            for (const d of [-1, 1]) {
+                const s = scenes[x.scene + d];
+                if (!s) continue;
+                const p = pick({ ...half, scene: x.scene + d }, OK);
+                if (p && !(p.exact && p.person) && (!c || p.score > c.score)) c = p;
+            }
+        }
+        if (!c) continue;
+        x.end = half.start;
+        half.asset = c; half.borrowed = !own;
+        used.push({ c, slot: half }); usedIds.add(c.id);
+        slots.splice(i + 1, 0, half);
+        log.splits++;
+        i--;            // (the first part is checked again: it may still be too long)
+    }
+
+    // a long shot with no picture left gives some of its time to the shots beside it that have room
+    const limOf = (x) => (x.asset.kind === 'photo' ? R.maxPhoto * 1.15 : R.maxClip * 1.5);
+    for (let pass = 0; pass < 3; pass++) {
+        for (let i = 0; i < slots.length; i++) {
+            const x = slots[i];
+            for (const j of [i - 1, i + 1]) {
+                const y = slots[j];
+                if (!x.asset || !y?.asset) continue;
+                const over = (x.end - x.start) - limOf(x);
+                if (over <= 0) continue;
+                const room = limOf(y) - (y.end - y.start);
+                const t = Math.min(over, room);
+                if (t <= 0) continue;
+                if (j < i) { y.end += t; x.start += t; } else { y.start -= t; x.end -= t; }
+            }
+        }
+    }
+
+    // 6. each shot keeps two stand-ins (its own scene's fitting pictures nobody shows), used only if its
     // file fails to download or a pause needs a second picture
     const shots = slots.filter((x) => x.asset).map((x) => {
         const alts = scenes[x.scene].cands.filter((c) => !usedIds.has(c.id) && c.score >= OK && c.kind !== 'card'

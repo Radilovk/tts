@@ -29,10 +29,10 @@ test('nothing below the bar reaches the screen; its time goes to a neighbour', (
     for (let i = 1; i < shots.length; i++) assert.equal(shots[i].start, shots[i - 1].end);
 });
 
-test('a weak (5) picture only for an ordinary scene, never for a key moment', () => {
-    const r1 = assemble([scene(0, 6, [c('a', 8)]), scene(6, 12, [c('w', 5)])]);
+test('a weak (5) picture only when nothing better fits, marked weak; 4 never', () => {
+    const r1 = assemble([scene(0, 6, [c('a', 8)]), scene(6, 12, [c('w', 5)], { key: true })]);
     assert.ok(r1.shots.some((s) => s.asset.id === 'w' && s.weak));
-    const r2 = assemble([scene(0, 6, [c('a', 8)]), scene(6, 12, [c('w', 5)], { key: true })]);
+    const r2 = assemble([scene(0, 6, [c('a', 8)]), scene(6, 12, [c('w', 4)])]);
     assert.ok(!r2.shots.some((s) => s.asset.id === 'w'));
 });
 
@@ -81,4 +81,12 @@ test('no third still in a row when a clip fits', () => {
     const ph = (id) => c(id, 8, { kind: 'photo' });
     const { shots } = assemble([scene(0, 5, [ph('p1')]), scene(5, 10, [ph('p2')]), scene(10, 15, [ph('p3'), c('v', 7)])]);
     assert.equal(shots[2].asset.id, 'v');
+});
+
+test('a shot the merging stretched is cut and its second part takes another picture', () => {
+    const ph = (id, sc) => c(id, sc, { kind: 'photo' });
+    // a 20 s scene with weak spare photos, then a scene nothing fits (its time comes back to it)
+    const { shots } = assemble([scene(0, 6, [ph('a', 8)], { key: true }), scene(6, 26, [ph('b', 8), ph('b2', 5), ph('b3', 5), ph('b4', 5)]), scene(26, 30, [c('bad', 1)])]);
+    for (const s of shots) assert.ok(s.end - s.start <= 7 * 1.15 + 0.01, `${s.asset.id} ${(s.end - s.start).toFixed(1)}`);
+    assert.equal(shots[shots.length - 1].end, 30);
 });

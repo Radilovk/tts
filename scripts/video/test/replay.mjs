@@ -43,6 +43,7 @@ if (MODE === 'record' || MODE === 'replay') {
             // (REPLAY_LIVE_FREE: an answer the recording lacks may come live from a free source —
             // Wikidata, Commons, the archives — never from a model or a paid search: nothing is paid for)
             if (!existsSync(file) && process.env.REPLAY_LIVE_FREE && !PAID.test(url.host)) { stats.live++; return real(input, init); }
+            if (process.env.REPLAY_TRACE && /googleapis/.test(url.host)) console.error(`  [replay] ${existsSync(file) ? 'hit' : 'MISS'} ${url.pathname.split('/').pop()} ${String(init.body || '').length}`);
             if (!existsSync(file)) { stats.miss++; if (stats.misses.length < 20) stats.misses.push(`${init.method || 'GET'} ${url.href.slice(0, 120)}`); throw new Error(`replay: няма запис за ${url.host}`); }
             stats.hit++;
             const r = JSON.parse(readFileSync(file, 'utf8'));
