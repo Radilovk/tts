@@ -176,3 +176,18 @@ test('simulation: 400 random films keep every rule', () => {
         assert.deepEqual(errors, [], `film ${f}: ${errors.join('; ')}`);
     }
 });
+
+test('the quality bar: only approved pictures, and the critic\'s verdict', () => {
+    const shot = (start, a, critic) => ({ start, end: start + 5, frames: 125, critic, assets: [a] });
+    const ok = (p) => ({ page: p, url: 'u', kind: 'video', ok: true, score: 7 });
+    const base = { total: 15.3, sentences: [{ text: 'Едно.', start: 0 }], shots: [shot(0, ok('a'), 7), shot(5, ok('b'), 8), shot(10, ok('c'), 7)] };
+    base.shots[2].frames = 132;
+    assert.deepEqual(checkPlan({ plan: { ...base, quality: { avg: 7.3, low: 0, judged: 3 } } }).errors, []);
+    // a picture nobody approved for its line
+    const unseen = structuredClone(base);
+    unseen.shots[1].assets[0].ok = false;
+    assert.ok(checkPlan({ plan: { ...unseen, quality: { avg: 7, low: 0, judged: 3 } } }).errors.some((e) => /не е одобрил/.test(e)));
+    // below the bar: the film is not made
+    assert.ok(checkPlan({ plan: { ...base, quality: { avg: 5.2, low: 0, judged: 3 } } }).errors.some((e) => /средно 5.2/.test(e)));
+    assert.ok(checkPlan({ plan: { ...base, quality: { avg: 6.5, low: 1, judged: 3 } } }).errors.some((e) => /слаби/.test(e)));
+});

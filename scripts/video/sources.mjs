@@ -634,6 +634,9 @@ async function entityMediaNow(name, hint, type) {
     // A person: only pictures that are plainly of them — the main image, or a file named after them
     // that is not a group (a celebration photo "depicts" the historian among twenty people: which
     // one is he?)
+    // An organisation, a book, an event: only the item's own main picture — the files merely tied to it
+    // are its work, not it (the FDA "depicted" two fish from its seafood catalogue, shown as the FDA)
+    if (/^(organi[sz]ation|book|event|other)$/.test(type)) items = items.filter((c) => c.main);
     let related = [];
     if (type === 'person') {
         const surname = String(nameOf(e.labels) || name).split(/\s+/).pop().toLowerCase();

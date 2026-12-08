@@ -159,6 +159,12 @@ function parseLoose(text) {
 // One request for a routed task → { text, provider, model }. JSON tasks are parsed here too, so
 // a model that answers with broken JSON counts as a failure and the next provider is asked.
 export async function ask({ task, system, prompt = '', parts = null, json = false, maxTokens = 8192, what = '' }) {
+    // (a free dry run of the whole path: stand-in answers, no model is asked — test/fake-models.mjs)
+    if (env.LLM_FAKE) {
+        const { fakeAnswer } = await import('./test/fake-models.mjs');
+        const j = fakeAnswer({ task, system, prompt, parts });
+        return { text: JSON.stringify(j), json: j, provider: 'fake', model: 'fake' };
+    }
     let last;
     for (const p of ROUTES[task] || ['gemini-paid']) {
         if (!available(p)) continue;
