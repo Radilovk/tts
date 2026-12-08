@@ -87,6 +87,9 @@ const writeCost = (dir) => {
     writeFileSync(join(dir, 'cost.txt'), `${meter.total().toFixed(3)}\n`);
     writeFileSync(join(dir, 'cost.json'), JSON.stringify(meter.json(), null, 1));
 };
+// a run that fails still cost what it asked: written on any exit (a failed voice check went unbilled)
+let costDir = null;
+process.on('exit', () => { if (costDir && !existsSync(join(costDir, 'cost.txt'))) try { writeCost(costDir); } catch {} });
 const keys = { pixabay: process.env.PIXABAY_API_KEY || '', pexels: process.env.PEXELS_API_KEY || '', europeana: process.env.EUROPEANA_API_KEY || '', smithsonian: process.env.SMITHSONIAN_API_KEY || '' };
 if (!KEY) { console.error('Липсва GEMINI_API_KEY.'); process.exit(2); }
 if (!opt._[0] && !opt.topic) { console.error('Дайте файл с текст или --topic "…".'); process.exit(1); }
@@ -237,6 +240,7 @@ if (LANG !== 'bg') {
 }
 const OUT = resolve(opt.out || join('out', slug(title)));
 mkdirSync(OUT, { recursive: true });
+costDir = OUT;
 log(`„${title}“: ${paras.length} абзаца, ${paras.reduce((a, p) => a + p.length, 0)} знака → ${OUT} (${el()})`);
 
 // The sentences, exactly as the voice stage will split them (per block, per paragraph)
@@ -305,7 +309,7 @@ const voiceDone = FOOTAGE_ONLY ? Promise.resolve() : (async () => {
         // repeated or stalled passage: voiced again (twice at most), the shortest take kept
         let best = null;
         for (let take = 0; take < 3; take++) {
-            const res = await narrateBlocks([block], {
+            const res = await (process.env.LLM_FAKE ? (await import('./test/fake-models.mjs')).fakeNarrate : narrateBlocks)([block], {
                 engine: 'gemini', voice: gemini.voice, voiceKey: Object.values(gemini).join('|'), gemini, apiKey: KEY,
                 freeKey: '', cache: take ? null : cache, concurrency: 1, onIssue: (m) => log(`  ⚠ глас: ${m}`),
                 afterGemini: (r) => meter.addVoice(geminiCost(gemini.model, r.inTokens || 0, r.outTokens || 0)),
@@ -351,7 +355,7 @@ const voiceDone = FOOTAGE_ONLY ? Promise.resolve() : (async () => {
     if (holes.length) {
         const add = holes.map((i) => Math.round(sentences[i].pause * RATE));
         voice = insertSilences(pcm, RATE, holes.map((i, k) => ({ next: Math.round(sentences[i + 1].start * RATE), len: add[k] })));
-        let h = 0;
+        let h = 0, shift = 0;
         for (let i = 0; i < sentences.length; i++) {
             sentences[i].start += shift;
             if (holes[h] === i) { shift += add[h] / RATE; h++; }
@@ -791,7 +795,10 @@ async function exactPictures() {
         // one picture once: another scan or crop of the same photograph is not another picture
         const mainSeen = await Promise.all(main.map(async (c) => { const th = c.thumb && await thumbOf(c.thumb); return th && { thumbUrl: c.thumb, data: th.data }; }));
         await rankByClip(e.label, mainSeen.filter(Boolean), log).catch(() => null);
-        items = items.filter((c, k) => items.slice(0, k).every((o) => (imageSim(c.thumb, o.thumb) ?? 0) < SAME_PHOTO));
+        // (a person: two photos from one sitting are one picture to a viewer — the critic saw "the same
+        // man in the same chair" twice)
+        const same = sub.type === 'person' ? 0.92 : SAME_PHOTO;
+        items = items.filter((c, k) => items.slice(0, k).every((o) => (imageSim(c.thumb, o.thumb) ?? 0) < same));
         found.set(sub.name.toLowerCase(), { ...e, items });
     };
     await pool(subjects, 4, prep);
@@ -824,11 +831,11 @@ async function exactPictures() {
     for (const s of named) {
         const e = found.get(s.subject.name.toLowerCase());
         const list = e?.items || [];
-        // the story stays on the same person in the next scene: a portrait again, then again, is a slide
+        // the story stays on the same person (within 30 s): a portrait again, then again, is a slide
         // show (a check: four of Carnegie in 40 s, the molten steel and his letters lost). The scene
         // shows its own approved picture instead, if it has no one in it (no stranger as him)
         const nm = s.subject.name.toLowerCase();
-        if (s.subject.type === 'person' && lastExact?.name === nm && scenes.indexOf(lastExact.scene) === scenes.indexOf(s) - 1 && s.assets[0] && !s.assets[0].exact) {
+        if (s.subject.type === 'person' && lastExact?.name === nm && s.start - lastExact.scene.end < 30 && s.assets[0] && !s.assets[0].exact) {
             await noStranger(s);
             if (s.assets.length) { lastExact = null; continue; }
         }
@@ -848,7 +855,10 @@ async function exactPictures() {
         if (!fresh.length) {
             if (list.length) delete s.label;
             else none.push(fullName(s.subject) || s.subject.name);
-            // a person with no picture: the places of their work (their university, their employer)
+            // a person with no picture: first the scene's own approved picture with no one in it (what the
+            // line is about); their places (university, employer) only when there is none — a check showed
+            // NYU and Munich over a line about Pennsylvania, at the opening
+            if (s.subject.type === 'person') { await noStranger(s); if (s.assets.length) continue; }
             // (each place once: a third view of the same university is a repeat, not an idea)
             const rel = (e?.related || []).filter((x) => !shownAt.has(x.id));
             if (rel.length) {
@@ -865,7 +875,6 @@ async function exactPictures() {
                 exactOf.set(s, others.slice(0, 2));
                 continue;
             }
-            if (s.subject.type === 'person') await noStranger(s);
             continue;
         }
         // (as many as the scene has shots — the same count the long-scene split below makes: a picture

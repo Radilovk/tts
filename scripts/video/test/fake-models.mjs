@@ -30,3 +30,19 @@ export function fakeAnswer({ task, system = '', prompt = '', parts = null }) {
     });
     return out;
 }
+
+// A stand-in voice (LLM_FAKE): each sentence a tone as long as its words (~14 characters a second),
+// 0.45 s between sentences with a short "breath" before the next, 0.3 s of quiet at both ends — so
+// the voice stage (alignment, pauses, the file) runs free.
+export async function fakeNarrate(blocks, { gemini } = {}) {
+    const R = 24000;
+    const out = [];
+    const tone = (sec, amp) => { for (let i = 0, n = Math.round(sec * R); i < n; i++) out.push(Math.round(amp * Math.sin(i / 3))); };
+    for (const b of blocks) {
+        tone(0.3, 0);
+        const ss = String(b).split(/(?<=[.!?…])\s+/).filter((x) => x.trim());
+        ss.forEach((x, k) => { tone(Math.max(0.6, x.length / 14), 8000); if (k < ss.length - 1) { tone(0.3, 0); tone(0.1, 900); tone(0.05, 0); } });
+        tone(0.3, 0);
+    }
+    return { pcm: Int16Array.from(out), fake: !!gemini };
+}
