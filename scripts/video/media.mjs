@@ -9,8 +9,9 @@
 // are refused: their videos cannot be taken from them. The owner answers for the rights to what they give;
 // the film's credits name each one's page.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync } from 'node:fs';
+import { resolve, join, basename } from 'node:path';
+import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { webPicture } from './sources.mjs';
 
@@ -18,6 +19,8 @@ const UA = 'Razkazvach-video/1.0 (https://github.com/Radilovk/tts)';
 export const MEDIA_MAX = 40;
 const IMAGE = /\.(jpe?g|png|webp|tiff?|bmp|gif)(\?|$)/i;
 const VIDEO = /\.(mp4|webm|mov|m4v|mkv)(\?|$)/i;
+// (a page about a picture whose address ends like a file: Commons "File:…jpg")
+const PAGE = /\/wiki\/(File|Файл):/i;
 const REFUSED = /(^|\.)(youtube\.com|youtu\.be|vimeo\.com|tiktok\.com|instagram\.com|facebook\.com|fb\.watch|x\.com|twitter\.com)$/i;
 
 // the request's list → [{ url, note }] (strings or objects; a repository path becomes a file:// link)
@@ -114,7 +117,7 @@ export async function resolveMedia(entry, n, keys = {}) {
     if (entry.error) return { ...base, error: entry.error };
     try {
         let found = null;
-        if (url.startsWith('file://') || IMAGE.test(url) || VIDEO.test(url)) found = { kind: VIDEO.test(url) ? 'video' : 'photo', url };
+        if (url.startsWith('file://') || ((IMAGE.test(url) || VIDEO.test(url)) && !PAGE.test(url))) found = { kind: VIDEO.test(url) ? 'video' : 'photo', url };
         else {
             const host = new URL(url).hostname.replace(/^www\./, '');
             if (REFUSED.test(host)) return { ...base, error: 'от YouTube, Vimeo, TikTok и социалните мрежи клип не може да се вземе — качете самия файл' };
@@ -131,4 +134,133 @@ export async function resolveMedia(entry, n, keys = {}) {
 // the request's list from a JSON file (a list, or { media: [...] })
 export function readMediaFile(file) {
     try { const j = JSON.parse(readFileSync(file, 'utf8')); return mediaList(Array.isArray(j) ? j : j.media); } catch { return []; }
+}
+
+// ---- A file that holds pictures or points to them: a list or any text (a .txt / .md / .csv — even a
+// written-up research with links and descriptions), or a .zip of photos and clips (with such a list
+// inside, or not). It is opened before the rest and becomes ordinary entries.
+const TEXT = /\.(txt|md|markdown|csv|tsv)(\?|$)/i;
+const ZIP = /\.zip(\?|$)/i;
+// pictures a search page or a chat shows as previews of others' pictures: never the resource itself
+const PREVIEW = /(^|\.)(images\.openai\.com|gstatic\.com|googleusercontent\.com|bing\.net|bing\.com)$/i;
+const cleanUrl = (u) => {
+    try {
+        const x = new URL(u.replace(/[).,;:!?»”"']+$/, ''));
+        for (const k of [...x.searchParams.keys()]) if (/^(utm_|fbclid|gclid)/i.test(k)) x.searchParams.delete(k);
+        return x.href;
+    } catch { return ''; }
+};
+const plain = (t) => String(t || '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_#>`|]+/g, ' ').replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
+
+// every link in a text, each with what the text says about it: its own label, its line, and the line
+// before (a heading or a description) — the placement reads that as the owner's note
+export function linksFromText(text) {
+    const lines = String(text || '').replace(/\r/g, '').split('\n');
+    const out = new Map();
+    let context = '', heading = '';
+    for (const line of lines) {
+        const l = line.trim();
+        if (!l) continue;
+        if (/^#{1,6}\s/.test(l)) heading = plain(l);
+        const found = [...l.matchAll(/!?\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>()]+)/g)];
+        const usable = found.map((m) => ({ image: m[0].startsWith('!'), label: plain(m[1] || ''), url: cleanUrl(m[2] || m[3]) }))
+            .filter((x) => x.url && !x.image && !PREVIEW.test(new URL(x.url).hostname));
+        if (!usable.length) { if (!found.length) context = plain(l); continue; }
+        const rest = plain(l);
+        for (const x of usable) {
+            if (out.has(x.url)) continue;
+            const note = [...new Set([x.label, rest !== x.label ? rest : '', context, heading].filter(Boolean))].join(' — ').slice(0, 200);
+            out.set(x.url, { url: x.url, note });
+        }
+    }
+    return [...out.values()];
+}
+
+const MEDIA_FILE = /\.(jpe?g|png|webp|tiff?|mp4|webm|mov|m4v)$/i;
+const words = (name) => basename(name).replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+
+async function download(url, file) {
+    if (url.startsWith('file://')) { copyFileSync(local(url), file); return; }
+    const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(300000) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+}
+
+// a .zip → its pictures and clips (file:// entries; a text inside: its links, and a note for any file
+// it names), plus its texts' links
+async function fromZip(url, dir) {
+    mkdirSync(dir, { recursive: true });
+    const zip = join(dir, 'in.zip');
+    await download(url, zip);
+    const to = join(dir, 'files');
+    mkdirSync(to, { recursive: true });
+    const r = spawnSync('unzip', ['-o', '-q', '-j', zip, '-x', '__MACOSX/*', '-d', to], { encoding: 'utf8', timeout: 300000 });
+    if (r.status !== 0 && r.status !== 1) throw new Error('архивът не се отваря');
+    const names = readdirSync(to).filter((f) => !f.startsWith('.'));
+    const texts = names.filter((f) => TEXT.test(f)).map((f) => readFileSync(join(to, f), 'utf8'));
+    const media = names.filter((f) => MEDIA_FILE.test(f)).sort();
+    const noteOf = (f) => {
+        for (const t of texts) {
+            const line = t.split('\n').find((l) => l.includes(f) || l.includes(f.replace(/\.[^.]+$/, '')));
+            if (line) return plain(line.replace(f, '')).replace(/^[\s—–:-]+/, '').slice(0, 200);
+        }
+        return words(f);
+    };
+    return [...media.map((f) => ({ url: pathToFileURL(join(to, f)).href, note: noteOf(f) })), ...texts.flatMap(linksFromText)];
+}
+
+// a Commons category → its first files; a Pixabay search page → the search (the owner pointed at a
+// collection: a few of its pictures, the Eye decides which fit)
+async function fromCollection(url, keys) {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, '');
+    const cat = host === 'commons.wikimedia.org' && decodeURIComponent(u.pathname).match(/\/wiki\/Category:(.+)$/i);
+    if (cat) {
+        const p = new URLSearchParams({ action: 'query', format: 'json', list: 'categorymembers', cmtitle: `Category:${cat[1]}`, cmtype: 'file', cmlimit: '8' });
+        const r = await fetch(`https://commons.wikimedia.org/w/api.php?${p}`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(20000) });
+        const d = r.ok ? await r.json() : {};
+        return (d.query?.categorymembers || []).filter((m) => /\.(jpe?g|png|tiff?)$/i.test(m.title))
+            .map((m) => ({ url: `https://commons.wikimedia.org/wiki/${encodeURIComponent(m.title.replace(/ /g, '_'))}` })).slice(0, 6);
+    }
+    const pix = host === 'pixabay.com' && u.pathname.match(/^\/(videos|images|photos)\/search\/([^/]+)/);
+    if (pix && keys.pixabay) {
+        const video = pix[1] === 'videos';
+        const q = decodeURIComponent(pix[2]).replace(/[-+]/g, ' ');
+        const r = await fetch(`https://pixabay.com/api/${video ? 'videos/' : ''}?${new URLSearchParams({ key: keys.pixabay, q, per_page: '4', safesearch: 'true', ...(video ? {} : { image_type: 'photo', orientation: 'horizontal' }) })}`, { signal: AbortSignal.timeout(20000) });
+        const d = r.ok ? await r.json() : {};
+        return (d.hits || []).filter((h) => !h.isAiGenerated).map((h) => ({ url: h.pageURL })).slice(0, 4);
+    }
+    return null;
+}
+const LISTING = /\/(search|category|categories|collections?|tags?)\b|free-stock-video\//i;
+
+// the request's list, with every file of links, archive and collection opened → plain entries
+export async function expandMedia(list, keys = {}, log = () => {}) {
+    const out = [];
+    const dir = mkdtempSync(join(tmpdir(), 'own-'));
+    let k = 0;
+    for (const e of list) {
+        if (out.length >= MEDIA_MAX) break;
+        if (e.error) { out.push(e); continue; }
+        const path = e.url.split('?')[0];
+        try {
+            if (ZIP.test(path)) {
+                const got = await fromZip(e.url, join(dir, String(k++)));
+                log(`  архив ${basename(local(path))}: ${got.length} кадъра и връзки`);
+                out.push(...got.map((x) => ({ ...x, note: x.note || e.note })));
+            } else if (TEXT.test(path)) {
+                const f = join(dir, `${k++}.txt`);
+                await download(e.url, f);
+                const got = linksFromText(readFileSync(f, 'utf8'));
+                log(`  списък ${basename(local(path))}: ${got.length} връзки`);
+                out.push(...got);
+            } else if (e.url.startsWith('http') && LISTING.test(new URL(e.url).pathname)) {
+                const got = await fromCollection(e.url, keys);
+                if (got) { log(`  сбирка ${e.url.slice(0, 80)}: ${got.length} кадъра`); out.push(...got.map((x) => ({ ...x, note: e.note }))); }
+                else out.push({ ...e, error: 'това е страница с търсене или сбирка — дайте връзка към самия кадър' });
+            } else out.push(e);
+        } catch (err) { out.push({ ...e, error: `не се отваря (${String(err.message || err).slice(0, 80)})` }); }
+    }
+    // (an entry in two places — the list and the archive's list — once)
+    return [...new Map(out.map((x) => [x.url, x])).values()].slice(0, MEDIA_MAX);
 }

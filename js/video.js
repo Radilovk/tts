@@ -51,6 +51,8 @@ async function api(path, opts = {}) {
 // ---- The owner's own clips and photos: links (one a line, a note after " — "), or files uploaded to the
 // server (each becomes a link). The video's assembly shows each once where it fits (scripts/video/media.mjs).
 const MEDIA_TYPES = 'image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime';
+// a list or text with links (.txt, .md, .csv) or a .zip of pictures: the video pipeline opens them
+const DOC_TYPES = { txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', zip: 'application/zip' };
 const MEDIA_BYTES = 95 * 1024 * 1024;
 export function parseMedia(text) {
     return String(text || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
@@ -63,9 +65,9 @@ function mediaHtml() {
     return `<div class="group">
         <div class="group-title">Свои кадри (по желание)</div>
         <textarea id="vdMedia" class="input" rows="3" spellcheck="false" placeholder="Връзки към снимки или клипове, по една на ред. Бележка след „ — “, напр.: https://… — за лабораторията">${ui.esc(draft.media || '')}</textarea>
-        <div class="catalog-actions"><button class="btn btn-ghost btn-sm" id="vdPick">Качи снимки или клипове</button></div>
-        <input type="file" id="vdFiles" multiple accept="${MEDIA_TYPES}" hidden>
-        <p class="hint" id="vdMediaInfo">${n ? `${n} свои кадъра. ` : ''}Моделът ги слага там, където пасват по смисъл; всеки, който пасне, се показва поне веднъж. Връзка от YouTube или социалните мрежи не става — качете самия файл (до 95 MB). Правата върху тях са ваши.</p>
+        <div class="catalog-actions"><button class="btn btn-ghost btn-sm" id="vdPick">Качи снимки, клипове, списък или zip</button></div>
+        <input type="file" id="vdFiles" multiple accept="${MEDIA_TYPES},.txt,.md,.csv,.zip" hidden>
+        <p class="hint" id="vdMediaInfo">${n ? `${n} свои кадъра. ` : ''}Може и текстов файл (списък или бележки с връзки и описания) или zip със снимки и клипове — отварят се и всичко в тях става свой кадър. Моделът ги слага там, където пасват по смисъл; всеки, който пасне, се показва поне веднъж. Връзка от YouTube или социалните мрежи не става — качете самия файл (до 95 MB). Правата върху тях са ваши.</p>
     </div>`;
 }
 function wireMedia(body) {
@@ -92,8 +94,9 @@ function wireMedia(body) {
 async function uploadMedia(file) {
     const base = libraryApi();
     if (!base) throw new Error('Няма адрес на сървъра (LIBRARY_API).');
-    const type = file.type === 'video/x-m4v' ? 'video/mp4' : file.type;
-    if (!MEDIA_TYPES.split(',').includes(type)) throw new Error('този вид файл не става (снимка JPG, PNG, WEBP или клип MP4, WEBM, MOV)');
+    const doc = DOC_TYPES[(file.name.match(/\.(\w+)$/)?.[1] || '').toLowerCase()];
+    const type = doc || (file.type === 'video/x-m4v' ? 'video/mp4' : file.type);
+    if (!doc && !MEDIA_TYPES.split(',').includes(type)) throw new Error('този вид файл не става (снимка JPG, PNG, WEBP, клип MP4, WEBM, MOV, списък TXT, MD, CSV или ZIP)');
     const r = await fetch(`${base}/files?name=${encodeURIComponent(file.name)}`, {
         method: 'PUT', headers: { 'X-Rz-Key': ui.settings().apiKey, 'Content-Type': type }, body: file,
     });

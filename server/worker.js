@@ -84,6 +84,8 @@ const MAX_FILE_BYTES = 95 * 1024 * 1024; // a Workers request body may be up to 
 // the owner's own clips and photos for a video (uploaded from the app, then listed in its request)
 const MEDIA_VIDEO = /^video\/(mp4|webm|quicktime)$/;
 const MEDIA_IMAGE = /^image\/(jpeg|png|webp)$/;
+// a list or text that points to pictures, or an archive of them (the video pipeline opens them, media.mjs)
+const MEDIA_DOC = /^(text\/(plain|markdown|csv)|application\/(zip|x-zip-compressed))$/;
 const MEDIA_MAX = 40;
 // a request's "media": [{ url, note }] — https links only (an uploaded file is a link to /f/…)
 function cleanMedia(list) {
@@ -395,7 +397,7 @@ async function files(req, env, id) {
         const fid = [...crypto.getRandomValues(new Uint8Array(10))].map((b) => b.toString(16).padStart(2, '0')).join('');
         const at = new Date().toISOString();
         const mp = await env.AUDIO.createMultipartUpload(`f/${fid}`, {
-            httpMetadata: { contentType: type, contentDisposition: `inline; filename*=UTF-8''${encodeURIComponent(name)}` },
+            httpMetadata: { contentType: type.startsWith('text/') ? `${type}; charset=utf-8` : type, contentDisposition: `inline; filename*=UTF-8''${encodeURIComponent(name)}` },
             customMetadata: { owner, name, at },
         });
         await env.AUDIO.put(`fu/${owner}/${fid}`, mp.uploadId, { customMetadata: { name, at } });
@@ -424,14 +426,14 @@ async function files(req, env, id) {
     }
     if (!id && req.method === 'PUT') {
         const type = (req.headers.get('Content-Type') || '').split(';')[0].trim();
-        if (!/^audio\/(mpeg|ogg|wav|mp4|aac|x-m4a)$/.test(type) && !MEDIA_VIDEO.test(type) && !MEDIA_IMAGE.test(type)) return json(req, { error: 'bad type' }, 415);
+        if (!/^audio\/(mpeg|ogg|wav|mp4|aac|x-m4a)$/.test(type) && !MEDIA_VIDEO.test(type) && !MEDIA_IMAGE.test(type) && !MEDIA_DOC.test(type)) return json(req, { error: 'bad type' }, 415);
         const len = Number(req.headers.get('Content-Length') || 0);
         if (!len || len > MAX_FILE_BYTES) return json(req, { error: 'Файлът е над 95 MB.' }, 413);
         const name = fileName(new URL(req.url).searchParams.get('name'));
         const fid = [...crypto.getRandomValues(new Uint8Array(10))].map((b) => b.toString(16).padStart(2, '0')).join('');
         const at = new Date().toISOString();
         await env.AUDIO.put(`f/${fid}`, req.body, {
-            httpMetadata: { contentType: type, contentDisposition: `inline; filename*=UTF-8''${encodeURIComponent(name)}` },
+            httpMetadata: { contentType: type.startsWith('text/') ? `${type}; charset=utf-8` : type, contentDisposition: `inline; filename*=UTF-8''${encodeURIComponent(name)}` },
             customMetadata: { owner, name, at },
         });
         await env.AUDIO.put(`fo/${owner}/${fid}`, '', { customMetadata: { name, at, size: String(len) } });

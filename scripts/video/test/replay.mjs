@@ -28,14 +28,14 @@ if (MODE === 'record' || MODE === 'replay') {
     if (MODE === 'record') writeFileSync(metaFile, JSON.stringify({ date: new Date().toISOString(), argv: [process.argv[1], ...process.argv.slice(2)].map((x) => x.replace(process.cwd() + '/', '')), keys: Object.keys(process.env).filter((k) => KEY_ENV.test(k) && process.env[k]) }, null, 1));
     else if (existsSync(metaFile)) for (const k of JSON.parse(readFileSync(metaFile, 'utf8')).keys || []) process.env[k] ||= 'replay';
     const idOf = async (input, init = {}) => {
-        const url = new URL(typeof input === 'string' ? input : input.url);
+        const url = new URL(typeof input === 'string' ? input : input.href || input.url);
         for (const k of [...url.searchParams.keys()]) if (SECRET.test(k)) url.searchParams.delete(k);
         const body = init.body == null ? '' : typeof init.body === 'string' ? init.body : Buffer.from(init.body instanceof ArrayBuffer ? init.body : await new Response(init.body).arrayBuffer()).toString('base64');
         const method = (init.method || 'GET').toUpperCase();
         return { url, id: createHash('sha256').update(`${method} ${url.href}\n${body}`).digest('hex').slice(0, 32) };
     };
     globalThis.fetch = async (input, init = {}) => {
-        const host = new URL(typeof input === 'string' ? input : input.url).host;
+        const host = new URL(typeof input === 'string' ? input : input.href || input.url).host;
         if (PASS.test(host)) { stats.pass++; return real(input, init); }
         const { url, id } = await idOf(input, init);
         const file = join(DIR, `${id}.json`);

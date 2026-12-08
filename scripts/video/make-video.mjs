@@ -667,8 +667,9 @@ const PLACE_SYSTEM = `You help a documentary editor place the film maker's OWN p
 let mine = [];
 if (opt.media) {
     const t = Date.now();
-    const { readMediaFile, resolveMedia } = await import('./media.mjs');
-    const list = readMediaFile(opt.media);
+    const { readMediaFile, resolveMedia, expandMedia } = await import('./media.mjs');
+    // (a list, a text with links or a .zip among them is opened first: its pictures become entries)
+    const list = await expandMedia(readMediaFile(opt.media), keys, log);
     const got = new Array(list.length);
     await pool(list, 4, async (e, n) => { got[n] = await resolveMedia(e, n, keys); });
     for (const c of got) if (c.error) log(`  свой кадър ${c.id.replace('mine-', '№')}: ${c.error} — ${String(c.page || '').slice(0, 90)}`);
