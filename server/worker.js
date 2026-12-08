@@ -35,6 +35,8 @@
 // The workflow looks every 10 minutes; with a GH_TOKEN secret (a GitHub token allowed to run
 // workflows of Radilovk/tts) the worker starts it at once.
 //   POST   /videos                       → { topic | text, title, maxChars, voice, style }
+//                                           (+ media: [{ url, note }] — the owner's own clips and photos,
+//                                            links or files put through PUT /files; also on /approve)
 //   GET    /videos                       → the key's videos (the runner: everyone's)
 //   GET    /videos/:id/request           → the request (the runner)
 //   PUT    /videos/:id?o=                → state: status, progress, url, error, title (the runner)
@@ -55,7 +57,7 @@
 //
 // Long text → audio file (js/narrate.js, scripts/narrate.mjs): the finished file can be
 // kept here and shared by a link. Files are filed under a hash of the key in X-Rz-Key.
-//   PUT    /files?name=…                 → store a file (audio/*, video/mp4); → { id, url }
+//   PUT    /files?name=…                 → store a file (audio/*, video/mp4|webm|quicktime, image/jpeg|png|webp); → { id, url }
 //   GET    /files                        → the key's files: [{ id, name, size, at, url }]
 //   DELETE /files/:id                    → remove one of the key's files
 //   A file over 95 MB (a 1080p video) goes in parts (R2 multipart; a Workers request is ≤100 MB):
@@ -79,6 +81,16 @@ const MAX_PROXY_BYTES = 80 * 1024 * 1024;
 const MAX_BOOK_BYTES = 6 * 1024 * 1024;
 const MAX_JOB_BYTES = 40 * 1024 * 1024;
 const MAX_FILE_BYTES = 95 * 1024 * 1024; // a Workers request body may be up to 100 MB
+// the owner's own clips and photos for a video (uploaded from the app, then listed in its request)
+const MEDIA_VIDEO = /^video\/(mp4|webm|quicktime)$/;
+const MEDIA_IMAGE = /^image\/(jpeg|png|webp)$/;
+const MEDIA_MAX = 40;
+// a request's "media": [{ url, note }] — https links only (an uploaded file is a link to /f/…)
+function cleanMedia(list) {
+    return (Array.isArray(list) ? list : []).map((x) => (typeof x === 'string' ? { url: x } : x || {}))
+        .map((x) => ({ url: String(x.url || '').trim(), note: cleanStr(x.note, 200) }))
+        .filter((x) => /^https:\/\/[^\s"<>]{4,600}$/.test(x.url)).slice(0, MEDIA_MAX);
+}
 const RIGHTS = ['pd', 'own', 'cc0', 'cc-by', 'cc-by-sa'];
 const PROXY_HOSTS = [/^(export\.)?arxiv\.org$/, /^library\.oapen\.org$/, /^([\w-]+\.)*archive\.org$/, /^(www\.)?gutenberg\.org$/];
 
@@ -378,7 +390,7 @@ async function files(req, env, id) {
     // ---- a large file, in parts ----
     if (!id && req.method === 'POST' && sp.get('multipart')) {
         const type = (req.headers.get('Content-Type') || '').split(';')[0].trim();
-        if (type !== 'video/mp4') return json(req, { error: 'bad type' }, 415);
+        if (!MEDIA_VIDEO.test(type)) return json(req, { error: 'bad type' }, 415);
         const name = fileName(sp.get('name'));
         const fid = [...crypto.getRandomValues(new Uint8Array(10))].map((b) => b.toString(16).padStart(2, '0')).join('');
         const at = new Date().toISOString();
@@ -412,7 +424,7 @@ async function files(req, env, id) {
     }
     if (!id && req.method === 'PUT') {
         const type = (req.headers.get('Content-Type') || '').split(';')[0].trim();
-        if (!/^(audio\/(mpeg|ogg|wav|mp4|aac|x-m4a)|video\/mp4)$/.test(type)) return json(req, { error: 'bad type' }, 415);
+        if (!/^audio\/(mpeg|ogg|wav|mp4|aac|x-m4a)$/.test(type) && !MEDIA_VIDEO.test(type) && !MEDIA_IMAGE.test(type)) return json(req, { error: 'bad type' }, 415);
         const len = Number(req.headers.get('Content-Length') || 0);
         if (!len || len > MAX_FILE_BYTES) return json(req, { error: 'Файлът е над 95 MB.' }, 413);
         const name = fileName(new URL(req.url).searchParams.get('name'));
@@ -664,7 +676,7 @@ async function videos(req, env, ctx, id, sub) {
         const languages = Array.isArray(d.languages) ? d.languages.map((x) => cleanStr(x, 5)).filter((x) => /^[a-z]{2}$/.test(x)).slice(0, 8) : VIDEO_LANGS[category];
         const request = {
             topic, text, title: cleanStr(d.title, 200), maxChars: Math.max(0, Math.min(60000, Number(d.maxChars) || 0)),
-            voice: cleanStr(d.voice, 40), style: cleanStr(d.style, 40), category, languages,
+            voice: cleanStr(d.voice, 40), style: cleanStr(d.style, 40), category, languages, media: cleanMedia(d.media),
         };
         // a topic is written first and waits for the owner's approval; a given text goes straight to video
         const phase = topic && !text ? 'script' : 'video';
@@ -718,6 +730,7 @@ async function videos(req, env, ctx, id, sub) {
             if (text.length < 200) return json(req, { error: 'Текстът е твърде кратък.' }, 400);
             // the approved (perhaps edited) text is what the video is made from
             Object.assign(request, { text, title: cleanStr(d.title, 200) || request.scriptTitle || st.title, approved: true });
+            if (Array.isArray(d.media)) request.media = cleanMedia(d.media);
             Object.assign(st, { status: 'queued', phase: 'video', title: request.title, chars: text.length, progress: '' });
             await save();
             startVideoWorkflow(env, ctx);
