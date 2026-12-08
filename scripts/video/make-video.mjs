@@ -48,7 +48,7 @@ const { findPauses, alignSentences } = await import('../../js/align.js');
 const { setWriterLog, writeNarration, editForVoice, leftovers, generate, parseJson, SPOKEN_RULES, setUsageHook } = await import('../../js/writer.js');
 const { geminiCost } = await import('../../js/engines.js');
 const { SCENARIO } = await import('../../js/scenario.js');
-const { searchAll, entityMedia, entityErrors, entityFallbacks, loadEntityStore, saveEntityStore } = await import('./sources.mjs');
+const { searchAll, coverr, entityMedia, entityErrors, entityFallbacks, loadEntityStore, saveEntityStore } = await import('./sources.mjs');
 // what earlier runs found about named things (a backup when Wikidata does not answer)
 loadEntityStore(process.env.ENTITY_STORE || '');
 const { ask, setLlmLog, llmStats } = await import('./llm.mjs');
@@ -90,7 +90,7 @@ const writeCost = (dir) => {
 // a run that fails still cost what it asked: written on any exit (a failed voice check went unbilled)
 let costDir = null;
 process.on('exit', () => { if (costDir && !existsSync(join(costDir, 'cost.txt'))) try { writeCost(costDir); } catch {} });
-const keys = { pixabay: process.env.PIXABAY_API_KEY || '', pexels: process.env.PEXELS_API_KEY || '', unsplash: process.env.UNSPLASH_ACCESS_KEY || '', europeana: process.env.EUROPEANA_API_KEY || '', smithsonian: process.env.SMITHSONIAN_API_KEY || '' };
+const keys = { pixabay: process.env.PIXABAY_API_KEY || '', pexels: process.env.PEXELS_API_KEY || '', unsplash: process.env.UNSPLASH_ACCESS_KEY || '', coverr: process.env.COVERR_API_KEY || '', europeana: process.env.EUROPEANA_API_KEY || '', smithsonian: process.env.SMITHSONIAN_API_KEY || '' };
 if (!KEY) { console.error('Липсва GEMINI_API_KEY.'); process.exit(2); }
 if (!opt._[0] && !opt.topic) { console.error('Дайте файл с текст или --topic "…".'); process.exit(1); }
 async function pool(items, n, fn) {
@@ -516,6 +516,8 @@ async function ownCandidates(s) {
     let l = await searchAll(q, 'video', fk, log, s.field || '', s.era || '');
     if (l.length < 8 && s.queries[1]) l = [...l, ...(await searchAll(s.queries[1], 'video', fk, log, s.field || '', s.era || ''))];
     if (s.kind === 'photo') l = [...l, ...(await searchAll(q, 'photo', keys, log, s.field || '', s.era || ''))];
+    // a key moment (the opening, a pause, the end) also asks Coverr (its clips are better; 50 requests an hour)
+    if (keys.coverr && keyMoment(s)) l = [...(await coverr(q, keys.coverr).catch(() => [])), ...l];
     const dur = Math.min(s.end - s.start, MAX_SHOT);
     l = [...new Map(l.filter((c) => c.thumb && (c.kind !== 'video' || !c.duration || c.duration >= dur / 1.6 + 1)).map((c) => [c.id, c])).values()];
     // (mostly clips: CLIP ranks sharp photos above clips' frames, and the Eye then had few clips to score —
@@ -829,9 +831,11 @@ if (FOOTAGE_ONLY) {
 }
 
 // the Unsplash photos the film shows are reported to Unsplash (their API guidelines)
-if (keys.unsplash) {
-    const { trackUnsplash } = await import('./sources.mjs');
-    await pool(shots.map((sh) => sh.assets[0]).filter((a) => a?.track), 4, (a) => trackUnsplash(a, keys.unsplash));
+// (and Coverr's clips, likewise)
+{
+    const { trackUnsplash, trackCoverr } = await import('./sources.mjs');
+    const shown = shots.map((sh) => sh.assets[0]).filter((a) => a?.track);
+    await pool(shown, 4, (a) => (a.source === 'Coverr' ? trackCoverr(a, keys.coverr) : trackUnsplash(a, keys.unsplash)));
 }
 // ---------- 5. the plan, captions; then rendering ----------
 // URLs that need one more request (NASA, ESA/ESO) are resolved now: the plan is plain JSON

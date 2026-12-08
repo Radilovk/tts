@@ -5,6 +5,13 @@ import assert from 'node:assert/strict';
 const seen = [];
 globalThis.fetch = async (url, init = {}) => {
     seen.push({ url: String(url), auth: init.headers?.Authorization || '' });
+    if (String(url).includes('api.coverr.co/videos?')) {
+        seen[seen.length - 1].key = init.headers?.['x-api-key'] || '';
+        return new Response(JSON.stringify({ hits: [
+            { id: 'cv1', title: 'reader', poster: 'https://storage.coverr.co/p/1', thumbnail: 'https://storage.coverr.co/t/1', is_vertical: false, duration: 12.5, max_width: 3840, max_height: 2160, tags: ['book'], urls: { mp4: 'https://storage.coverr.co/videos/1' } },
+            { id: 'cv2', is_vertical: true, max_width: 1080, max_height: 1920, urls: { mp4: 'x' } },
+        ] }), { status: 200 });
+    }
     if (String(url).includes('/search/photos')) {
         return new Response(JSON.stringify({ results: [
             { id: 'abc', width: 4000, height: 2600, urls: { raw: 'https://images.unsplash.com/photo-1?ixid=x', small: 'https://images.unsplash.com/photo-1?w=400' },
@@ -14,7 +21,7 @@ globalThis.fetch = async (url, init = {}) => {
     }
     return new Response('{}', { status: 200 });
 };
-const { unsplash, trackUnsplash } = await import('../sources.mjs');
+const { unsplash, trackUnsplash, coverr, trackCoverr } = await import('../sources.mjs');
 
 test('unsplash: large landscape photos with credit, the key only in the header', async () => {
     const r = await unsplash('reader library', 'KEY123');
@@ -34,4 +41,17 @@ test('unsplash: no key, no request; at most 40 searches a run', async () => {
     assert.equal(seen.length, n);
     for (let i = 0; i < 60; i++) await unsplash(`q${i}`, 'K');
     assert.ok(seen.filter((x) => x.url.includes('/search/photos')).length <= 40);
+});
+
+test('coverr: landscape clips, no AI, key in x-api-key, used clips reported by PATCH', async () => {
+    const r = await coverr('reading a book', 'CV');
+    assert.equal(r.length, 1);
+    assert.equal(r[0].kind, 'video');
+    assert.equal(r[0].duration, 12.5);
+    const req = seen.find((x) => x.url.includes('api.coverr.co/videos?'));
+    assert.equal(req.key, 'CV');
+    assert.ok(!req.url.includes('CV&') && !req.url.endsWith('CV'));
+    assert.match(decodeURIComponent(req.url), /filter=-is_ai_generated:true/);
+    await trackCoverr(r[0], 'CV');
+    assert.match(seen[seen.length - 1].url, /cv1\/stats\/downloads/);
 });

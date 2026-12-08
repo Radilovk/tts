@@ -113,6 +113,33 @@ export async function trackUnsplash(asset, key) {
     try { await getJson(asset.track, { Authorization: `Client-ID ${key}`, 'Accept-Version': 'v1' }); } catch {}
 }
 
+// ---- Coverr (key: COVERR_API_KEY, in the x-api-key header) ----
+// Good stock clips. A demo key may make 50 requests an hour, so a run asks it at most COVERR_MAX times —
+// the film's key moments and the Eye's second search, not every scene. No AI-generated clips, no
+// vertical ones. A clip a film uses is reported (PATCH …/stats/downloads, Coverr's condition of API
+// access). Demo keys must credit Coverr: the credits say "Video on Coverr". The file links are signed
+// until midnight UTC: a plan is rendered the same day.
+const COVERR_MAX = 30;
+let coverrCalls = 0;
+export async function coverr(query, key) {
+    if (!key || coverrCalls >= COVERR_MAX) return [];
+    coverrCalls++;
+    const q = new URLSearchParams({ query, page_size: '20', urls: 'true' });
+    q.append('filter', '-is_ai_generated:true');
+    q.append('filter', 'is_vertical:false');
+    const d = await getJson(`https://api.coverr.co/videos?${q}`, { 'x-api-key': key });
+    return (d.hits || []).filter((v) => v.urls?.mp4 && !v.is_vertical && !v.is_ai_generated && (v.max_width || W) >= W).map((v) => ({
+        id: `coverr-${v.id}`, source: 'Coverr', kind: 'video', url: v.urls.mp4, thumb: v.poster || v.thumbnail,
+        width: v.max_width || 0, height: v.max_height || 0, duration: v.duration || 0, author: 'Coverr', page: 'https://coverr.co',
+        license: 'Coverr License (video on Coverr)', tags: (v.tags || []).join(', '), track: `https://api.coverr.co/videos/${v.id}/stats/downloads`,
+    }));
+}
+export async function trackCoverr(asset, key) {
+    if (!key || !asset?.track || coverrCalls >= COVERR_MAX + 15) return;
+    coverrCalls++;
+    try { await fetch(asset.track, { method: 'PATCH', headers: { 'x-api-key': key, 'User-Agent': UA }, signal: AbortSignal.timeout(20000) }); } catch {}
+}
+
 // ---- Pexels (key) ----
 export async function pexels(query, kind, key) {
     if (!key) return [];
@@ -458,6 +485,7 @@ async function searchAllNow(query, kind, keys, log, field, era) {
     const jobs = kind === 'video'
         // skipStock: only the archives for this term (Pixabay's 100 searches a minute are kept for the first term)
         ? [...(keys.skipStock ? [] : [['Pixabay', () => pixabay(query, 'video', keys.pixabay)], ['Pexels', () => pexels(query, 'video', keys.pexels)]]),
+            ...(keys.coverr && !keys.skipStock ? [['Coverr', () => coverr(query, keys.coverr)]] : []),
             ...(archive || !keys.pixabay ? [['Wikimedia video', () => wikimediaVideo(archiveQuery(query))]] : []),
             ...(archive ? [['Internet Archive', () => internetArchive(archiveQuery(query))], ['Europeana', () => europeana(archiveQuery(query), 'video', keys.europeana)]] : []),
             ...(space || !keys.pixabay ? [['NASA video', () => nasaVideo(query)]] : []),
