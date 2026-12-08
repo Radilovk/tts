@@ -134,7 +134,9 @@ export async function coverr(query, key) {
         const q = new URLSearchParams({ query: t, page_size: '20', urls: 'true' });
         q.append('filter', '-is_ai_generated:true');
         q.append('filter', 'is_vertical:false');
-        d = await getJson(`https://api.coverr.co/videos?${q}`, { 'x-api-key': key });
+        // (a demo key's hour is shared by every run in it: "403 Exceeded query limit" — then no more asking)
+        try { d = await getJson(`https://api.coverr.co/videos?${q}`, { 'x-api-key': key }); }
+        catch (e) { if (/403|429/.test(e.message)) coverrCalls = Infinity; throw e; }
         if (d.hits?.length) break;
     }
     return (d.hits || []).filter((v) => v.urls?.mp4 && !v.is_vertical && !v.is_ai_generated && (v.max_width || W) >= W).map((v) => ({

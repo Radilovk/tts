@@ -151,12 +151,15 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
         const half = { scene: x.scene, start: x.start + len / Math.ceil(len / (lim / 1.15)), end: x.end, key: x.key };
         const own = pick(half, OK - 1);
         let c = own;
+        // (as far as the borrowing in step 3 reaches, ±2: a check's 13.8 s opening had one fitting photo,
+        // its ±1 neighbours none, and held that photo for 19 s)
         if (!c && scenes[x.scene].subject?.type !== 'person') {
-            for (const d of [-1, 1]) {
+            let cv = -Infinity;
+            for (const d of [-1, 1, -2, 2]) {
                 const s = scenes[x.scene + d];
                 if (!s) continue;
                 const p = pick({ ...half, scene: x.scene + d }, OK);
-                if (p && !(p.exact && p.person) && (!c || p.score > c.score)) c = p;
+                if (p && !(p.exact && p.person) && p.score - Math.abs(d) > cv) { c = p; cv = p.score - Math.abs(d); }
             }
         }
         if (!c) continue;
