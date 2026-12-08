@@ -90,3 +90,31 @@ test('a shot the merging stretched is cut and its second part takes another pict
     for (const s of shots) assert.ok(s.end - s.start <= 7 * 1.15 + 0.01, `${s.asset.id} ${(s.end - s.start).toFixed(1)}`);
     assert.equal(shots[shots.length - 1].end, 30);
 });
+
+test('one shoot (a stock author) is not shown twice close together', () => {
+    const v = (id, sc, author) => c(id, sc, { source: 'Pixabay', author });
+    const { shots } = assemble([scene(0, 6, [v('s1', 9, 'Sang')]), scene(6, 12, [v('s2', 9, 'Sang'), v('o', 7, 'Other')]), scene(12, 18, [v('s3', 8, 'Sang'), v('o2', 6, 'Kim')])]);
+    const ids = shots.map((s) => s.asset.id);
+    assert.ok(ids.includes('s1') && !ids.includes('s2') && !ids.includes('s3'), ids.join());
+});
+
+test('no third portrait of one person within 30 s', () => {
+    const p = (id) => c(id, 9, { kind: 'photo', exact: true, person: 'carnegie' });
+    const sub = { name: 'Andrew Carnegie', type: 'person' };
+    const { shots } = assemble([scene(0, 7, [p('p1'), p('p2'), p('p3')], { subject: sub }), scene(7, 14, [p('p1'), p('p2'), p('p3')], { subject: sub }), scene(14, 21, [p('p1'), p('p2'), p('p3'), c('x', 6)], { subject: sub })]);
+    assert.ok(shots.filter((s) => s.asset.person).length <= 2);
+});
+
+test('the owner\'s own picture is shown once, where it fits best, even over a stronger stock one', () => {
+    const m = (sc) => c('mine-1', sc, { mine: true });
+    const { shots } = assemble([scene(0, 6, [c('a', 9), m(6)]), scene(6, 12, [c('b', 9), m(8)]), scene(12, 18, [c('d', 9)])]);
+    const mine = shots.filter((s) => s.asset.id === 'mine-1');
+    assert.equal(mine.length, 1);
+    assert.equal(mine[0].scene, 1);
+});
+
+test('an own picture that fits nowhere (below 5) is left out and reported', () => {
+    const r = assemble([scene(0, 6, [c('a', 9), c('mine-1', 3, { mine: true })])]);
+    assert.ok(!r.shots.some((s) => s.asset.id === 'mine-1'));
+    assert.deepEqual(r.log.mineLeft, ['mine-1']);
+});

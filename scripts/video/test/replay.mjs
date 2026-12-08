@@ -16,7 +16,7 @@ import { join, resolve } from 'node:path';
 const MODE = process.env.REPLAY;
 const DIR = resolve(process.env.REPLAY_DIR || 'cassette');
 const PASS = /(^|\.)huggingface\.co$|(^|\.)hf\.co$|cdn-lfs|api\.github\.com$|workers\.dev$/;
-const PAID = /googleapis\.com$|openrouter\.ai$|cloudflare\.com$|pixabay\.com$|pexels\.com$|unsplash\.com$/;
+const PAID = /googleapis\.com$|openrouter\.ai$|cloudflare\.com$|pixabay\.com$|pexels\.com$|unsplash\.com$|coverr\.co$/;
 const SECRET = /^(key|api_key|apikey|wskey|token|access_token|client_secret)$/i;
 const KEY_ENV = /_(API_KEY|KEY|TOKEN|ACCOUNT_ID)$|^GEMINI_/;
 

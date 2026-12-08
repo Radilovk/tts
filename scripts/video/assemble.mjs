@@ -3,15 +3,23 @@
 // rule (this file), and a change here can be tried for free on a recorded run (eye.json):
 //   · nothing on screen the Eye did not score as fitting its line (≥ OK; a key moment wants ≥ KEY_OK);
 //   · no picture twice, and no near copy of one already shown;
-//   · two pictures side by side do not look alike;
+//   · a picture does not look like one of the few just before or after it;
 //   · the named thing is shown as itself (its own picture, preferred), a person's portraits spaced out;
 //   · clips before photos; a photo holds ≤ maxPhoto s, a clip ≤ maxClip s;
-//   · pictures from earlier films step back.
+//   · pictures from earlier films step back;
+//   · one shoot (a stock author) not twice within seriesGap, and rarely within seriesNear;
+//   · at most two portraits of one person within personGap;
+//   · the owner's own pictures (mine) are placed first, each once, where they fit best.
 // The hardest slots are filled first (key moments, then the scenes with fewest fitting pictures), so a
 // strong picture is not spent on an easy scene.
 
 export const OK = 6, KEY_OK = 7;
-export const RULES = { maxPhoto: 7, maxClip: 10, minShot: 3, personGap: 30, alike: 0.82, copy: 0.9 };
+export const RULES = { maxPhoto: 7, maxClip: 10, minShot: 3, personGap: 30, seriesGap: 30, seriesNear: 90, alike: 0.78, near: 3, copy: 0.9 };
+
+// one shoot: a stock library's clips by one author are mostly one actor in one setting (a check put one
+// author's man in a library on screen four times, and the critic saw each as a repeat)
+const STOCK = /^(Pixabay|Unsplash|Pexels)$/;
+const series = (c) => (c.author && STOCK.test(c.source || '') ? `${c.source}/${c.author}` : null);
 
 // scenes: [{ start, end, key, starts: [sentence start times inside], subject: { name, type } | null,
 //            cands: [{ id, kind, score, exact, person, thumb, duration, past }] }]
@@ -35,9 +43,19 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
     const queue = [...slots].sort(order);
     const log = { filled: 0, weak: 0, merged: 0, splits: 0 };
 
+    // the shots around it, R.near each way: a viewer remembers more than the last one — on three recorded
+    // checks the shots the critic called repeats were like one of the three before (CLIP ≥ 0.77, most);
+    // the rest mostly below 0.75
     const neighbours = (slot) => {
         const i = slots.indexOf(slot);
-        return [slots[i - 1], slots[i + 1]].filter((x) => x?.asset).map((x) => x.asset);
+        const out = [];
+        if (i < 0) {        // a part not yet placed (step 5): the shots by time
+            const before = slots.filter((x) => x.asset && x.end <= slot.start + 0.01).slice(-R.near);
+            const after = slots.filter((x) => x.asset && x.start >= slot.end - 0.01).slice(0, R.near);
+            return [...before, ...after].map((x) => x.asset);
+        }
+        for (let k = 1; k <= R.near; k++) for (const x of [slots[i - k], slots[i + k]]) if (x?.asset) out.push(x.asset);
+        return out;
     };
     // how many stills touch this slot in a row (before and after it, as filled so far)
     const stillRun = (slot) => {
@@ -56,16 +74,22 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
         if (c.past) v -= 1;                                     // shown in an earlier film
         if (slot.key && c.score < KEY_OK) v -= 1;
         if (c.kind === 'photo' && slot.end - slot.start > R.maxPhoto * 1.15) v -= 0.3;   // it will need a second picture
-        for (const n of neighbours(slot)) if (like(c, n) > R.alike) v -= 2;     // two alike side by side
+        if (neighbours(slot).some((n) => like(c, n) > R.alike)) v -= 2;        // alike one just seen
         if (c.exact && c.person) {
-            for (const u of used) if (u.c.person === c.person && Math.abs(u.slot.start - slot.start) < R.personGap) v -= 3;
+            for (const u of used) if (u.c.person === c.person && Math.abs(u.slot.start - slot.start) < R.personGap) v -= 4;
         }
+        const sr = series(c);
+        if (sr) for (const u of used) if (series(u.c) === sr && Math.abs(u.slot.start - slot.start) < R.seriesNear) v -= 3;
         return v;
     };
     const allowed = (slot, c, bar) => {
         if (usedIds.has(c.id) || c.score < bar) return false;
         const len = Math.min(slot.end - slot.start, R.maxClip);
         if (c.kind === 'video' && c.duration && c.duration < len / 1.6 + 1) return false;      // too short to fill it
+        // the same shoot twice within seriesGap; a person's third portrait within personGap
+        const sr = series(c);
+        if (sr && used.some((u) => series(u.c) === sr && Math.abs(u.slot.start - slot.start) < R.seriesGap)) return false;
+        if (c.exact && c.person && used.filter((u) => u.c.person === c.person && Math.abs(u.slot.start - slot.start) < R.personGap).length >= 2) return false;
         return used.every((u) => like(c, u.c) < R.copy);                                         // not a copy of one shown
     };
     const pick = (slot, bar) => {
@@ -78,14 +102,7 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
         return best;
     };
 
-    // 2. fill: the hardest first; a photo in a long slot leaves the rest of it to a second picture
-    while (queue.length) {
-        const slot = queue.shift();
-        let c = pick(slot, OK);
-        // (a key moment too: a fitting 5 beats its time handed to a neighbour — a check froze the opening
-        // on one photo for 46 s)
-        if (!c) { c = pick(slot, OK - 1); if (c) { slot.weak = true; log.weak++; } }
-        if (!c) continue;
+    const place = (slot, c) => {
         slot.asset = c;
         used.push({ c, slot });
         usedIds.add(c.id);
@@ -99,6 +116,34 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
             queue.unshift(rest);
             log.splits++;
         }
+    };
+
+    // 1b. the owner's own pictures first: each once, in the scene where the Eye scored it best (≥ OK − 1);
+    // one that fits nowhere is left out (log.mineLeft)
+    const mineIds = [...new Set(scenes.flatMap((s) => s.cands.filter((c) => c.mine).map((c) => c.id)))];
+    log.mine = 0; log.mineLeft = [];
+    for (const id of mineIds) {
+        let best = null;
+        for (const slot of slots) {
+            const c = !slot.asset && scenes[slot.scene].cands.find((x) => x.id === id);
+            if (c && allowed(slot, c, OK - 1) && (!best || c.score > best.c.score)) best = { slot, c };
+        }
+        if (!best) { log.mineLeft.push(id); continue; }
+        queue.splice(queue.indexOf(best.slot), 1);
+        if (best.c.score < OK) { best.slot.weak = true; log.weak++; }
+        place(best.slot, best.c);
+        log.mine++;
+    }
+
+    // 2. fill: the hardest first; a photo in a long slot leaves the rest of it to a second picture
+    while (queue.length) {
+        const slot = queue.shift();
+        let c = pick(slot, OK);
+        // (a key moment too: a fitting 5 beats its time handed to a neighbour — a check froze the opening
+        // on one photo for 46 s)
+        if (!c) { c = pick(slot, OK - 1); if (c) { slot.weak = true; log.weak++; } }
+        if (!c) continue;
+        place(slot, c);
     }
 
     // 3. a slot nothing fits: a picture its neighbour scenes (±2) found fitting for their own lines and
@@ -151,12 +196,15 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
         const half = { scene: x.scene, start: x.start + len / Math.ceil(len / (lim / 1.15)), end: x.end, key: x.key };
         const own = pick(half, OK - 1);
         let c = own;
+        // (as far as the borrowing in step 3 reaches, ±2: a check's 13.8 s opening had one fitting photo,
+        // its ±1 neighbours none, and held that photo for 19 s)
         if (!c && scenes[x.scene].subject?.type !== 'person') {
-            for (const d of [-1, 1]) {
+            let cv = -Infinity;
+            for (const d of [-1, 1, -2, 2]) {
                 const s = scenes[x.scene + d];
                 if (!s) continue;
                 const p = pick({ ...half, scene: x.scene + d }, OK);
-                if (p && !(p.exact && p.person) && (!c || p.score > c.score)) c = p;
+                if (p && !(p.exact && p.person) && p.score - Math.abs(d) > cv) { c = p; cv = p.score - Math.abs(d); }
             }
         }
         if (!c) continue;

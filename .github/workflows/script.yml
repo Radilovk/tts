@@ -85,6 +85,7 @@ jobs:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY || secrets.PIXABAY_KEY || secrets.PIXABAY || secrets.PIXABAY_TOKEN }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY || secrets.PEXELS_KEY }}
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
+          COVERR_API_KEY: ${{ secrets.COVERR_API_KEY }}
           EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
           SMITHSONIAN_API_KEY: ${{ secrets.SMITHSONIAN_API_KEY }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -96,7 +97,9 @@ jobs:
             const a = r.voice_text
               ? ["scripts/video/make-video.mjs", r.voice_text, "--stage", "voice", "--no-review", "--max-chars", "4000", "--category", r.category || "science", "--lang", "bg", "--out", "out", ...(r.title ? ["--title", r.title] : [])]
               : r.footage_text
-              ? ["scripts/video/make-video.mjs", r.footage_text, "--stage", "footage", "--no-review", "--fast", "--max-chars", String(r.max_chars || 6000), "--category", r.category || "science", "--lang", "bg", "--out", "out", ...(r.title ? ["--title", r.title] : [])]
+              ? ["scripts/video/make-video.mjs", r.footage_text, "--stage", "footage", "--no-review", "--fast", "--max-chars", String(r.max_chars || 6000), "--category", r.category || "science", "--lang", "bg", "--out", "out", ...(r.title ? ["--title", r.title] : []),
+                  // (the owner's own clips and photos: "media": [links or video/media/… paths])
+                  ...(Array.isArray(r.media) && r.media.length ? (require("fs").writeFileSync("req/media.json", JSON.stringify(r.media)), ["--media", "req/media.json"]) : [])]
               : ["scripts/video/make-video.mjs", "--topic", r.topic, "--max-chars", String(r.max_chars || 12000), "--category", r.category || "science", "--lang", "bg", "--stage", "script", "--out", "out"];
             // a footage check records every network answer (out/cassette, no keys in it): the same run can
             // then be repeated offline and free while the logic is changed (scripts/video/test/rerun.mjs)

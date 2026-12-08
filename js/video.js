@@ -13,7 +13,7 @@ const LENGTHS = [
     { n: 10000, label: 'Средно', note: '~10 мин' },
     { n: 0, label: 'Пълно', note: '~25 мин' },
 ];
-const DEFAULT_DRAFT = { source: 'topic', topic: '', myth: '', text: '', title: '', maxChars: 4000, category: 'science' };
+const DEFAULT_DRAFT = { source: 'topic', topic: '', myth: '', text: '', title: '', maxChars: 4000, category: 'science', media: '' };
 // The topic decides the rules for writing and the languages of the dubbed tracks (see README)
 const CATEGORIES = [
     { id: 'health', label: 'Здраве, красота, хранене, anti-aging', langs: ['en', 'de', 'es'] },
@@ -45,6 +45,61 @@ async function api(path, opts = {}) {
     try { d = await r.json(); } catch {}
     if (r.status === 404 && !d?.videos && path === '/videos') throw new Error('Сървърът още не поддържа видео — нужна е новата му версия.');
     if (!r.ok) throw new Error(d?.error || `Сървърът отговори с грешка ${r.status}.`);
+    return d;
+}
+
+// ---- The owner's own clips and photos: links (one a line, a note after " — "), or files uploaded to the
+// server (each becomes a link). The video's assembly shows each once where it fits (scripts/video/media.mjs).
+const MEDIA_TYPES = 'image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime';
+const MEDIA_BYTES = 95 * 1024 * 1024;
+export function parseMedia(text) {
+    return String(text || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+        const m = l.match(/^(https:\/\/\S+)(?:\s+[—–-]\s*(.*))?$/);
+        return m ? { url: m[1], note: (m[2] || '').trim().slice(0, 200) } : null;
+    }).filter(Boolean).slice(0, 40);
+}
+function mediaHtml() {
+    const n = parseMedia(draft.media).length;
+    return `<div class="group">
+        <div class="group-title">Свои кадри (по желание)</div>
+        <textarea id="vdMedia" class="input" rows="3" spellcheck="false" placeholder="Връзки към снимки или клипове, по една на ред. Бележка след „ — “, напр.: https://… — за лабораторията">${ui.esc(draft.media || '')}</textarea>
+        <div class="catalog-actions"><button class="btn btn-ghost btn-sm" id="vdPick">Качи снимки или клипове</button></div>
+        <input type="file" id="vdFiles" multiple accept="${MEDIA_TYPES}" hidden>
+        <p class="hint" id="vdMediaInfo">${n ? `${n} свои кадъра. ` : ''}Моделът ги слага там, където пасват по смисъл; всеки, който пасне, се показва поне веднъж. Връзка от YouTube или социалните мрежи не става — качете самия файл (до 95 MB). Правата върху тях са ваши.</p>
+    </div>`;
+}
+function wireMedia(body) {
+    const ta = $('#vdMedia', body), info = $('#vdMediaInfo', body), files = $('#vdFiles', body);
+    if (!ta) return;
+    ta.oninput = () => { draft.media = ta.value; saveDraft(); };
+    $('#vdPick', body).onclick = (e) => { e.preventDefault(); e.stopPropagation(); files.click(); };
+    files.onchange = async () => {
+        const list = [...files.files];
+        files.value = '';
+        for (const [i, f] of list.entries()) {
+            if (f.size > MEDIA_BYTES) { ui.toast(`${f.name}: над 95 MB — съкратете клипа или дайте връзка.`, { error: true, duration: 7000 }); continue; }
+            info.textContent = `Качвам ${i + 1} от ${list.length}: ${f.name}…`;
+            try {
+                const d = await uploadMedia(f);
+                draft.media = `${(draft.media || '').trim()}\n${d.url}`.trim();
+                ta.value = draft.media;
+                saveDraft();
+            } catch (err) { ui.toast(`${f.name}: ${err.message}`, { error: true, duration: 7000 }); }
+        }
+        info.textContent = `${parseMedia(draft.media).length} свои кадъра. Можете да добавите бележка след връзката: „ — за коя част е“.`;
+    };
+}
+async function uploadMedia(file) {
+    const base = libraryApi();
+    if (!base) throw new Error('Няма адрес на сървъра (LIBRARY_API).');
+    const type = file.type === 'video/x-m4v' ? 'video/mp4' : file.type;
+    if (!MEDIA_TYPES.split(',').includes(type)) throw new Error('този вид файл не става (снимка JPG, PNG, WEBP или клип MP4, WEBM, MOV)');
+    const r = await fetch(`${base}/files?name=${encodeURIComponent(file.name)}`, {
+        method: 'PUT', headers: { 'X-Rz-Key': ui.settings().apiKey, 'Content-Type': type }, body: file,
+    });
+    let d = null;
+    try { d = await r.json(); } catch {}
+    if (!r.ok || !d?.url) throw new Error(d?.error || `сървърът отговори с ${r.status}`);
     return d;
 }
 
@@ -136,6 +191,7 @@ export function openVideo() {
                 <div class="seg" id="vdLen">${LENGTHS.map((l) => `<button data-n="${l.n}" class="${draft.maxChars === l.n ? 'on' : ''}">${l.label} · ${l.note}</button>`).join('')}</div>
                 <p class="hint">Глас: ${ui.esc(ui.geminiLabel(st))} — <a href="#" id="vdSetup">смени</a></p>
             </div>
+            ${mediaHtml()}
             <div class="catalog-actions"><button class="btn btn-primary" id="vdGo">Направи видео</button></div>
             ${st.apiKey ? '' : '<p class="hint">Нужен е Google API ключ — <a href="#" id="vdSetup">Настройки</a>.</p>'}
             <div class="group">
@@ -149,6 +205,7 @@ export function openVideo() {
         $('#vdTitle', body).oninput = (e) => { draft.title = e.target.value; saveDraft(); };
         const myth = $('#vdMyth', body);
         if (myth) myth.oninput = (e) => { draft.myth = e.target.value; saveDraft(); };
+        wireMedia(body);
         body.onclick = async (e) => {
             const src = e.target.closest('#vdSource [data-s]');
             if (src && src.dataset.s !== draft.source) { draft.source = src.dataset.s; saveDraft(); return ui.rerenderSheet(render); }
@@ -198,6 +255,7 @@ function renderReview(body, render) {
             <textarea id="vdRvText" class="input lt-text vd-review" spellcheck="true">${ui.esc(r.text)}</textarea>
             <p class="hint" id="vdRvInfo">${r.text.length} знака · ~${Math.max(1, Math.round(r.text.length / 15 / 60))} мин</p>
         </div>
+        ${mediaHtml()}
         <div class="catalog-actions">
             <button class="btn btn-primary" id="vdApprove">Одобри и направи видео</button>
             <button class="btn btn-ghost" id="vdBack">Назад</button>
@@ -205,6 +263,7 @@ function renderReview(body, render) {
     const ta = $('#vdRvText', body);
     ta.oninput = () => { r.text = ta.value; $('#vdRvInfo', body).textContent = `${r.text.length} знака · ~${Math.max(1, Math.round(r.text.length / 15 / 60))} мин`; };
     $('#vdRvTitle', body).oninput = (e) => { r.title = e.target.value; };
+    wireMedia(body);
     body.onclick = async (e) => {
         if (e.target.closest('#vdBack')) { reviewing = null; return ui.rerenderSheet(render); }
         const btn = e.target.closest('#vdApprove');
@@ -212,7 +271,9 @@ function renderReview(body, render) {
         btn.disabled = true;
         btn.textContent = 'Изпращам…';
         try {
-            await api(`/videos/${r.id}/approve`, { method: 'POST', body: JSON.stringify({ title: r.title.trim(), text: r.text.trim() }) });
+            await api(`/videos/${r.id}/approve`, { method: 'POST', body: JSON.stringify({ title: r.title.trim(), text: r.text.trim(), media: parseMedia(draft.media) }) });
+            draft.media = '';
+            saveDraft();
             ui.toast('Одобрено — видеото се прави (~10 минути). Приложението може да е затворено.', { duration: 7000 });
             reviewing = null;
             ui.rerenderSheet(render);      // back to the list first, then fresh state from the server
@@ -244,11 +305,14 @@ async function submit(render, btn) {
             body: JSON.stringify({
                 ...(draft.source === 'topic' ? { topic: `${draft.topic.trim().slice(0, 7600)}${(draft.myth || '').trim() ? `\n\nОпростената представа, която разбиваме: ${draft.myth.trim().slice(0, 250)}` : ''}` } : { text: draft.text.trim() }),
                 title: draft.title.trim(), maxChars: draft.maxChars, voice: st.geminiVoice, style: st.style, category: draft.category,
+                media: parseMedia(draft.media),
             }),
         });
         ui.toast('Заявката е приета — видеото ще е готово след около 10–15 минути. Приложението може да е затворено.', { duration: 8000 });
         draft[draft.source] = '';
         draft.title = '';
+        // (a topic's pictures stay for its review: they can be changed when the script is read)
+        if (draft.source === 'text') draft.media = '';
         saveDraft();
     } catch (err) {
         ui.toast(err.message || 'Заявката не се изпрати.', { error: true, duration: 7000 });

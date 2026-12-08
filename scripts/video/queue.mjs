@@ -61,6 +61,7 @@ if (cmd === 'take') {
             // from exactly that text (no second edit), dubbed into the topic's languages
             script_only: v.phase === 'script', approved: !!r.approved, category: r.category || '', languages: r.languages || [],
             sources: Array.isArray(r.sources) ? r.sources : [],
+            media: Array.isArray(r.media) ? r.media : [],
         }));
         appendFileSync(join('req', 'list.txt'), `${file}\n`);
         await put(v, { status: 'running', progress: v.phase === 'script' ? 'Пише се сценарият…' : 'Прави се видеото…' });

@@ -34,6 +34,7 @@ const ROUTES = {
     scenes: ['gemini-paid'],
     look: ['gemini-paid', 'gemini-paid-flash'],
     edit: ['gemini-paid'],
+    find: ['gemini-paid'],
 };
 
 // Preferred models, best first; the first one the provider actually lists is used
@@ -158,11 +159,11 @@ function parseLoose(text) {
 
 // One request for a routed task → { text, provider, model }. JSON tasks are parsed here too, so
 // a model that answers with broken JSON counts as a failure and the next provider is asked.
-export async function ask({ task, system, prompt = '', parts = null, json = false, maxTokens = 8192, what = '' }) {
+export async function ask({ task, system, prompt = '', parts = null, json = false, maxTokens = 8192, what = '', search = false }) {
     // (a free dry run of the whole path: stand-in answers, no model is asked — test/fake-models.mjs)
     // LLM_FAKE=1: every answer made up; LLM_FAKE=look: only the picture checks (the rest replays from a
     // cassette — the real scenes of a recorded run, with a new Eye tried for free)
-    if (env.LLM_FAKE && (env.LLM_FAKE !== 'look' || task === 'look')) {
+    if (env.LLM_FAKE && (env.LLM_FAKE !== 'look' || task === 'look' || task === 'find')) {
         const { fakeAnswer } = await import('./test/fake-models.mjs');
         const j = fakeAnswer({ task, system, prompt, parts });
         return { text: JSON.stringify(j), json: j, provider: 'fake', model: 'fake' };
@@ -181,7 +182,7 @@ export async function ask({ task, system, prompt = '', parts = null, json = fals
                     // paid: 35 s — an overloaded model is left for another one, not waited for)
                     const ms = free ? 40000 : task === 'look' ? 35000 : 0;
                     g = await generate({
-                        apiKey: free ? env.GEMINI_FREE_KEY : env.GEMINI_API_KEY, task, system, prompt, parts, json, maxTokens, what,
+                        apiKey: free ? env.GEMINI_FREE_KEY : env.GEMINI_API_KEY, task, system, prompt, parts, json, maxTokens, what, search,
                         model: p === 'gemini-paid-flash' ? 'gemini-3.8-flash' : '', signal: ms ? AbortSignal.timeout(ms) : undefined,
                     });
                 } finally { if (free) freeBusy = false; }

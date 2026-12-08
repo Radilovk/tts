@@ -129,13 +129,14 @@ jobs:
           SMITHSONIAN_API_KEY: ${{ secrets.SMITHSONIAN_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY || secrets.PEXELS_KEY }}
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
+          COVERR_API_KEY: ${{ secrets.COVERR_API_KEY }}
           # Free AI for choosing frames — see scripts/video/llm.mjs
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
           # Which keys this run actually received (names only, never values)
-          for k in GEMINI_API_KEY GEMINI_FREE_KEY PIXABAY_API_KEY PEXELS_API_KEY UNSPLASH_ACCESS_KEY EUROPEANA_API_KEY SMITHSONIAN_API_KEY OPENROUTER_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
+          for k in GEMINI_API_KEY GEMINI_FREE_KEY PIXABAY_API_KEY PEXELS_API_KEY UNSPLASH_ACCESS_KEY COVERR_API_KEY EUROPEANA_API_KEY SMITHSONIAN_API_KEY OPENROUTER_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
             if [ -n "${!k}" ]; then echo "ключ $k: има"; else echo "ключ $k: НЯМА"; fi
           done
           [ -n "$PIXABAY_API_KEY" ] || echo "::warning::Няма PIXABAY_API_KEY — без Pixabay видеото има много по-малко модерни клипове."
@@ -160,6 +161,8 @@ jobs:
             a.push("--lang", main);
             // the sources of an approved script (found when it was written)
             if (Array.isArray(r.sources) && r.sources.length) { fs.writeFileSync("req/sources.json", JSON.stringify(r.sources)); a.push("--sources", "req/sources.json"); }
+            // the owner's own clips and photos (links, or files uploaded from the app): scripts/video/media.mjs
+            if (Array.isArray(r.media) && r.media.length) { fs.writeFileSync("req/media.json", JSON.stringify(r.media)); a.push("--media", "req/media.json"); }
             // an approved script is used exactly as approved (no second edit)
             if (r.approved) a.push("--no-review");
             // a topic from the app: first only the script, for approval in the app

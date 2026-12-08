@@ -113,6 +113,44 @@ export async function trackUnsplash(asset, key) {
     try { await getJson(asset.track, { Authorization: `Client-ID ${key}`, 'Accept-Version': 'v1' }); } catch {}
 }
 
+// ---- Coverr (key: COVERR_API_KEY, in the x-api-key header) ----
+// Good stock clips. A demo key may make 50 requests an hour, so a run asks it at most COVERR_MAX times —
+// the film's key moments and the Eye's second search, not every scene. No AI-generated clips, no
+// vertical ones. A clip a film uses is reported (PATCH …/stats/downloads, Coverr's condition of API
+// access). Demo keys must credit Coverr: the credits say "Video on Coverr". The file links are signed
+// until midnight UTC: a plan is rendered the same day.
+const COVERR_MAX = 40;
+let coverrCalls = 0;
+export async function coverr(query, key) {
+    if (!key || coverrCalls >= COVERR_MAX) return [];
+    // Coverr's search needs every word to match: "person daydreaming" found nothing, "daydreaming" does —
+    // so a term with no hits is asked again shorter: its last two words, then its longest word
+    const words = String(query).split(/\s+/).filter(Boolean);
+    const tries = [...new Set([query, words.slice(-2).join(' '), [...words].sort((a, b) => b.length - a.length)[0]].filter(Boolean))];
+    let d = { hits: [] };
+    for (const t of tries) {
+        if (coverrCalls >= COVERR_MAX) break;
+        coverrCalls++;
+        const q = new URLSearchParams({ query: t, page_size: '20', urls: 'true' });
+        q.append('filter', '-is_ai_generated:true');
+        q.append('filter', 'is_vertical:false');
+        // (a demo key's hour is shared by every run in it: "403 Exceeded query limit" — then no more asking)
+        try { d = await getJson(`https://api.coverr.co/videos?${q}`, { 'x-api-key': key }); }
+        catch (e) { if (/403|429/.test(e.message)) coverrCalls = Infinity; throw e; }
+        if (d.hits?.length) break;
+    }
+    return (d.hits || []).filter((v) => v.urls?.mp4 && !v.is_vertical && !v.is_ai_generated && (v.max_width || W) >= W).map((v) => ({
+        id: `coverr-${v.id}`, source: 'Coverr', kind: 'video', url: v.urls.mp4, thumb: v.poster || v.thumbnail,
+        width: v.max_width || 0, height: v.max_height || 0, duration: v.duration || 0, author: 'Coverr', page: 'https://coverr.co',
+        license: 'Coverr License (video on Coverr)', tags: (v.tags || []).join(', '), track: `https://api.coverr.co/videos/${v.id}/stats/downloads`,
+    }));
+}
+export async function trackCoverr(asset, key) {
+    if (!key || !asset?.track || coverrCalls >= COVERR_MAX + 8) return;
+    coverrCalls++;
+    try { await fetch(asset.track, { method: 'PATCH', headers: { 'x-api-key': key, 'User-Agent': UA }, signal: AbortSignal.timeout(20000) }); } catch {}
+}
+
 // ---- Pexels (key) ----
 export async function pexels(query, kind, key) {
     if (!key) return [];
@@ -458,6 +496,7 @@ async function searchAllNow(query, kind, keys, log, field, era) {
     const jobs = kind === 'video'
         // skipStock: only the archives for this term (Pixabay's 100 searches a minute are kept for the first term)
         ? [...(keys.skipStock ? [] : [['Pixabay', () => pixabay(query, 'video', keys.pixabay)], ['Pexels', () => pexels(query, 'video', keys.pexels)]]),
+            ...(keys.coverr && !keys.skipStock ? [['Coverr', () => coverr(query, keys.coverr)]] : []),
             ...(archive || !keys.pixabay ? [['Wikimedia video', () => wikimediaVideo(archiveQuery(query))]] : []),
             ...(archive ? [['Internet Archive', () => internetArchive(archiveQuery(query))], ['Europeana', () => europeana(archiveQuery(query), 'video', keys.europeana)]] : []),
             ...(space || !keys.pixabay ? [['NASA video', () => nasaVideo(query)]] : []),
@@ -699,4 +738,70 @@ async function entityMediaNow(name, hint, type) {
         names: names(e.labels),
         years: born ? `${born}${died ? `–${died}` : ''}` : '', items, related, makers,
     };
+}
+
+// ---- Pictures found on the open web (the Eye's second search, through Gemini with Google Search) ----
+// Search can be wide; the licence check cannot: a page is kept only when its licence is read from the
+// page's own record, never from the model's word — Commons (its API), Flickr (its oEmbed) and US
+// government pages that state the picture itself is in the public domain. Everything else is dropped:
+// a credit line is not a licence, and a channel gets struck for one picture it may not use.
+const GOV = /(^|\.)(cdc\.gov|nih\.gov|cancer\.gov|nasa\.gov|noaa\.gov|usgs\.gov|loc\.gov|nps\.gov|fda\.gov|army\.mil|navy\.mil|af\.mil|defense\.gov)$/;
+const FLICKR_FREE = /creativecommons\.org\/(licenses\/(by|by-sa)\/|publicdomain\/(zero|mark))|flickr\.com\/commons\/usage|usa\.gov\/(copyright|government-works)/i;
+// the picture itself, not the site's footer ("most of this site is public domain unless noted")
+const GOV_PD = /Copyright Restrictions:\s*None|Reuse Restrictions:\s*(None|Public Domain)|(this|the) (image|photo|photograph|picture|micrograph)[^.<]{0,80}(is|are) (in the )?public domain/i;
+const GOV_NOT = /Copyright Restrictions:\s*Yes|all rights reserved|©\s*\d{4}|courtesy of (?!the )/i;
+
+export async function webPicture(pageUrl) {
+    let u;
+    try { u = new URL(pageUrl); } catch { return null; }
+    const host = u.hostname.replace(/^www\./, '');
+    try {
+        if (host === 'commons.wikimedia.org' || host === 'upload.wikimedia.org' || /wikipedia\.org$/.test(host)) {
+            const name = decodeURIComponent(host === 'upload.wikimedia.org'
+                ? u.pathname.split('/').filter(Boolean).find((x, i, a) => a[i - 1] === 'thumb' ? false : /\.(jpe?g|png|tiff?)$/i.test(x)) || ''
+                : (u.pathname.match(/\/wiki\/(?:File|Файл):(.+)$/i)?.[1] || u.hash.match(/File:(.+)$/i)?.[1] || ''));
+            if (!name) return null;
+            const p = new URLSearchParams({ action: 'query', format: 'json', origin: '*', titles: `File:${name.replace(/_/g, ' ')}`, prop: 'imageinfo', iiprop: 'url|size|extmetadata', iiurlwidth: '640' });
+            const d = await commonsJson(`https://commons.wikimedia.org/w/api.php?${p}`);
+            const pg = Object.values(d.query?.pages || {})[0];
+            const ii = pg?.imageinfo?.[0];
+            const m = ii?.extmetadata || {};
+            const lic = strip(m.LicenseShortName?.value);
+            if (!ii || ii.width < W * 0.6 || ii.width < ii.height || !FREE.test(lic)) return null;
+            return { id: `commons-${pg.pageid}`, source: 'Wikimedia Commons', kind: 'photo', url: ii.url, thumb: ii.thumburl, width: ii.width, height: ii.height,
+                author: strip(m.Artist?.value).slice(0, 80), page: ii.descriptionurl, license: lic, web: true };
+        }
+        if (host === 'flickr.com' && /^\/photos\/[^/]+\/\d+/.test(u.pathname)) {
+            const d = await getJson(`https://www.flickr.com/services/oembed/?${new URLSearchParams({ url: `https://www.flickr.com${u.pathname}`, format: 'json', maxwidth: '2048' })}`);
+            if (!FLICKR_FREE.test(d.license_url || '') || !d.url || (d.width || 0) < 1000 || d.width < d.height) return null;
+            return { id: `flickr-${u.pathname.split('/')[3]}`, source: 'Flickr', kind: 'photo', url: d.url, thumb: d.thumbnail_url || d.url, width: d.width, height: d.height,
+                author: d.author_name || '', page: `https://www.flickr.com${u.pathname}`, license: d.license || 'CC', web: true };
+        }
+        if (GOV.test(host)) {
+            const r = await fetch(u, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
+            if (!r.ok || !/html/.test(r.headers.get('content-type') || '')) return null;
+            const html = (await r.text()).slice(0, 600000);
+            // CDC's Public Health Image Library: the licence is the page's "Copyright Restrictions" field;
+            // the full picture is a TIFF beside the small preview
+            const pid = host === 'phil.cdc.gov' && u.searchParams.get('pid');
+            if (pid) {
+                const lic = strip(html.match(/id="lblCopyRight"[^>]*>([\s\S]{0,600}?)<\/span>/i)?.[1]);
+                if (!/^(None|Permission is not required for public domain images)/i.test(lic) || /copyrighted|copyright protected/i.test(lic)) return null;
+                const base = `https://wwwn.cdc.gov/phil/PHIL_Images/${pid}/${pid}`;
+                const tif = await fetch(`${base}.tif`, { method: 'HEAD', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10000) }).then((x) => x.ok).catch(() => false);
+                if (!tif) return null;                  // the 700-px preview alone is too small for a film
+                return { id: `cdc-${pid}`, source: 'CDC PHIL', kind: 'photo', url: `${base}.tif`, thumb: `${base}_lores.jpg`, width: 0, height: 0,
+                    author: 'CDC', page: `https://phil.cdc.gov/Details.aspx?pid=${pid}`, license: 'Public domain (CDC)', web: true };
+            }
+            const text = strip(html);
+            if (!GOV_PD.test(text) || GOV_NOT.test(text)) return null;
+            const meta = (k) => html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${k}["'][^>]+content=["']([^"']+)`, 'i'))?.[1];
+            const img = meta('og:image') || meta('twitter:image');
+            if (!img) return null;
+            const src = new URL(img.replace(/&amp;/g, '&'), u).href;
+            return { id: `web-${host}-${(u.pathname + u.search).replace(/\W+/g, '').slice(-40)}`, source: host, kind: 'photo', url: src, thumb: src,
+                width: Number(meta('og:image:width')) || 0, height: Number(meta('og:image:height')) || 0, author: host, page: u.href, license: 'Public domain (US government)', web: true };
+        }
+    } catch { return null; }
+    return null;
 }

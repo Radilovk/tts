@@ -61,6 +61,8 @@ export const TASKS = {
     // translation: little thinking — a dub's Flash spent its whole output budget thinking and the
     // JSON came back cut off
     translate: { models: ['gemini-3.8-flash', 'gemini-4-hydrogen'], thinking: 'low', label: 'превод' },
+    // find: free-licensed pictures on the web, through Google Search (video: sources.mjs verifies each licence)
+    find: { models: ['gemini-3.8-flash', 'gemini-4-hydrogen'], thinking: 'low', label: 'търсене на кадри' },
 };
 export const WRITER_FALLBACK = 'gemini-4-hydrogen';
 const unusable = new Set();     // models this key cannot use (this session)
