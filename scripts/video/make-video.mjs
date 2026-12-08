@@ -90,7 +90,7 @@ const writeCost = (dir) => {
 // a run that fails still cost what it asked: written on any exit (a failed voice check went unbilled)
 let costDir = null;
 process.on('exit', () => { if (costDir && !existsSync(join(costDir, 'cost.txt'))) try { writeCost(costDir); } catch {} });
-const keys = { pixabay: process.env.PIXABAY_API_KEY || '', pexels: process.env.PEXELS_API_KEY || '', europeana: process.env.EUROPEANA_API_KEY || '', smithsonian: process.env.SMITHSONIAN_API_KEY || '' };
+const keys = { pixabay: process.env.PIXABAY_API_KEY || '', pexels: process.env.PEXELS_API_KEY || '', unsplash: process.env.UNSPLASH_ACCESS_KEY || '', europeana: process.env.EUROPEANA_API_KEY || '', smithsonian: process.env.SMITHSONIAN_API_KEY || '' };
 if (!KEY) { console.error('Липсва GEMINI_API_KEY.'); process.exit(2); }
 if (!opt._[0] && !opt.topic) { console.error('Дайте файл с текст или --topic "…".'); process.exit(1); }
 async function pool(items, n, fn) {
@@ -828,6 +828,11 @@ if (FOOTAGE_ONLY) {
     process.exit(0);
 }
 
+// the Unsplash photos the film shows are reported to Unsplash (their API guidelines)
+if (keys.unsplash) {
+    const { trackUnsplash } = await import('./sources.mjs');
+    await pool(shots.map((sh) => sh.assets[0]).filter((a) => a?.track), 4, (a) => trackUnsplash(a, keys.unsplash));
+}
 // ---------- 5. the plan, captions; then rendering ----------
 // URLs that need one more request (NASA, ESA/ESO) are resolved now: the plan is plain JSON
 await pool(shots.flatMap((s) => s.assets), 12, async (a) => {
