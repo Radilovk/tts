@@ -125,15 +125,16 @@ if (KEY) {
     } catch {}
 }
 const freeFirst = [KEY];      // (the paid key only — see the 402 check above)
-// Health topics (anti-aging, nutrition): YouTube removes content that contradicts health authorities
-// and pays nothing for unproven remedies — so the writer reports what research shows, names the
-// kind of evidence, and gives no medical advice (support.google.com/youtube/answer/13813322)
+// Health topics (anti-aging, nutrition): the channel takes outdated health models apart, whoever
+// endorsed them (the owner's stance) — by stronger, newer evidence, named with its kind; it never gives
+// medical advice. (YouTube's medical misinformation policy, support.google.com/youtube/answer/13813322,
+// removes some contradictions of health authorities — the owner knows and decides.)
 const CATEGORY = String(opt.category || '').toLowerCase();
 const HEALTH_RULES = `
 
 ЗДРАВНА ТЕМА — ЗАДЪЛЖИТЕЛНИ ПРАВИЛА:
 - Разказвай какво показват научните изследвания и колко са сигурни: голямо клинично изпитване, наблюдение на хора, опит с животни или клетки — казвай кое е кое.
-- Нищо не „лекува“, „спира стареенето“ или „гарантира“; без препоръки за лечение, дозировки и спиране на лекарства. Без противоречие с позициите на здравните власти.
+- Нищо не „лекува“, „спира стареенето“ или „гарантира“; без препоръки за лечение, дозировки и спиране на лекарства. Остарял модел се оспорва открито, ако по-новите и по-силни доказателства са срещу него — и когато го препоръчват здравните власти; казва се кое е старото правило, кое го опровергава и колко силно е то.
 - Когато доказателствата са слаби или спорни, кажи го ясно. Където е уместно — „обсъдете с лекар“.
 - Имената на изследователи и институции — само когато са сигурни.`;
 // The channel's signature (video/channel.md, with the author's manifesto when written): every
