@@ -1,23 +1,21 @@
 name: Script
 
 # Only the narration script by the scenario (js/scenario.js), no voice and no video — to read and
-# judge a script cheaply. Start it from Actions → "Script", or with a request file
-# video/scripts/<name>.json committed to a claude/ branch: {"topic": "…", "max_chars": 12000,
-# "category": "science"}. The script is in the run's summary and artifact.
+# judge a script cheaply: Actions → "Script" with a topic. The script is in the run's summary and artifact.
 # A cheap check of the FOOTAGE for a given text (no writing, no voice, no render — the pictures
-# the film would show, as contact sheets footage-*.jpg in the artifact): a request file with
+# the film would show, as contact sheets footage-*.jpg in the artifact): Actions → "Script" with
+# request = a request file in the repository, video/scripts/<name>.json:
 # {"footage_text": "video/scripts/<file>.txt", "max_chars": 6000, "category": "science"}.
+# Both are PAID (the models): they start only by hand (or by an agent the owner told to start
+# this one run) — never by a push. Each run's cost is added to the running account (cost-ledger.mjs).
 
 on:
   workflow_dispatch:
     inputs:
-      topic: { description: 'Тема', required: true }
+      topic: { description: 'Тема (за сценарий)', required: false, default: '' }
+      request: { description: 'Или файл със заявка в хранилището (video/scripts/<име>.json) — напр. проверка на кадрите', required: false, default: '' }
       max_chars: { description: 'Дължина в знаци (≈1300 на минута)', required: false, default: '12000' }
       category: { description: 'health, science, politics, politics-bg', required: false, default: 'science' }
-  push:
-    branches: ['claude/**']
-    paths: ['video/scripts/*.json']
-    # (the text of a footage check sits next to it: video/scripts/<file>.txt)
 
 permissions:
   contents: read
@@ -36,16 +34,19 @@ jobs:
       - name: The request
         env:
           IN_TOPIC: ${{ inputs.topic }}
+          IN_REQUEST: ${{ inputs.request }}
           IN_MAX: ${{ inputs.max_chars }}
           IN_CAT: ${{ inputs.category }}
         run: |
           mkdir -p req
-          if [ -n "$IN_TOPIC" ]; then
+          if [ -n "$IN_REQUEST" ]; then
+            case "$IN_REQUEST" in video/scripts/*.json) ;; *) echo "Заявката трябва да е video/scripts/<име>.json"; exit 1;; esac
+            [ -f "$IN_REQUEST" ] || { echo "Няма файл $IN_REQUEST"; exit 1; }
+            cp "$IN_REQUEST" req/r.json
+          elif [ -n "$IN_TOPIC" ]; then
             node -e 'const e=process.env; require("fs").writeFileSync("req/r.json", JSON.stringify({ topic: e.IN_TOPIC, max_chars: Number(e.IN_MAX) || 12000, category: e.IN_CAT || "science" }))'
           else
-            f=$(git diff --name-only --diff-filter=AMR HEAD~1 HEAD -- 'video/scripts/*.json' | head -1)
-            [ -n "$f" ] || { echo "Няма заявка"; exit 1; }
-            cp "$f" req/r.json
+            echo "Дайте тема или файл със заявка"; exit 1
           fi
           cat req/r.json
       - name: Tools for the footage check
@@ -67,6 +68,12 @@ jobs:
           path: entity-store
           key: entity-store-${{ github.run_id }}
           restore-keys: entity-store-
+      - name: Cost ledger (restore)
+        uses: actions/cache/restore@v4
+        with:
+          path: cost-ledger
+          key: cost-ledger-${{ github.run_id }}
+          restore-keys: cost-ledger-
       - name: Write
         env:
           FOOTAGE_HISTORY: footage-history/history.json
@@ -93,12 +100,24 @@ jobs:
             const p = require("child_process").spawnSync("node", [...(r.footage_text ? ["--import", "./scripts/video/test/replay.mjs"] : []), ...a], { stdio: "inherit", env: { ...process.env, ...rec } });
             process.exit(p.status ?? 1);'
           if [ -f out/script.txt ]; then
-            { echo "## $(cat out/script-title.txt)"; echo; echo "$(wc -m < out/script.txt) знака · цена $(cat out/cost.txt) \$"; echo; cat out/script.txt; } >> "$GITHUB_STEP_SUMMARY"
+            { echo "## $(cat out/script-title.txt)"; echo; echo "$(wc -m < out/script.txt) знака · цена до $(cat out/cost.txt) \$"; echo; cat out/script.txt; } >> "$GITHUB_STEP_SUMMARY"
             echo "===== SCRIPT ====="; cat out/script-title.txt; cat out/script.txt; echo "===== SOURCES ====="; cat out/sources.json 2>/dev/null || true
           else
             node scripts/video/check-plan.mjs out --history footage-history/history.json || true
-            echo "Проверка на кадрите · цена $(cat out/cost.txt 2>/dev/null) \$ · листовете са в артефакта (footage-*.jpg)" >> "$GITHUB_STEP_SUMMARY"
+            echo "Проверка на кадрите · цена до $(cat out/cost.txt 2>/dev/null) \$ · листовете са в артефакта (footage-*.jpg)" >> "$GITHUB_STEP_SUMMARY"
           fi
+      # what this run cost, added to the running account (even a failed run may have cost something)
+      - name: Cost
+        if: always()
+        run: |
+          what="$( [ -f out/script.txt ] && echo 'сценарий' || echo 'проверка на кадрите' ) · run ${{ github.run_id }}"
+          node scripts/video/cost-ledger.mjs cost-ledger/ledger.json add "$(cat out/cost.txt 2>/dev/null || echo 0)" "$what" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Cost ledger (save)
+        if: always() && hashFiles('cost-ledger/ledger.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: cost-ledger
+          key: cost-ledger-${{ github.run_id }}
       - name: Entity store (save)
         if: always() && hashFiles('entity-store/entities.json') != ''
         uses: actions/cache/save@v4

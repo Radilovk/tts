@@ -46,14 +46,10 @@ const log = (m) => console.log(m);
 setWriterLog((m) => console.log(`  · ${m}`));
 const KEY = process.env.GEMINI_API_KEY || '';
 const FREE_KEY = process.env.GEMINI_FREE_KEY || '';
-const TEXT_PRICE = (m) => /neon/.test(m) ? [3, 15] : /hydrogen/.test(m) ? [1.5, 7.5]
-    : /3\.8-flash/.test(m) ? (new Date() >= new Date('2027-01-01') ? [1.5, 7.5] : [0.75, 3.75]) : [1.5, 7.5];
-let cost = 0;
-setUsageHook(({ model, apiKey, inTokens, outTokens }) => {
-    if (!apiKey || apiKey === FREE_KEY) return;
-    const [i, o] = TEXT_PRICE(model);
-    cost += (inTokens * i + outTokens * o) / 1e6;
-});
+// every request, on either key, and the ones cut off (cost.mjs)
+const { costMeter } = await import('./cost.mjs');
+const meter = costMeter({ freeKey: FREE_KEY });
+setUsageHook(meter.hook);
 async function pool(items, n, fn) {
     let i = 0;
     await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const k = i++; await fn(items[k], k); } }));
@@ -172,6 +168,7 @@ export async function dub(dir, lang) {
     // starts where the original one starts and is sped up evenly (≤ 15 %) if it runs long.
     const groups = [];        // { sents: [i…], pcm, offs: [s from the group start] }
     let voiceCost = 0;
+    const before = meter.total();
     await pool(blocks, 8, async (block, b) => {
         const idx = blockIdx[b];
         // a sentence far longer than its words (≥ 1.7× and ≥ 3 s over): a repeated passage —
@@ -181,7 +178,7 @@ export async function dub(dir, lang) {
             const r = await narrateBlocks([block], {
                 engine: 'gemini', voice: gemini.voice, voiceKey: `${lang}|${Object.values(gemini).join('|')}`, gemini, apiKey: KEY, freeKey: '',
                 cache: null, concurrency: 1, onIssue: (m) => log(`  ⚠ глас ${lang}: ${m}`),
-                afterGemini: (x) => { voiceCost += geminiCost(gemini.model, x.inTokens || 0, x.outTokens || 0); },
+                afterGemini: (x) => { const usd = geminiCost(gemini.model, x.inTokens || 0, x.outTokens || 0); voiceCost += usd; meter.addVoice(usd); },
             });
             const step = Math.round(RATE / 8000);
             const f = new Float32Array(Math.floor(r.pcm.length / step));
@@ -272,7 +269,7 @@ export async function dub(dir, lang) {
         if (j.title) meta = { title: String(j.title).slice(0, 100), description: String(j.description || '') };
     } catch (e) { log(`  заглавието не се преведе (${e.message})`); }
     writeFileSync(join(out, `meta-${lang}.json`), JSON.stringify(meta, null, 2));
-    const all = cost + voiceCost;
+    const all = meter.total() - before, cost = all - voiceCost;
     writeFileSync(join(out, `cost-${lang}.txt`), `${all.toFixed(3)}\n`);
     log(`Дублаж ${lang}: ${(pcm.length / RATE / 60).toFixed(1)} мин, ${sped} абзаца ускорени (≤${Math.round((MAX_TEMPO - 1) * 100)} %), ${late} закъснели; ${Math.round((Date.now() - t0) / 1000)} с; цена ${all.toFixed(2)} $ (превод ${cost.toFixed(2)}, глас ${voiceCost.toFixed(2)})`);
     return out;

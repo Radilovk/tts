@@ -1,11 +1,8 @@
 name: Make video
 
 # Text → narrated documentary with real footage (scripts/video/make-video.mjs + render.mjs).
-# Three ways to start it:
+# Two ways to start it (it is paid: never by a push or a timer):
 #   • Actions → "Make video" → Run workflow (topic or text);
-#   • a request file video/requests/<name>.json committed to any branch:
-#       { "topic": "…" } or { "text": "…" }, optional "title", "voice", "style",
-#       "max_chars" (prototype: e.g. 4000), "burn_subtitles" (false)
 #   • from the app (Разказвач → Видео): the request waits at the worker (/videos); this
 #     worker starts this workflow at once (GH_TOKEN, see server/worker.js) — nothing runs on a timer;
 #     makes the video, uploads it and reports the link back to the app.
@@ -32,10 +29,8 @@ on:
       languages: { description: 'Наш дублаж: езици през запетая — празно = само български писта при en (другите езици ги прави YouTube)', required: false, default: '' }
       queue: { description: 'Само заявките от приложението', type: boolean, default: false }
       youtube: { description: 'Качи в YouTube през API (видео от неодобрен API проект остава заключено частно): off, private, unlisted, public', type: choice, options: ['off', private, unlisted, public], default: 'off' }
-  push:
-    paths: ['video/requests/**.json']
-  # No schedule: nothing runs by itself. The app's requests start the workflow at once through
-  # the worker (GH_TOKEN, see server/worker.js); otherwise run it by hand with queue = true.
+  # No push and no schedule: a video is paid, nothing starts it by itself. The app's requests start
+  # the workflow at once through the worker (GH_TOKEN, see server/worker.js); otherwise run it by hand.
 
 permissions:
   contents: read
@@ -178,6 +173,23 @@ jobs:
             const r = spawnSync("node", ["scripts/video/make-video.mjs", ...a, "--out", "out/plan"], { stdio: "inherit" });
             process.exit(r.status ?? 1);'
 
+      - name: Cost ledger (restore)
+        if: always()
+        uses: actions/cache/restore@v4
+        with:
+          path: cost-ledger
+          key: cost-ledger-${{ github.run_id }}-plan
+          restore-keys: cost-ledger-
+      - name: Cost
+        if: always() && steps.req.outputs.count != '0'
+        run: |
+          node scripts/video/cost-ledger.mjs cost-ledger/ledger.json add "$(cat out/plan/cost.txt 2>/dev/null || echo 0)" "видео: план · run ${{ github.run_id }}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Cost ledger (save)
+        if: always() && hashFiles('cost-ledger/ledger.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: cost-ledger
+          key: cost-ledger-${{ github.run_id }}-plan
       - name: Entity store (save)
         if: always() && hashFiles('entity-store/entities.json') != ''
         uses: actions/cache/save@v4
@@ -235,6 +247,7 @@ jobs:
             out/plan/scenes.json
             out/plan/request.json
             out/plan/cost.txt
+            out/plan/cost.json
           retention-days: 2
 
       # The app's request failed here: tell it (otherwise finish does)
@@ -372,14 +385,34 @@ jobs:
       - name: Report to the app
         if: always()
         run: grep -q '"_job"' out/plan/request.json && node scripts/video/queue.mjs report out/plan/request.json out/plan "${{ steps.fin.outcome == 'success' && '0' || '1' }}" || true
+      - name: Cost ledger (restore)
+        if: always()
+        uses: actions/cache/restore@v4
+        with:
+          path: cost-ledger
+          key: cost-ledger-${{ github.run_id }}-finish
+          restore-keys: cost-ledger-
+      - name: Cost of the dubs
+        if: always()
+        run: |
+          for f in out/plan/dubs/cost-*.txt; do [ -f "$f" ] || continue
+            node scripts/video/cost-ledger.mjs cost-ledger/ledger.json add "$(cat "$f")" "видео: дублаж $(basename "$f" .txt | cut -d- -f2) · run ${{ github.run_id }}" > /dev/null
+          done
+          node scripts/video/cost-ledger.mjs cost-ledger/ledger.json | head -1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Cost ledger (save)
+        if: always() && hashFiles('cost-ledger/ledger.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: cost-ledger
+          key: cost-ledger-${{ github.run_id }}-finish
       - name: Summary
         if: always()
         run: |
           [ -f out/plan/video.mp4 ] || exit 0
           echo "### $(du -h out/plan/video.mp4 | cut -f1) · $(ffprobe -v error -show_entries format=duration -of csv=p=0 out/plan/video.mp4 | cut -d. -f1) сек." >> "$GITHUB_STEP_SUMMARY"
-          # what this video cost on the paid key: the plan + each dubbed language
+          # what this video cost (cost.mjs: every request, either key, the cut-off ones): the plan + each dubbed language
           total=$(cat out/plan/cost.txt out/plan/dubs/cost-*.txt 2>/dev/null | awk '{s+=$1} END {printf "%.2f", s}')
-          echo "**Цена (платен ключ): ${total} \$**" >> "$GITHUB_STEP_SUMMARY"
+          echo "**Цена: до ${total} \$**" >> "$GITHUB_STEP_SUMMARY"
           for f in out/plan/dubs/cost-*.txt; do [ -f "$f" ] && echo "- $(basename "$f" .txt | cut -d- -f2): $(cat "$f") \$" >> "$GITHUB_STEP_SUMMARY"; done; true
           echo '```' >> "$GITHUB_STEP_SUMMARY"; head -40 out/plan/description.txt >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4

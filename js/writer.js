@@ -132,7 +132,9 @@ const noMediaRes = new Set();
 // answer shows its real cause: the model, a retry, a 429, a stall.
 let logFn = null;
 export function setWriterLog(fn) { logFn = fn; }
-// Every answered request, for a cost count: ({ model, apiKey, inTokens, outTokens }) => void
+// Every request that may be billed, for a cost count: ({ model, apiKey, inTokens, outTokens,
+// searches, estimated }) => void — `estimated`: cut off or timed out once sent (Google may bill it;
+// its size guessed from what was sent and what had arrived)
 let usageFn = null;
 export function setUsageHook(fn) { usageFn = fn; }
 const log = (m) => { try { logFn?.(m); } catch {} };
@@ -156,7 +158,7 @@ function httpError(status, data) {
 // One streamed answer (server-sent events): the text arrives as it is written, so the
 // progress shows real characters, and a stalled request is cut after IDLE_MS instead of
 // waiting minutes for nothing. → { text, inTokens, outTokens, finish }
-async function streamOnce(url, body, signal, onDelta) {
+async function streamOnce(url, body, signal, onDelta, sent = {}) {
     const ctrl = new AbortController();
     const abort = () => ctrl.abort();
     signal?.addEventListener('abort', abort, { once: true });
@@ -169,6 +171,7 @@ async function streamOnce(url, body, signal, onDelta) {
     const total = setTimeout(() => cut('total'), TOTAL_MS);
     try {
         arm();
+        sent.posted = true;
         const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctrl.signal });
         if (!res.ok) {
             let data = null;
@@ -178,6 +181,7 @@ async function streamOnce(url, body, signal, onDelta) {
         reader = res.body.getReader();
         const dec = new TextDecoder();
         let buf = '', text = '', usage = {}, finish = '';
+        const queries = new Set();
         for (;;) {
             const { value, done } = await reader.read();
             if (why) throw new DOMException('Cut', 'AbortError');
@@ -197,22 +201,33 @@ async function streamOnce(url, body, signal, onDelta) {
                 if (piece) { text += piece; onDelta?.(text.length, false); }
                 else if (d?.candidates?.[0]?.content?.parts?.some((p) => p.thought)) onDelta?.(text.length, true);
                 if (d.usageMetadata) usage = d.usageMetadata;
+                for (const q of d?.candidates?.[0]?.groundingMetadata?.webSearchQueries || []) queries.add(q);
+                sent.text = text; sent.usage = usage;
                 finish = d?.candidates?.[0]?.finishReason || finish;
             }
         }
-        return { text: text.trim(), inTokens: usage.promptTokenCount || 0, outTokens: (usage.candidatesTokenCount || 0) + (usage.thoughtsTokenCount || 0), finish };
+        return { text: text.trim(), inTokens: (usage.promptTokenCount || 0) + (usage.toolUsePromptTokenCount || 0), outTokens: (usage.candidatesTokenCount || 0) + (usage.thoughtsTokenCount || 0), searches: queries.size, finish };
     } catch (e) {
-        if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+        // (each error carries what was sent: a request cut off after it was sent may still be billed)
+        if (signal?.aborted) throw Object.assign(new DOMException('Cancelled', 'AbortError'), { sent });
         if (e.name === 'AbortError') {
-            throw Object.assign(new Error(why === 'idle' ? `Gemini не изпрати нищо ${(got ? IDLE_MS : FIRST_MS) / 1000} сек. — питам наново` : 'Gemini не отговори навреме — питам наново'), { status: 0, retryable: true });
+            throw Object.assign(new Error(why === 'idle' ? `Gemini не изпрати нищо ${(got ? IDLE_MS : FIRST_MS) / 1000} сек. — питам наново` : 'Gemini не отговори навреме — питам наново'), { status: 0, retryable: true, sent });
         }
-        if (e.status) throw e;
-        throw Object.assign(new Error((typeof navigator === 'undefined' || navigator.onLine) ? 'Мрежова грешка.' : 'Няма интернет връзка.'), { status: 0, retryable: true });
+        if (e.status) throw Object.assign(e, { sent });
+        throw Object.assign(new Error((typeof navigator === 'undefined' || navigator.onLine) ? 'Мрежова грешка.' : 'Няма интернет връзка.'), { status: 0, retryable: true, sent });
     } finally {
         clearTimeout(idle);
         clearTimeout(total);
         signal?.removeEventListener('abort', abort);
     }
+}
+
+// the input tokens of a request, roughly: text ~4 characters a token; a picture 280 tokens at low
+// media resolution, ~1 100 at full
+function guessTokens(b) {
+    const parts = [...(b.systemInstruction?.parts || []), ...(b.contents || []).flatMap((c) => c.parts || [])];
+    const low = b.generationConfig?.mediaResolution === 'MEDIA_RESOLUTION_LOW';
+    return parts.reduce((n, p) => n + (p.inline_data || p.inlineData ? (low ? 280 : 1100) : Math.ceil(String(p.text || '').length / 4)), 0);
 }
 
 // parts: the user's message as parts (text and inline images) instead of a prompt string
@@ -239,11 +254,18 @@ export async function generate({ apiKey, task = 'write', model: override = '', s
             tries++;
             const t0 = Date.now();
             try {
-                const r = await streamOnce(url, body(thinking, model), signal, (n, thinkingNow) => onDelta?.(n, thinkingNow, model));
-                log(`${name}: ${((Date.now() - t0) / 1000).toFixed(0)} сек., ${r.text.length} знака, ${r.outTokens} токена${tries > 1 ? `, опит ${tries}` : ''}`);
-                try { usageFn?.({ model, apiKey, inTokens: r.inTokens || 0, outTokens: r.outTokens || 0 }); } catch {}
+                const b = body(thinking, model);
+                const r = await streamOnce(url, b, signal, (n, thinkingNow) => onDelta?.(n, thinkingNow, model));
+                log(`${name}: ${((Date.now() - t0) / 1000).toFixed(0)} сек., ${r.text.length} знака, ${r.outTokens} токена${r.searches ? `, ${r.searches} търсения` : ''}${tries > 1 ? `, опит ${tries}` : ''}`);
+                try { usageFn?.({ model, apiKey, inTokens: r.inTokens || 0, outTokens: r.outTokens || 0, searches: r.searches || 0 }); } catch {}
                 return { ...r, model };
             } catch (e) {
+                // cut off or timed out after it was sent (not refused with an HTTP error): it may be billed
+                const s = e.sent;
+                if (s?.posted && !(e.status > 0)) {
+                    const u = s.usage || {};
+                    try { usageFn?.({ model, apiKey, estimated: true, inTokens: u.promptTokenCount || guessTokens(body(thinking, model)), outTokens: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0) || Math.ceil((s.text || '').length / 3) }); } catch {}
+                }
                 log(`${name}: ${((Date.now() - t0) / 1000).toFixed(0)} сек. — ${e.message}`);
                 throw e;
             }

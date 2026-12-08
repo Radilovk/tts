@@ -78,19 +78,15 @@ const pastKeys = new Set();
 const PAST_SHARE = 0.15;
 let KEY = process.env.GEMINI_API_KEY || '';
 const FREE_KEY = process.env.GEMINI_FREE_KEY || '';
-// ---- what this video costs (paid key only; the free key costs nothing) ----
-// Text models, USD per 1M tokens (ai.google.dev/gemini-api/docs/pricing; 3.8 Flash at its price
-// until the end of 2026); the voice by geminiCost (js/engines.js)
-const TEXT_PRICE = (m) => /neon/.test(m) ? [3, 15] : /hydrogen/.test(m) ? [1.5, 7.5]
-    : /3\.8-flash/.test(m) ? (new Date() >= new Date('2027-01-01') ? [1.5, 7.5] : [0.75, 3.75]) : [1.5, 7.5];
-const spend = { text: 0, voice: 0, byModel: new Map() };
-setUsageHook(({ model, apiKey, inTokens, outTokens }) => {
-    if (!apiKey || apiKey === FREE_KEY) return;
-    const [i, o] = TEXT_PRICE(model);
-    const usd = (inTokens * i + outTokens * o) / 1e6;
-    spend.text += usd;
-    spend.byModel.set(model, (spend.byModel.get(model) || 0) + usd);
-});
+// ---- what this run costs: every request, on either key, and the ones cut off (cost.mjs) ----
+const { costMeter } = await import('./cost.mjs');
+const meter = costMeter({ freeKey: FREE_KEY });
+setUsageHook(meter.hook);
+const writeCost = (dir) => {
+    log(meter.line());
+    writeFileSync(join(dir, 'cost.txt'), `${meter.total().toFixed(3)}\n`);
+    writeFileSync(join(dir, 'cost.json'), JSON.stringify(meter.json(), null, 1));
+};
 const keys = { pixabay: process.env.PIXABAY_API_KEY || '', pexels: process.env.PEXELS_API_KEY || '', europeana: process.env.EUROPEANA_API_KEY || '', smithsonian: process.env.SMITHSONIAN_API_KEY || '' };
 if (!KEY) { console.error('Липсва GEMINI_API_KEY.'); process.exit(2); }
 if (!opt._[0] && !opt.topic) { console.error('Дайте файл с текст или --topic "…".'); process.exit(1); }
@@ -183,8 +179,7 @@ if (opt.topic) {
         writeFileSync(join(out, 'script-title.txt'), String(title || '').trim() + '\n');
         saveSources(out);
         log(`Сценарий за одобрение: „${title}“, ${text.length} знака → ${join(out, 'script.txt')}`);
-        log(`Цена (платен ключ): ${(spend.text + spend.voice).toFixed(2)} $`);
-        writeFileSync(join(out, 'cost.txt'), `${(spend.text + spend.voice).toFixed(3)}\n`);
+        writeCost(out);
         process.exit(0);
     }
 } else if (!opt['no-review']) {
@@ -298,7 +293,7 @@ const voiceDone = FOOTAGE_ONLY ? Promise.resolve() : (async () => {
             const res = await narrateBlocks([block], {
                 engine: 'gemini', voice: gemini.voice, voiceKey: Object.values(gemini).join('|'), gemini, apiKey: KEY,
                 freeKey: '', cache: take ? null : cache, concurrency: 1, onIssue: (m) => log(`  ⚠ глас: ${m}`),
-                afterGemini: (r) => { if (KEY !== FREE_KEY) spend.voice += geminiCost(gemini.model, r.inTokens || 0, r.outTokens || 0); },
+                afterGemini: (r) => meter.addVoice(geminiCost(gemini.model, r.inTokens || 0, r.outTokens || 0)),
             });
             const step = Math.round(RATE / 8000);
             const f = new Float32Array(Math.floor(res.pcm.length / step));
@@ -1089,8 +1084,7 @@ if (FOOTAGE_ONLY) {
     // the draft plan (estimated times: no voice) — for the rule check (check-plan.mjs draft.json)
     writeFileSync(join(OUT, 'draft.json'), JSON.stringify({ title, total, draft: true, sentences: planSentences(), shots: shots.map((s) => planShot(s, (a) => ({ kind: a.kind, url: a.url || (a.resolve ? 'resolve:' : ''), page: a.page, exact: !!a.exact }))) }));
     log(`Проверка на кадрите: ${shots.length} кадъра, ${shots.filter((s) => s.assets[0]?.exact).length} точни → ${OUT}/footage-*.jpg`);
-    log(`Цена (платен ключ): ${(spend.text + spend.voice).toFixed(2)} $`);
-    writeFileSync(join(OUT, 'cost.txt'), `${(spend.text + spend.voice).toFixed(3)}\n`);
+    writeCost(OUT);
     process.exit(0);
 }
 
@@ -1121,12 +1115,8 @@ writeFileSync(join(OUT, 'scenes.json'), JSON.stringify(shots.map((s) => ({ start
 const clipsN = shots.filter((s) => s.assets[0]?.kind === 'video').length;
 log(`План: ${shots.length} кадъра (${clipsN} клипа, ${shots.length - clipsN} снимки), ${(total / 60).toFixed(1)} мин (${el()})`);
 log(`Модели: ${llmStats()}`);
-// The real cost of this video on the paid key, from the tokens Google reported
-{
-    const parts = [...spend.byModel.entries()].map(([m, v]) => `${m} ${v.toFixed(2)} $`).join(', ');
-    log(`Цена (платен ключ): ${(spend.text + spend.voice).toFixed(2)} $ — текст ${spend.text.toFixed(2)} $${parts ? ` (${parts})` : ''}, глас ${spend.voice.toFixed(2)} $`);
-    writeFileSync(join(OUT, 'cost.txt'), `${(spend.text + spend.voice).toFixed(3)}\n`);
-}
+// The cost of the plan (the voice and every model request), from the tokens Google reported
+writeCost(OUT);
 // how many machines the render should use: ~1 per 6 minutes of film, 1–8
 writeFileSync(join(OUT, 'shards.txt'), String(Math.max(1, Math.min(8, Math.ceil(total / 360)))));
 
