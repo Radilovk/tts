@@ -6,12 +6,19 @@
 //   · two pictures side by side do not look alike;
 //   · the named thing is shown as itself (its own picture, preferred), a person's portraits spaced out;
 //   · clips before photos; a photo holds ≤ maxPhoto s, a clip ≤ maxClip s;
-//   · pictures from earlier films step back.
+//   · pictures from earlier films step back;
+//   · one shoot (a stock author) not twice within seriesGap, and rarely within seriesNear;
+//   · at most two portraits of one person within personGap.
 // The hardest slots are filled first (key moments, then the scenes with fewest fitting pictures), so a
 // strong picture is not spent on an easy scene.
 
 export const OK = 6, KEY_OK = 7;
-export const RULES = { maxPhoto: 7, maxClip: 10, minShot: 3, personGap: 30, alike: 0.82, copy: 0.9 };
+export const RULES = { maxPhoto: 7, maxClip: 10, minShot: 3, personGap: 30, seriesGap: 30, seriesNear: 90, alike: 0.82, copy: 0.9 };
+
+// one shoot: a stock library's clips by one author are mostly one actor in one setting (a check put one
+// author's man in a library on screen four times, and the critic saw each as a repeat)
+const STOCK = /^(Pixabay|Unsplash|Pexels)$/;
+const series = (c) => (c.author && STOCK.test(c.source || '') ? `${c.source}/${c.author}` : null);
 
 // scenes: [{ start, end, key, starts: [sentence start times inside], subject: { name, type } | null,
 //            cands: [{ id, kind, score, exact, person, thumb, duration, past }] }]
@@ -60,12 +67,18 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
         if (c.exact && c.person) {
             for (const u of used) if (u.c.person === c.person && Math.abs(u.slot.start - slot.start) < R.personGap) v -= 4;
         }
+        const sr = series(c);
+        if (sr) for (const u of used) if (series(u.c) === sr && Math.abs(u.slot.start - slot.start) < R.seriesNear) v -= 3;
         return v;
     };
     const allowed = (slot, c, bar) => {
         if (usedIds.has(c.id) || c.score < bar) return false;
         const len = Math.min(slot.end - slot.start, R.maxClip);
         if (c.kind === 'video' && c.duration && c.duration < len / 1.6 + 1) return false;      // too short to fill it
+        // the same shoot twice within seriesGap; a person's third portrait within personGap
+        const sr = series(c);
+        if (sr && used.some((u) => series(u.c) === sr && Math.abs(u.slot.start - slot.start) < R.seriesGap)) return false;
+        if (c.exact && c.person && used.filter((u) => u.c.person === c.person && Math.abs(u.slot.start - slot.start) < R.personGap).length >= 2) return false;
         return used.every((u) => like(c, u.c) < R.copy);                                         // not a copy of one shown
     };
     const pick = (slot, bar) => {
