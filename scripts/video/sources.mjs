@@ -119,15 +119,24 @@ export async function trackUnsplash(asset, key) {
 // vertical ones. A clip a film uses is reported (PATCH …/stats/downloads, Coverr's condition of API
 // access). Demo keys must credit Coverr: the credits say "Video on Coverr". The file links are signed
 // until midnight UTC: a plan is rendered the same day.
-const COVERR_MAX = 30;
+const COVERR_MAX = 40;
 let coverrCalls = 0;
 export async function coverr(query, key) {
     if (!key || coverrCalls >= COVERR_MAX) return [];
-    coverrCalls++;
-    const q = new URLSearchParams({ query, page_size: '20', urls: 'true' });
-    q.append('filter', '-is_ai_generated:true');
-    q.append('filter', 'is_vertical:false');
-    const d = await getJson(`https://api.coverr.co/videos?${q}`, { 'x-api-key': key });
+    // Coverr's search needs every word to match: "person daydreaming" found nothing, "daydreaming" does —
+    // so a term with no hits is asked again shorter: its last two words, then its longest word
+    const words = String(query).split(/\s+/).filter(Boolean);
+    const tries = [...new Set([query, words.slice(-2).join(' '), [...words].sort((a, b) => b.length - a.length)[0]].filter(Boolean))];
+    let d = { hits: [] };
+    for (const t of tries) {
+        if (coverrCalls >= COVERR_MAX) break;
+        coverrCalls++;
+        const q = new URLSearchParams({ query: t, page_size: '20', urls: 'true' });
+        q.append('filter', '-is_ai_generated:true');
+        q.append('filter', 'is_vertical:false');
+        d = await getJson(`https://api.coverr.co/videos?${q}`, { 'x-api-key': key });
+        if (d.hits?.length) break;
+    }
     return (d.hits || []).filter((v) => v.urls?.mp4 && !v.is_vertical && !v.is_ai_generated && (v.max_width || W) >= W).map((v) => ({
         id: `coverr-${v.id}`, source: 'Coverr', kind: 'video', url: v.urls.mp4, thumb: v.poster || v.thumbnail,
         width: v.max_width || 0, height: v.max_height || 0, duration: v.duration || 0, author: 'Coverr', page: 'https://coverr.co',
@@ -135,7 +144,7 @@ export async function coverr(query, key) {
     }));
 }
 export async function trackCoverr(asset, key) {
-    if (!key || !asset?.track || coverrCalls >= COVERR_MAX + 15) return;
+    if (!key || !asset?.track || coverrCalls >= COVERR_MAX + 8) return;
     coverrCalls++;
     try { await fetch(asset.track, { method: 'PATCH', headers: { 'x-api-key': key, 'User-Agent': UA }, signal: AbortSignal.timeout(20000) }); } catch {}
 }

@@ -531,10 +531,15 @@ async function ownCandidates(s) {
 async function moreCandidates(s, terms, seen) {
     const qs = [...new Set([...terms, ...s.queries.slice(1)])].slice(0, 3);
     if (!qs.length) return [];
-    let l = (await Promise.all(qs.map((q, i) => searchAll(q, 'video', i === 0 ? keys : { ...keys, skipStock: true }, log, s.field || '', s.era || '')))).flat();
-    if (l.length < 6) l = [...l, ...(await Promise.all(qs.slice(0, 2).map((q) => searchAll(q, 'photo', keys, log, s.field || '', s.era || '')))).flat()];
-    l = [...new Map(l.filter((c) => c.thumb && !seen.has(c.id)).map((c) => [c.id, c])).values()].slice(0, 30);
-    return (await rank(s, l)).slice(0, 5);
+    const fresh = (l) => [...new Map(l.flat().filter((c) => c.thumb && !seen.has(c.id)).map((c) => [c.id, c])).values()].slice(0, 30);
+    // clips from every library, and photos (Unsplash's among them) for the first two terms — both kinds
+    // reach the Eye: a check asked for photos only when clips were few, and Unsplash's never got there
+    const [clips, photos] = await Promise.all([
+        Promise.all(qs.map((q, i) => searchAll(q, 'video', i === 0 ? keys : { ...keys, skipStock: true }, log, s.field || '', s.era || ''))).then(fresh),
+        Promise.all(qs.slice(0, 2).map((q) => searchAll(q, 'photo', keys, log, s.field || '', s.era || ''))).then(fresh),
+    ]);
+    const [rc, rp] = await Promise.all([rank(s, clips), rank(s, photos)]);
+    return [...rc.slice(0, 3), ...rp.slice(0, 3)];
 }
 
 // The named thing's own pictures (sources.mjs entityMedia: Wikidata + the Commons files tied to it).

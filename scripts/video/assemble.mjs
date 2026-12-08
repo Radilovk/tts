@@ -58,7 +58,7 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
         if (c.kind === 'photo' && slot.end - slot.start > R.maxPhoto * 1.15) v -= 0.3;   // it will need a second picture
         for (const n of neighbours(slot)) if (like(c, n) > R.alike) v -= 2;     // two alike side by side
         if (c.exact && c.person) {
-            for (const u of used) if (u.c.person === c.person && Math.abs(u.slot.start - slot.start) < R.personGap) v -= 3;
+            for (const u of used) if (u.c.person === c.person && Math.abs(u.slot.start - slot.start) < R.personGap) v -= 4;
         }
         return v;
     };
