@@ -48,7 +48,7 @@ const { findPauses, alignSentences } = await import('../../js/align.js');
 const { setWriterLog, writeNarration, editForVoice, leftovers, generate, parseJson, SPOKEN_RULES, setUsageHook } = await import('../../js/writer.js');
 const { geminiCost } = await import('../../js/engines.js');
 const { SCENARIO } = await import('../../js/scenario.js');
-const { searchAll, coverr, entityMedia, entityErrors, entityFallbacks, loadEntityStore, saveEntityStore } = await import('./sources.mjs');
+const { searchAll, webPicture, coverr, entityMedia, entityErrors, entityFallbacks, loadEntityStore, saveEntityStore } = await import('./sources.mjs');
 // what earlier runs found about named things (a backup when Wikidata does not answer)
 loadEntityStore(process.env.ENTITY_STORE || '');
 const { ask, setLlmLog, llmStats } = await import('./llm.mjs');
@@ -542,6 +542,34 @@ async function moreCandidates(s, terms, seen) {
     return [...rc.slice(0, 3), ...rp.slice(0, 3)];
 }
 
+// The open web, for the scenes the libraries left without a fitting picture: Gemini searches Google
+// (four scenes a request) and names picture pages; sources.mjs webPicture keeps a page only when its
+// licence is read from the page's own record (Commons, Flickr, a US government page that puts the
+// picture in the public domain). The model's word on a licence is never taken.
+const FIND_SYSTEM = `You find pictures for a documentary on the open web with Google Search. For each scene (A, B, C, D) you get the narration and the intended visual. Find up to 4 real pictures that carry its meaning — photographs, or scientific imagery (micrographs, scans, X-rays, lab equipment) when the line is about it; no drawings, infographics, logos, text or stock watermarks. ONLY from pages whose licence lets anyone reuse the picture: Wikimedia Commons file pages (commons.wikimedia.org/wiki/File:…), Flickr photo pages under CC BY, CC BY-SA, CC0, public domain or "no known copyright", and US government pages that put the picture in the public domain (phil.cdc.gov, nih.gov, visualsonline.cancer.gov, nasa.gov, noaa.gov, loc.gov). Give the page of each picture exactly as the search found it — never a made-up or guessed address. For a scene about a person with no picture of them, never another person: their place, papers, instruments or era. Return only JSON: {"A": ["page url", …], "B": […]}`;
+let finds = 0;
+const FIND_MAX = 6;         // requests a run (each: 4 scenes, a few Google searches)
+async function webCandidates(list) {
+    const groups = [];
+    for (let i = 0; i < list.length && groups.length < FIND_MAX; i += 4) groups.push(list.slice(i, i + 4));
+    const L = 'ABCD';
+    await pool(groups, 3, async (g) => {
+        if (finds >= FIND_MAX) return;
+        finds++;
+        const prompt = g.map((s, n) => `Scene ${L[n]} — narration (${LANG_NAME}): "${s.text.slice(0, 400)}"\nIntended visual: ${s.visual}.${s.subject ? ` It names: ${s.subject.name} (${s.subject.type}).` : ''}${past(s) ? ` Era: ${s.era}.` : ''}`).join('\n\n');
+        let j = null;
+        try { j = (await ask({ task: 'find', system: FIND_SYSTEM, prompt: `Film: "${title}" — genre: ${GENRE}.\n\n${prompt}`, json: true, search: true, maxTokens: 4096, what: `търсене в мрежата ${g.map((s) => s.idx + 1).join(', ')}` })).json; }
+        catch (e) { log(`  мрежа: ${e.message.slice(0, 100)}`); return; }
+        await Promise.all(g.map(async (s, n) => {
+            const urls = (Array.isArray(j?.[L[n]]) ? j[L[n]] : []).filter((x) => typeof x === 'string').slice(0, 4);
+            const seen = new Set(s.cands.map((c) => c.id));
+            const got = (await Promise.all(urls.map((u) => webPicture(u)))).filter((c) => c && c.thumb && !seen.has(c.id));
+            s.web = { asked: urls.length, kept: got.length };
+            s.cands.push(...[...new Map(got.map((c) => [c.id, c])).values()]);
+        }));
+    });
+}
+
 // The named thing's own pictures (sources.mjs entityMedia: Wikidata + the Commons files tied to it).
 // A person's: only those where they are the ONE person — a test put "Andrew Carnegie" over a photo of
 // three men; the file names said nothing of it. One request per person; no answer: the main image only.
@@ -673,11 +701,17 @@ async function look(list) {
     const terms = await look(scenes);
     const best = (s) => Math.max(0, ...s.cands.map((c) => c.score));
     const again = scenes.filter((s) => best(s) < (keyMoment(s) ? KEY_OK : OK));
-    await pool(again, 8, async (s) => {
-        const more = await moreCandidates(s, terms.get(s) || [], new Set(s.cands.map((c) => c.id)));
-        s.cands.push(...more);
-    });
+    await Promise.all([
+        pool(again, 8, async (s) => {
+            const more = await moreCandidates(s, terms.get(s) || [], new Set(s.cands.map((c) => c.id)));
+            s.cands.push(...more);
+        }),
+        // the web too, key moments first (the requests a run allows may not reach every scene)
+        webCandidates([...again].sort((a, b) => keyMoment(b) - keyMoment(a))),
+    ]);
     if (again.length) await look(again);
+    const web = again.filter((s) => s.web);
+    if (web.length) log(`Мрежа: ${web.length} сцени, страници ${web.reduce((a, s) => a + s.web.asked, 0)}, със свободен лиценз ${web.reduce((a, s) => a + s.web.kept, 0)}, подходящи (≥ ${OK}) ${again.reduce((a, s) => a + s.cands.filter((c) => c.web && c.score >= OK).length, 0)}`);
     const fit = scenes.filter((s) => best(s) >= OK).length;
     log(`Око: ${scenes.length} сцени — с подходящ кадър (≥ ${OK}) ${fit}, второ търсене ${again.length} (помогна на ${again.filter((s) => best(s) >= OK).length}); ${Math.round((Date.now() - t) / 1000)} с`);
 }
