@@ -156,6 +156,7 @@ function errorInfo(data) {
     return { reason, project, fixUrl: info.metadata?.activationUrl || inMsg || help };
 }
 
+const hostOf = (u) => { try { return new URL(u).host; } catch { return ''; } };
 export async function fetchJson(url, options, timeoutMs, signal) {
     const ctrl = new AbortController();
     const onAbort = () => ctrl.abort();
@@ -175,7 +176,9 @@ export async function fetchJson(url, options, timeoutMs, signal) {
         if (e instanceof ApiError) throw e;
         if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
         if (e.name === 'AbortError') throw new ApiError('Сървърът не отговори навреме.', 0, true);
-        throw new ApiError(navigator.onLine ? 'Мрежова грешка.' : 'Няма интернет връзка.', 0, true);
+        // (the browser's own words and the host, for Настройки → Диагностика: "Мрежова грешка" alone hid
+        // that a long voicing request was cut while it waited)
+        throw new ApiError(navigator.onLine ? 'Мрежова грешка.' : 'Няма интернет връзка.', 0, true, { raw: `${e.name}: ${e.message} (${hostOf(url)})` });
     } finally {
         clearTimeout(timer);
         signal?.removeEventListener('abort', onAbort);
@@ -724,7 +727,10 @@ async function geminiOnce({ apiKey, model, text, voice, style, customStyle, lang
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
         }, 300000, signal);
-        return retry429 ? withRetry(call, signal) : call();
+        // (a dropped connection is tried again on the free key too; only its 429 goes back at once,
+        // for the caller to wait or move to the paid key — one cut connection failed a whole file)
+        const once = retry429 ? call : async () => { try { return await call(); } catch (e) { if (e.status === 429) e.retryable = false; throw e; } };
+        return withRetry(once, signal);
     };
     const steady = steadyState() !== 'off';
     let data;
