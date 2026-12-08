@@ -128,13 +128,14 @@ jobs:
           EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
           SMITHSONIAN_API_KEY: ${{ secrets.SMITHSONIAN_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY || secrets.PEXELS_KEY }}
+          UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
           # Free AI for choosing frames — see scripts/video/llm.mjs
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
           # Which keys this run actually received (names only, never values)
-          for k in GEMINI_API_KEY GEMINI_FREE_KEY PIXABAY_API_KEY PEXELS_API_KEY EUROPEANA_API_KEY SMITHSONIAN_API_KEY OPENROUTER_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
+          for k in GEMINI_API_KEY GEMINI_FREE_KEY PIXABAY_API_KEY PEXELS_API_KEY UNSPLASH_ACCESS_KEY EUROPEANA_API_KEY SMITHSONIAN_API_KEY OPENROUTER_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
             if [ -n "${!k}" ]; then echo "ключ $k: има"; else echo "ключ $k: НЯМА"; fi
           done
           [ -n "$PIXABAY_API_KEY" ] || echo "::warning::Няма PIXABAY_API_KEY — без Pixabay видеото има много по-малко модерни клипове."

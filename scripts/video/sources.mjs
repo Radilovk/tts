@@ -89,6 +89,30 @@ export async function pixabay(query, kind, key, perPage = 20) {
     }));
 }
 
+// ---- Unsplash (key: UNSPLASH_ACCESS_KEY, the Access Key only; "Client-ID" in the header) ----
+// Strong photographs. A new app may make 50 requests an hour (5000 once Unsplash approves it), so a
+// run asks it at most UNSPLASH_MAX times: the photo searches (a still subject, the Eye's second search),
+// not every scene. Each photo a film uses is reported to Unsplash (their rule: trackUnsplash below).
+// AI-generated pictures are not in Unsplash's search (their policy); license: the Unsplash License.
+const UNSPLASH_MAX = 40;
+let unsplashCalls = 0;
+export async function unsplash(query, key) {
+    if (!key || unsplashCalls >= UNSPLASH_MAX) return [];
+    unsplashCalls++;
+    const d = await getJson(`https://api.unsplash.com/search/photos?${new URLSearchParams({ query, per_page: '20', orientation: 'landscape', content_filter: 'high' })}`, { Authorization: `Client-ID ${key}`, 'Accept-Version': 'v1' });
+    return (d.results || []).filter((p) => p.width >= W && p.urls?.raw).map((p) => ({
+        id: `unsplash-${p.id}`, source: 'Unsplash', kind: 'photo', url: `${p.urls.raw}&w=2560&q=85&fm=jpg`, thumb: p.urls.small || p.urls.thumb,
+        width: p.width, height: p.height, author: p.user?.name || '', page: p.links?.html || '', license: 'Unsplash License',
+        track: p.links?.download_location || '', tags: String(p.alt_description || p.description || ''),
+    }));
+}
+// a photo the film uses: Unsplash counts it as a download (required by their API guidelines)
+export async function trackUnsplash(asset, key) {
+    if (!key || !asset?.track || unsplashCalls >= UNSPLASH_MAX + 20) return;
+    unsplashCalls++;
+    try { await getJson(asset.track, { Authorization: `Client-ID ${key}`, 'Accept-Version': 'v1' }); } catch {}
+}
+
 // ---- Pexels (key) ----
 export async function pexels(query, kind, key) {
     if (!key) return [];
@@ -439,6 +463,7 @@ async function searchAllNow(query, kind, keys, log, field, era) {
             ...(space || !keys.pixabay ? [['NASA video', () => nasaVideo(query)]] : []),
             ...(space ? [['ESA/Hubble', () => esaHubble(query)], ['ESA/Webb', () => esaWebb(query)], ['ESO', () => eso(query)]] : [])]
         : [...(keys.skipStock ? [] : [['Pixabay', () => pixabay(query, 'photo', keys.pixabay)], ['Pexels', () => pexels(query, 'photo', keys.pexels)]]),
+            ...(keys.unsplash ? [['Unsplash', () => unsplash(query, keys.unsplash)]] : []),
             ['Wikimedia', () => wikimedia(archiveQuery(query))], ...(space ? [['NASA', () => nasa(query)]] : []),
             ...(archive ? [['Europeana', () => europeana(archiveQuery(query), 'photo', keys.europeana)], ['Library of Congress', () => libraryOfCongress(archiveQuery(query))]] : []),
             ...(keys.smithsonian && !space ? [['Smithsonian', () => smithsonian(query, keys.smithsonian)]] : []),
@@ -634,6 +659,9 @@ async function entityMediaNow(name, hint, type) {
     // A person: only pictures that are plainly of them — the main image, or a file named after them
     // that is not a group (a celebration photo "depicts" the historian among twenty people: which
     // one is he?)
+    // An organisation, a book, an event: only the item's own main picture — the files merely tied to it
+    // are its work, not it (the FDA "depicted" two fish from its seafood catalogue, shown as the FDA)
+    if (/^(organi[sz]ation|book|event|other)$/.test(type)) items = items.filter((c) => c.main);
     let related = [];
     if (type === 'person') {
         const surname = String(nameOf(e.labels) || name).split(/\s+/).pop().toLowerCase();

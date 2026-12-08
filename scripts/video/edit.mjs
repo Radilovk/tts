@@ -140,3 +140,67 @@ export function breakStillRuns(shots, { pastKeys = new Set() } = {}) {
     }
     return n;
 }
+
+// ---------- the voice at a pause ----------
+// A take ends at every pause (make-video), and the narrator is asked to close each passage as a
+// finished thought: slower on the last words, the pitch falling and settling, the sound left to fade
+// — the silence then belongs to the line, not to a button. (Short: the TTS takes ≤ 160 characters
+// of style, and long directions make it drift.)
+const CLOSING = {
+    bg: 'последното изречение на абзаца — по-бавно, с падаща, завършена интонация, оставяй го да заглъхне',
+    en: 'the last sentence of a passage slower, with a falling, settled cadence, letting it fade',
+};
+export function closingStyle(base, lang) {
+    return `${base}; ${CLOSING[lang] || CLOSING.en}`.slice(0, 160);
+}
+
+// Where the line has died away before `next` (the sample where the next sentence begins): the end of
+// the last sustained speech + ~0.25 s of its natural decay. A breath just before the next sentence
+// (a short sound after a quiet gap) is passed over: the silence goes before it, so the voice breathes
+// in after the pause, as a narrator does, not before it.
+export function afterTail(pcm, next, rate) {
+    const F = Math.round(rate * 0.01);
+    const from = Math.max(0, next - Math.round(rate * 4));
+    const n = Math.floor((next - from) / F);
+    if (n < 5) return next;
+    const e = new Float64Array(n);
+    for (let f = 0; f < n; f++) { let s = 0; for (let i = from + f * F, z = i + F; i < z; i++) s += pcm[i] * pcm[i]; e[f] = s / F; }
+    const loud = Float64Array.from(e).sort()[Math.floor(n * 0.9)] || 0;
+    const quiet = (f) => e[f] < Math.max(loud * 0.03, 1);
+    let f = n - 1;
+    for (;;) {
+        while (f >= 0 && quiet(f)) f--;
+        if (f < 0) return next;
+        // a sound run: a breath if short (< 0.4 s) and quiet comes again before it (≥ 0.12 s)
+        let g = f;
+        while (g >= 0 && !quiet(g)) g--;
+        let q = g;
+        while (q >= 0 && quiet(q)) q--;
+        if (f - g < 40 && g - q >= 12 && q >= 0 && f < n - 1) { f = g; continue; }
+        break;
+    }
+    const end = from + (f + 1) * F + Math.round(rate * 0.25);
+    return Math.min(next, end);
+}
+
+// The pauses put into the voice: holes = [{ next, len }] (samples), in order. Each silence goes after
+// the line's natural tail (afterTail), the sound fading out over 40 ms before it and back in after,
+// so no click and no cut. The sentence times move by the same lengths (the silence lies before the
+// next sentence either way).
+export function insertSilences(pcm, rate, holes) {
+    const out = new Int16Array(pcm.length + holes.reduce((a, h) => a + h.len, 0));
+    const fade = Math.round(rate * 0.04);
+    let from = 0, to = 0;
+    for (const h of holes) {
+        const next = Math.min(pcm.length, h.next);
+        const at = Math.max(from, afterTail(pcm, next, rate));
+        out.set(pcm.subarray(from, at), to);
+        to += at - from;
+        for (let i = 1; i <= fade && to - i >= 0; i++) out[to - i] = Math.round(out[to - i] * (i / fade));
+        to += h.len;
+        from = at;
+        for (let i = 0; i < fade && from + i < pcm.length; i++) pcm[from + i] = Math.round(pcm[from + i] * (i / fade));
+    }
+    out.set(pcm.subarray(from), to);
+    return out;
+}

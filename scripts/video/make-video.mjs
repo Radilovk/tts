@@ -33,7 +33,7 @@
 //      re-encoding.
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
-import { parsePauses, pauseOf, placeBeats, noRepeat, breakStillRuns, assetKey } from './edit.mjs';
+import { parsePauses, pauseOf, placeBeats, noRepeat, assetKey, insertSilences, closingStyle } from './edit.mjs';
 import { join, resolve, basename, extname } from 'node:path';
 
 globalThis.window ??= globalThis;
@@ -42,13 +42,13 @@ if (!globalThis.localStorage) {
     globalThis.localStorage = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
 }
 const { prepareLongText, planBlocks, narrateBlocks, geminiMaxBytes, RATE } = await import('../../js/narrate.js');
-const { pcmToWav, GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_VOICE } = await import('../../js/engines.js');
+const { pcmToWav, GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_VOICE, NARRATION_STYLES } = await import('../../js/engines.js');
 const { splitSentences } = await import('../../js/text.js');
 const { findPauses, alignSentences } = await import('../../js/align.js');
 const { setWriterLog, writeNarration, editForVoice, leftovers, generate, parseJson, SPOKEN_RULES, setUsageHook } = await import('../../js/writer.js');
 const { geminiCost } = await import('../../js/engines.js');
 const { SCENARIO } = await import('../../js/scenario.js');
-const { searchAll, pixabay, entityMedia, entityErrors, entityFallbacks, loadEntityStore, saveEntityStore } = await import('./sources.mjs');
+const { searchAll, entityMedia, entityErrors, entityFallbacks, loadEntityStore, saveEntityStore } = await import('./sources.mjs');
 // what earlier runs found about named things (a backup when Wikidata does not answer)
 loadEntityStore(process.env.ENTITY_STORE || '');
 const { ask, setLlmLog, llmStats } = await import('./llm.mjs');
@@ -87,7 +87,10 @@ const writeCost = (dir) => {
     writeFileSync(join(dir, 'cost.txt'), `${meter.total().toFixed(3)}\n`);
     writeFileSync(join(dir, 'cost.json'), JSON.stringify(meter.json(), null, 1));
 };
-const keys = { pixabay: process.env.PIXABAY_API_KEY || '', pexels: process.env.PEXELS_API_KEY || '', europeana: process.env.EUROPEANA_API_KEY || '', smithsonian: process.env.SMITHSONIAN_API_KEY || '' };
+// a run that fails still cost what it asked: written on any exit (a failed voice check went unbilled)
+let costDir = null;
+process.on('exit', () => { if (costDir && !existsSync(join(costDir, 'cost.txt'))) try { writeCost(costDir); } catch {} });
+const keys = { pixabay: process.env.PIXABAY_API_KEY || '', pexels: process.env.PEXELS_API_KEY || '', unsplash: process.env.UNSPLASH_ACCESS_KEY || '', europeana: process.env.EUROPEANA_API_KEY || '', smithsonian: process.env.SMITHSONIAN_API_KEY || '' };
 if (!KEY) { console.error('Липсва GEMINI_API_KEY.'); process.exit(2); }
 if (!opt._[0] && !opt.topic) { console.error('Дайте файл с текст или --topic "…".'); process.exit(1); }
 async function pool(items, n, fn) {
@@ -100,8 +103,7 @@ const log = (m) => console.log(m);
 setWriterLog((m) => console.log(`  · ${m}`));
 setLlmLog((m) => console.log(m));
 const slug = (t) => String(t).replace(/[\\/:*?"<>|\n\r]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'видео';
-// --fast: footage chosen by CLIP (the vision model only for unsure scenes), 1080p — see fastSelect()
-const FAST = !!opt.fast;
+// (one way of choosing pictures: gather → the Eye scores → the assembly chooses; --fast is the same)
 const MAX_SHOT = 10;      // the longest one shot stays on screen (a longer scene gets several), seconds
 const FPS = 25;
 const CHARS_PER_SEC = 15; // the narrator's pace (measured: 3528 characters in 3.9 min) — for estimates only
@@ -235,6 +237,7 @@ if (LANG !== 'bg') {
 }
 const OUT = resolve(opt.out || join('out', slug(title)));
 mkdirSync(OUT, { recursive: true });
+costDir = OUT;
 log(`„${title}“: ${paras.length} абзаца, ${paras.reduce((a, p) => a + p.length, 0)} знака → ${OUT} (${el()})`);
 
 // The sentences, exactly as the voice stage will split them (per block, per paragraph)
@@ -242,7 +245,20 @@ log(`„${title}“: ${paras.length} абзаца, ${paras.reduce((a, p) => a + 
 // Gemini's voice repeated a passage (the words of 110–121 s again at 126–137 s). Shorter takes do
 // not drift, and they are voiced in parallel. (bytes: Cyrillic takes ~1.9 per character)
 const VOICE_BYTES = LANG === 'bg' ? geminiMaxBytes(1800) : 1800;
-const blocks = planBlocks(paras, { maxBytes: VOICE_BYTES, keepParagraphs: true });
+// A take ends at every pause: the narrator then closes the line as the end of a passage (a falling,
+// finished cadence and its natural decay) — inside a take the voice ran straight on and the silence
+// came over a line that sounded unfinished, as if stopped with a button
+const blocks = (() => {
+    const out = [];
+    let from = 0;
+    const cut = [...pauseAfter].sort((a, b) => a - b).filter((i) => i < paras.length - 1);
+    for (const i of [...cut, paras.length - 1]) {
+        if (i < from) continue;
+        out.push(...planBlocks(paras.slice(from, i + 1), { maxBytes: VOICE_BYTES, keepParagraphs: true }));
+        from = i + 1;
+    }
+    return out;
+})();
 const sentences = [];
 // the pause goes after the last sentence of its paragraph: found by that sentence's text (blocks
 // keep paragraphs on their own lines; a paragraph split over two blocks ends the same way)
@@ -268,7 +284,7 @@ let total = sentences.length ? sentences[sentences.length - 1].start + sentences
 const sentEnd = (i) => (i + 1 < sentences.length ? sentences[i + 1].start : total);
 
 // ---------- 2a. the voice (runs while the footage is chosen) ----------
-const gemini = { model: opt.model || GEMINI_DEFAULT_MODEL, voice: opt.voice || GEMINI_DEFAULT_VOICE, style: opt.style || 'clear', customStyle: '', lang: LANG };
+const gemini = { model: opt.model || GEMINI_DEFAULT_MODEL, voice: opt.voice || GEMINI_DEFAULT_VOICE, style: 'custom', customStyle: closingStyle((NARRATION_STYLES[opt.style || 'clear'] || NARRATION_STYLES.clear).short[LANG === 'bg' ? 'bg' : 'en'], LANG), lang: LANG };
 const cacheDir = join(OUT, '.cache');
 mkdirSync(cacheDir, { recursive: true });
 const cache = {
@@ -290,7 +306,7 @@ const voiceDone = FOOTAGE_ONLY ? Promise.resolve() : (async () => {
         // repeated or stalled passage: voiced again (twice at most), the shortest take kept
         let best = null;
         for (let take = 0; take < 3; take++) {
-            const res = await narrateBlocks([block], {
+            const res = await (process.env.LLM_FAKE ? (await import('./test/fake-models.mjs')).fakeNarrate : narrateBlocks)([block], {
                 engine: 'gemini', voice: gemini.voice, voiceKey: Object.values(gemini).join('|'), gemini, apiKey: KEY,
                 freeKey: '', cache: take ? null : cache, concurrency: 1, onIssue: (m) => log(`  ⚠ глас: ${m}`),
                 afterGemini: (r) => meter.addVoice(geminiCost(gemini.model, r.inTokens || 0, r.outTokens || 0)),
@@ -328,20 +344,15 @@ const voiceDone = FOOTAGE_ONLY ? Promise.resolve() : (async () => {
     { let o = 0; parts.forEach((p, b) => { pcm.set(p.pcm, o); o += p.pcm.length + (b < parts.length - 1 ? GAP.length : 0); }); }
     // the pauses for thought: silence put in where the next sentence begins (the voice's own gap
     // stays as well), every later sentence moves on by as much
+    // The silence goes in right after the line has died away (its last word, then ~0.25 s of
+    // natural decay), not just before the next sentence: there it came after the narrator's breath
+    // in, and the voice sounded cut off mid-gesture.
     let voice = pcm;
     const holes = sentences.map((s, i) => (s.pause && i + 1 < sentences.length ? i : -1)).filter((i) => i >= 0);
     if (holes.length) {
         const add = holes.map((i) => Math.round(sentences[i].pause * RATE));
-        voice = new Int16Array(pcm.length + add.reduce((a, b) => a + b, 0));
-        let from = 0, to = 0, shift = 0;
-        holes.forEach((i, k) => {
-            const at = Math.min(pcm.length, Math.round(sentences[i + 1].start * RATE));
-            voice.set(pcm.subarray(from, at), to);
-            to += at - from + add[k];
-            from = at;
-        });
-        voice.set(pcm.subarray(from), to);
-        let h = 0;
+        voice = insertSilences(pcm, RATE, holes.map((i, k) => ({ next: Math.round(sentences[i + 1].start * RATE), len: add[k] })));
+        let h = 0, shift = 0;
         for (let i = 0; i < sentences.length; i++) {
             sentences[i].start += shift;
             if (holes[h] === i) { shift += add[h] / RATE; h++; }
@@ -353,13 +364,19 @@ const voiceDone = FOOTAGE_ONLY ? Promise.resolve() : (async () => {
     log(`Глас готов: ${(total / 60).toFixed(1)} мин, ${sentences.length} изречения (${el()})`);
 })();
 voiceDone.catch(() => {});
+// --stage voice: only the voice (voice.wav), to hear it — a cheap check of how lines end at the pauses
+if (opt.stage === 'voice') {
+    await voiceDone;
+    writeCost(OUT);
+    process.exit(0);
+}
 
 // ---------- 2b. scenes: what each one shows ----------
 const SCENE_SYSTEM = `You are a documentary film editor and footage researcher. You cut a narrated ${LANG_NAME} documentary (social sciences, history, biology, medicine, philosophy, psychology, mathematics, physics) into shots and decide what each shot shows, so that the picture always matches the MEANING of what the narrator is saying at that moment. The film is made of real VIDEO CLIPS from stock and archive libraries; still photos are the exception.
 Rules:
 - Every sentence belongs to exactly one scene; scenes are consecutive and cover all sentences given.
 - A scene lasts about 5–10 seconds (use the durations); one long sentence may be one scene; never more than ~12 s.
-- "visual": ONE shot — what is SEEN MOVING, concrete and filmable (subject, action, setting). Never two shots ("X, then Y"), never text on screen (title cards, charts, journal pages, diagrams with labels). Turn abstract ideas into concrete actions a footage library has ("the brain predicts" → "neurons firing"; "memory fades" → "footprints washed away by a wave"; "society changes" → "crowd crossing a city street"). Real named things (a scientist, an event, a place, an instrument, an organ) are shown as themselves — see "subject".
+- "visual": ONE shot — what is SEEN MOVING, concrete and filmable (subject, action, setting), and something a stock or archive library surely HOLDS: no imagined microscopy of a process no camera filmed, no "intravital imaging of capillaries under the skin" — the human, everyday or archival image that carries the same meaning ("a woman touching the skin of her face in a mirror", "an old man's tired face"). Never two shots ("X, then Y"), never text on screen (title cards, charts, journal pages, diagrams with labels). Turn abstract ideas into concrete actions a footage library has ("the brain predicts" → "neurons firing"; "memory fades" → "footprints washed away by a wave"; "society changes" → "crowd crossing a city street"). Real named things (a scientist, an event, a place, an instrument, an organ) are shown as themselves — see "subject".
 - "queries": 3 English search terms for FOOTAGE that surely EXISTS in free libraries — think what a stock or archive library actually holds, not what the text names. A statistic, a theory or a general technique has no footage: show the everyday reality around it (for "surgeons learned to rebuild faces" → "vintage hospital ward", "surgeon operating", "ww1 wounded soldiers"). A SPECIFIC named thing is never replaced by something like it: it goes in "subject" and the film shows that thing itself; the queries are only the fallback around it. Each term: subject + action, 1–3 words, as a video library tags them ("neurons firing", "cells dividing", "heart beating", "pendulum swinging", "soldiers marching", "chalk writing equations", "crowd walking"). NO camera or style words ("slow-motion", "shot", "tracking", "close-up", "macro", "cinematic", "aerial", "footage", "4k"), NO sentences, NO single abstract nouns ("brain", "science"). Order: most specific; an alternative; a broad but still moving fallback in the same field ("microscope cells", "laboratory scientist", "city crowd"). Reuse the same terms for scenes about the same thing.
 - What the fields look like in footage libraries:
   history — archival film and newsreels (Wikimedia Commons and Internet Archive public-domain reels: "ww1 soldiers trench", "1930s newsreel crowd", "steam locomotive", "factory assembly line 1950s"), ruins and castles, old towns, museum artifacts, maps; name the era and place.
@@ -391,7 +408,9 @@ const broad = [];          // general footage terms for the whole film (the plan
 async function planScenes(first, last, depth = 0) {
     const lines = [];
     for (let i = first; i <= last; i++) lines.push(`${i}. [${(sentEnd(i) - sentences[i].start).toFixed(1)} s] ${sentences[i].text}${sentences[i].pause ? '   ⟨PAUSE AFTER — key line⟩' : ''}`);
-    const prompt = `Title: ${title}\nThe story so far (for context): ${paras.slice(0, 3).join(' ').slice(0, 1500)}\n\nSentences ${first}–${last} (index, duration, text):\n${lines.join('\n')}\n\nCut sentences ${first}–${last} into scenes.`;
+    // (the whole script: the director knows the arc — where the story turns, what comes back — before
+    // deciding any one picture)
+    const prompt = `Title: ${title}\nThe WHOLE script (read it first: the story's arc, its turns, what returns):\n${paras.join('\n').slice(0, 24000)}\n\nSentences ${first}–${last} (index, duration, text):\n${lines.join('\n')}\n\nCut sentences ${first}–${last} into scenes.`;
     const r = await ask({ task: 'scenes', system: SCENE_SYSTEM, prompt, json: true, maxTokens: 32768, what: `сцени ${first}–${last}` });
     for (const q of (r.json.broad || []).map(cleanQuery)) if (q.length > 1 && !broad.includes(q)) broad.push(q);
     if (r.json.genre) genres.push(String(r.json.genre).toLowerCase());
@@ -451,8 +470,8 @@ for (const s of scenes) {
 }
 log(`${scenes.length} сцени (${el()}) — жанр на филма: ${GENRE}${reset ? `, ${reset} сцени върнати в жанра` : ''}`);
 
-// ---------- 3. footage: search everything, CLIP ranks, the vision model judges 4 scenes at once ----------
-const used = new Set();
+// ---------- 3. GATHER: every scene's candidates — its own search, the named thing's own pictures,
+// its neighbours' best (so no scene is left with nothing) ----------
 async function thumb64(url) {
     try {
         const r = await fetch(url, { headers: { 'User-Agent': 'Razkazvach-video/1.0' }, signal: AbortSignal.timeout(20000) });
@@ -465,344 +484,60 @@ async function thumb64(url) {
 const thumbs = new Map();    // thumb URL → promise of { mime, data } (a candidate can come back for another scene)
 const SAME_PHOTO = 0.95;        // CLIP likeness of two files of one photograph (another scan, a crop)
 const thumbOf = (url) => { if (!thumbs.has(url)) thumbs.set(url, thumb64(url)); return thumbs.get(url); };
+const CLIP_OK = 0.2;          // cosine similarity below which a picture is no fit at all (ViT-B/32)
+// the film's key moments: its opening, a line before a pause for thought, its last scene
+const keyMoment = (s) => s.idx < 2 || s.idx === scenes.length - 1 || sentences.slice(s.from, s.to + 1).some((x) => x.pause);
 
-const SHOW = 5;
-// How many scenes a candidate was already shown to: scenes about the same thing search the same
-// terms, see the same candidates and would all choose the same one (only one may have it) —
-// a candidate shown before steps back a little, so neighbours see different footage
-const shownTimes = new Map();
-// Candidates for one scene from some queries, ranked by CLIP against the intended visual
-async function candidates(scene, kind, queries, seen) {
-    const dur = Math.min(scene.end - scene.start, MAX_SHOT);
-    // Pixabay (100 searches a minute) gets the first term only; the others go to the archives
-    const lists = await Promise.all(queries.map((q, qi) => searchAll(q, kind, qi === 0 ? keys : { ...keys, skipStock: true }, log, scene.field || '', scene.era || '')));
-    const ok = (c) => !used.has(c.id) && !seen.has(c.id) && c.thumb && (kind !== 'video' || !c.duration || c.duration >= dur / 1.6 + 2);
-    const cands = [];
-    for (let i = 0; i < 10 && cands.length < 24; i++) for (const l of lists) { const c = l[i]; if (c && ok(c) && !cands.includes(c)) cands.push(c); }
-    const withT = (await Promise.all(cands.map(async (c, k) => { const t = await thumbOf(c.thumb); return t && { ...c, t, thumbUrl: c.thumb, data: t.data, order: k }; }))).filter(Boolean);
-    const ranked = await rankByClip(scene.visual, withT, log).catch(() => null);
-    if (ranked) ranked.sort((a, b) => (b.clip - 0.015 * (shownTimes.get(b.id) || 0)) - (a.clip - 0.015 * (shownTimes.get(a.id) || 0)));
-    const shown = (ranked || withT).slice(0, ranked ? SHOW : 8).map(({ data, thumbUrl, clip, order, ...c }) => c);
-    for (const c of shown) shownTimes.set(c.id, (shownTimes.get(c.id) || 0) + 1);
-    return shown;
+// CLIP's ordering of a scene's search results, with what a real 40-min test taught it: colourful
+// abstractions, CGI and (in a past era) modern machines step back; archive material steps forward
+const NEG = ['abstract colourful ink or smoke in water', '3D computer graphics animation', 'modern contemporary people, uniforms and equipment',
+    'modern machines, computer screens, plastic and cars', 'a modern hospital or laboratory with new equipment'];
+const ARCHIVE = /^(Internet Archive|Europeana|Library of Congress|Wikimedia|Smithsonian|Wellcome)/;
+const CGI_TAGS = /\b(3d|3-d|render(ed|ing)?|cgi|animation|animated|computer graphics|motion graphics|illustration|digital art)\b/i;
+const BIO = /biolog|medic|neuro|health|nutrition|anatom|cell|physiolog|dermat|genetic|immun/i;
+const past = (s) => !!s.era && !/^any$/i.test(s.era);
+async function rank(s, list) {
+    const withT = (await Promise.all(list.map(async (c) => { const th = c.thumb && await thumbOf(c.thumb); return th && { ...c, thumbUrl: c.thumb, data: th.data }; }))).filter(Boolean);
+    const ranked = (await rankByClip(s.visual, withT, log).catch(() => null)) || withT;
+    const sims = ranked.length ? await textSims(NEG, ranked, log).catch(() => null) : null;
+    const abstract = /\b(abstract|ink|smoke|animation|3d|graphic|illustration|particles|glow)\b/i.test(s.visual);
+    const bio = BIO.test(s.field || '') && !past(s);
+    return ranked.flatMap((c, k) => {
+        if (!abstract && !bio && CGI_TAGS.test(c.tags || '')) return [];
+        if (!sims || c.clip == null) return [c];
+        const bad = Math.max(abstract ? -1 : Math.max(sims[k][0], sims[k][1]), past(s) ? Math.max(sims[k][2], sims[k][3], sims[k][4]) : -1);
+        return [{ ...c, clip: c.clip - Math.max(0, bad - c.clip) + (past(s) && ARCHIVE.test(c.source) ? 0.03 : 0) }];
+    }).filter((c) => c.clip == null || c.clip >= CLIP_OK).sort((a, b) => (b.clip ?? 0) - (a.clip ?? 0)).map(({ data, thumbUrl, ...c }) => c);
 }
-
-const LOOK_SYSTEM = `You choose shots for a documentary. For each scene (A, B, C…) you see what the narrator says, what the editor wants to show, and numbered candidates (for a video clip: one frame from it). For each scene pick the candidate that best carries the MEANING of what is being said at that moment — the idea the passage develops, its mood and what the picture symbolises to a viewer — not merely an object named in the sentence (when the narrator speaks of the body's hidden regulation, a kitchen scale is a keyword match, not the idea). A picture whose feeling contradicts the passage (cheerful stock smiles over a grave point, a generic office over a biological mechanism) is a poor fit even if it shows a named object; archival black-and-white film is welcome for history — and the second best. Reject candidates with visible text, subtitles, logos, watermarks, timestamps or camera overlays, collages, cartoons or cheap-looking illustrations, title cards, anything that looks AI-generated (too perfect, painterly, fantasy-like faces or scenes), or anything unrelated. The film's genre is given: a picture from another domain is wrong unless the narration is plainly about that domain (a laboratory, microscope, hospital or body picture in a history, politics or society film; a battle, politician or protest in a health or biology film). A scientific 3D animation of cells, molecules or organs is acceptable only for a biology scene, only if it shows the right thing (a virus is not a bacterium, a generic glowing blob is not a neuron) and looks like a professional science illustration, not AI art. When an era is given, reject footage that is plainly from another time (modern uniforms, camouflage, modern vehicles or equipment, digital colour video in a 1910s scene); timeless subjects (a microscope view, hands at work, nature) are fine. Score honestly: 7+ clearly fits, 5–6 fits the idea, below 5 is a stretch. Return only JSON with one entry per scene letter: {"A": {"best": <number or 0 if none fits>, "score": <0-10>, "second": <number or 0>, "second_score": <0-10>, "why": "<short>"}, "B": {…}}`;
-
-// items: [{ scene, cands }] (up to 4) → for each: { pick, second } (candidates with score), or null
-async function judge(items) {
-    const L = 'ABCDEFGH';
-    const parts = [];
-    parts.push({ text: `Film: "${title}" — genre: ${GENRE}.` });
-    items.forEach(({ scene, cands }, n) => {
-        const era = scene.era && !/^any$/i.test(scene.era) ? ` Era: ${scene.era}.` : '';
-        parts.push({ text: `\nScene ${L[n]} — narration (${LANG_NAME}): "${scene.text.slice(0, 500)}"\nIntended visual: ${scene.visual}. Preferred: ${scene.kind}.${era}` });
-        cands.forEach((c, k) => parts.push({ text: `${L[n]}${k + 1} (${c.kind}${c.duration ? `, ${c.duration} s` : ''}):` }, { inline_data: { mime_type: c.t.mime, data: c.t.data } }));
-    });
-    let j;
-    try {
-        j = (await ask({ task: 'look', system: LOOK_SYSTEM, parts, json: true, maxTokens: 4096, what: `кадри ${items.map((x) => x.scene.idx + 1).join(', ')}` })).json;
-    } catch (e) {
-        log(`  подбор: ${e.message}`);
-        return items.map(() => null);
-    }
-    const strip = (c, score, why) => { if (!c) return null; const { t, ...rest } = c; return { ...rest, score: Number(score) || 0, why: why || '' }; };
-    return items.map(({ cands }, n) => {
-        const r = j?.[L[n]] || (items.length === 1 ? j : null);
-        if (!r) return null;
-        return { pick: strip(cands[(Number(r.best) || 0) - 1], r.score, r.why), second: strip(cands[(Number(r.second) || 0) - 1], r.second_score, '') };
-    });
-}
-// Judge many scenes: groups of 4, several groups at once
-async function judgeAll(items) {
-    const groups = [];
-    for (let i = 0; i < items.length; i += 4) groups.push(items.slice(i, i + 4));
-    const out = [];
-    await pool(groups, 6, async (g, gi) => { (await judge(g)).forEach((r, k) => { out[gi * 4 + k] = r; }); });
-    return out;
-}
-
-const VIDEO_OK = 5;
-const seenOf = new Map(scenes.map((s) => [s, new Set()]));
-const altsOf = new Map(scenes.map((s) => [s, []]));
-const picksOf = new Map(scenes.map((s) => [s, []]));
-// One round: candidates for every listed scene at once (12 in parallel), then judged in batches.
-// kind: 'video' | 'photo' | (scene) => kind
-async function round(list, kind, queriesOf, label) {
-    if (!list.length) return;
-    const t = Date.now();
-    const items = [];
-    await pool(list, 12, async (scene) => {
-        const cands = await candidates(scene, typeof kind === 'function' ? kind(scene) : kind, queriesOf(scene), seenOf.get(scene));
-        cands.forEach((c) => seenOf.get(scene).add(c.id));
-        if (cands.length) items.push({ scene, cands });
-    });
-    const res = await judgeAll(items);
-    items.forEach(({ scene, cands }, k) => {
-        const r = res[k];
-        // the others (with their thumbnails) are this scene's reserves
-        altsOf.get(scene).push(...cands.filter((c) => c.id !== r?.pick?.id && c.id !== r?.second?.id));
-        if (r?.pick) picksOf.get(scene).push({ ...r.pick, broad: label === 'общи' });
-        if (r?.second && r.second.id !== r?.pick?.id && r.second.score >= 5) picksOf.get(scene).push({ ...r.second, broad: label === 'общи' });
-    });
-    log(`Кадри (${label}): ${list.length} сцени за ${Math.round((Date.now() - t) / 1000)} с (${el()})`);
-}
-const best = (s) => Math.max(0, ...picksOf.get(s).map((p) => p.score));
-// 1. footage for every scene (stills first only where the planner asked for a still); the two
-// specific terms only — the third, broad one is for the second round (Pixabay allows 100
-// searches a minute, and a 30-min film has ~200 scenes)
-if (!FAST) await round(scenes, (s) => s.kind, (s) => s.queries.length ? s.queries.slice(0, 2) : [s.visual], 'клипове');
-// 2. where nothing of the first kind fits: the other kind
-async function roundOther() {
-    // where the first round found no clip that fits: the broad third term, still footage
-    const third = scenes.filter((s) => s.kind !== 'photo' && best(s) < VIDEO_OK && s.queries[2]);
-    await round(third, 'video', (s) => [s.queries[2]], 'клипове 2');
-    // then the other kind than the first round (photos for footage scenes, footage for still scenes)
-    for (const kind of ['photo', 'video']) {
-        const sub = scenes.filter((s) => s.kind !== kind && best(s) < VIDEO_OK);
-        await round(sub, kind, (s) => s.queries.length ? s.queries : [s.visual], kind === 'photo' ? 'снимки' : 'клипове 3');
-    }
-}
-// 3. still nothing: the film's general footage, judged for the scene
-async function roundBroad() {
-    const list = scenes.filter((s) => best(s) < 4);
-    if (list.length && broad.length) await round(list, 'video', () => broad.slice(0, 4), 'общи');
-}
-
-// Choose each scene's asset list: the best verified picks first, unused by other scenes
-function assign() {
-    for (const s of scenes) {
-        const picks = picksOf.get(s).filter((p) => p.score >= 4 && !used.has(p.id)).sort((a, b) => b.score - a.score);
-        // footage that fits wins over a photo (unless the planner asked for a still); otherwise the higher score
-        const first = (p) => p.score >= VIDEO_OK && p.kind === (s.kind === 'photo' ? 'photo' : 'video');
-        const ranked = [...picks.filter(first), ...picks.filter((p) => !first(p))];
-        s.assets = ranked.slice(0, 3);
-        if (s.assets[0]) used.add(s.assets[0].id);
-    }
-}
-// ---------- the fast mode: one search per term, a shared pool, CLIP chooses ----------
-// The idea of the keyword pipelines (MoneyPrinterTurbo & co.: search the stock site, take a clip)
-// with two changes that cost no time: the clip is chosen by MEANING (local CLIP compares the
-// scene's visual description with every candidate's frame, in milliseconds) instead of taking
-// the first hit, and every search result goes into one pool for the whole film — a scene whose
-// own search found nothing new takes the closest unused clip from the pool, with no new request.
-const CLIP_OK = 0.2;          // cosine similarity below which a clip is no fit at all (ViT-B/32)
-async function fastSelect() {
-    const t = Date.now();
+// a scene's own search (stock clips; for a still subject also the archives' photos): 4, clips first
+async function ownCandidates(s) {
     const fk = { ...keys, stockOnly: true };
-    // 1. searches: each scene's first term, and the film's general terms — all at once (cached,
-    // paced to Pixabay's limit); a second term only where the first gave few results
-    const own = new Map();
-    await pool(scenes, 12, async (s) => {
-        const q = s.queries[0] || s.visual;
-        let l = await searchAll(q, 'video', fk, log, s.field || '', s.era || '');
-        if (l.length < 8 && s.queries[1]) l = [...l, ...(await searchAll(s.queries[1], 'video', fk, log, s.field || '', s.era || ''))];
-        own.set(s, l);
-    });
-    const general = (await Promise.all(broad.slice(0, 4).map((q) => searchAll(q, 'video', fk, log)))).flat();
-    const poolAll = [...new Map([...[...own.values()].flat(), ...general].map((c) => [c.id, c])).values()].filter((c) => c.thumb);
-    log(`Бързо: ${poolAll.length} клипа в общия пул (${Math.round((Date.now() - t) / 1000)} с)`);
-    // 2. every candidate's frame embedded once (thumbnails in parallel), CLIP ranks per scene
-    const withT = (await Promise.all(poolAll.map(async (c) => { const th = await thumbOf(c.thumb); return th && { ...c, thumbUrl: c.thumb, data: th.data }; }))).filter(Boolean);
-    log(`Бързо: ${withT.length} кадъра за преглед (${Math.round((Date.now() - t) / 1000)} с)`);
-    const byId = new Map(withT.map((c) => [c.id, c]));
-    // 3. each scene takes its best unused clip — from its own search first, then from the pool.
-    // A frame that looks more like a typical wrong pick than like the scene steps back: CLIP
-    // likes colourful abstractions (ink in water, smoke, glitter) and modern footage for any
-    // soldier or doctor — measured in a real 40-min test
-    // A scene set in a past era: modern machines, screens, plastic or a new hospital step back too
-    // (a WWI test took a dialysis machine, a train and a factory), and archive material steps
-    // forward — its score was within a few hundredths of the modern clip it lost to
-    const NEG = ['abstract colourful ink or smoke in water', '3D computer graphics animation', 'modern contemporary people, uniforms and equipment',
-        'modern machines, computer screens, plastic and cars', 'a modern hospital or laboratory with new equipment'];
-    const ARCHIVE = /^(Internet Archive|Europeana|Library of Congress|Wikimedia|Smithsonian|Wellcome)/;
-    const ARCHIVE_BONUS = 0.03;
-    const CGI_TAGS = /\b(3d|3-d|render(ed|ing)?|cgi|animation|animated|computer graphics|motion graphics|illustration|digital art)\b/i;
-    const abstractScene = (s) => /\b(abstract|ink|smoke|animation|3d|graphic|illustration|particles|glow)\b/i.test(s.visual);
-    const past = (s) => !!s.era && !/^any$/i.test(s.era);
-    // inside a cell there is no camera: for biology and medicine a scientific 3D animation (made by
-    // people) may show what happens there — always checked by the second look (AI look, wrong subject)
-    const BIO = /biolog|medic|neuro|health|nutrition|anatom|cell|physiolog|dermat|genetic|immun/i;
-    const bioScene = (s) => BIO.test(s.field || '') && !past(s);
-    const cgi = (c) => CGI_TAGS.test(c?.tags || '');
-    const adjust = async (s, list) => {
-        if (!list.length) return list;
-        const sims = await textSims(NEG, list, log).catch(() => null);
-        if (!sims) return list;
-        return list.flatMap((c, k) => {
-            if (!abstractScene(s) && !bioScene(s) && cgi(c)) return [];
-            const bad = Math.max(abstractScene(s) ? -1 : Math.max(sims[k][0], sims[k][1]), past(s) ? Math.max(sims[k][2], sims[k][3], sims[k][4]) : -1);
-            const bonus = past(s) && ARCHIVE.test(c.source) ? ARCHIVE_BONUS : 0;
-            // (a picture an earlier film showed steps back: taken again only when clearly better)
-            const reused = pastKeys.has(assetKey(c)) ? 0.04 : 0;
-            return [{ ...c, clip: c.clip - Math.max(0, bad - c.clip) + bonus - reused }];
-        }).sort((a, b) => b.clip - a.clip);
-    };
-    // measured on a real film: frames of one shoot 0.85–0.98 alike (CLIP), different shots ≤ 0.82
-    const SAME_SHOOT = 0.86;
-    const copyOfChosen = (s, c) => scenes.some((o) => o !== s && o.assets?.[0] && o.assets[0].id !== c.id && (imageSim(c.thumbUrl || c.thumb, o.assets[0].thumb) ?? 0) > SAME_SHOOT);
-    for (const s of scenes) {
-        const dur = Math.min(s.end - s.start, MAX_SHOT);
-        const fits = (c) => !used.has(c.id) && (!c.duration || c.duration >= dur / 1.6 + 2);
-        const mine = (own.get(s) || []).map((c) => byId.get(c.id)).filter((c) => c && fits(c));
-        let ranked = await adjust(s, (await rankByClip(s.visual, mine, log).catch(() => null)) || []);
-        // the pool only when the scene's own search has nothing good, and only clearly better clips
-        // from it (a test took "cars on a motorway" for "an old ambulance" from the pool)
-        if (!ranked.length || ranked[0].clip < CLIP_OK + 0.03) {
-            const top = ranked[0]?.clip || 0;
-            const all = (await adjust(s, (await rankByClip(s.visual, withT.filter(fits), log).catch(() => null)) || [])).filter((c) => c.clip >= Math.max(CLIP_OK + 0.04, top + 0.02));
-            ranked = [...ranked, ...all].sort((a, b) => b.clip - a.clip);
-        }
-        // (not a near copy of a shot already chosen: Pixabay and Wellcome hold series from one shoot
-        // under different numbers — a test film showed the same micrograph or the same lab for 20–30 s)
-        const uniq = [...new Map(ranked.map((c) => [c.id, c])).values()].filter((c) => !copyOfChosen(s, c));
-        const archive = past(s) ? uniq.filter((c) => ARCHIVE.test(c.source) && c.clip >= CLIP_OK).slice(0, 2) : [];
-        const short = [...new Map([...uniq.slice(0, SHOW - archive.length), ...archive].map((c) => [c.id, c])).values()];
-        s.shortlist = short.map(({ data, thumbUrl, ...c }) => c);     // for the second look
-        s.clips = uniq.filter((c) => c.kind === 'video').slice(0, 3).map(({ data, thumbUrl, ...c }) => c);   // for the photo rhythm
-        // five per shot: if a download fails at the render, the next one of THIS scene stands in
-        const pick = uniq.filter((c) => c.clip >= CLIP_OK).slice(0, 5).map(({ data, thumbUrl, ...c }) => ({ ...c, score: Math.round(c.clip * 100) / 10 }));
-        s.assets = pick;
-        if (pick[0]) used.add(pick[0].id);
-    }
-    // 4. the hybrid: the vision model looks again only where CLIP was least sure — the lowest
-    // third of the scenes by score (and those with nothing) — four scenes per request, in parallel
-    // (and a scene set in a past era that still ended on stock footage: the model sees the era and
-    // rejects a modern shot — up to half of the scenes in all)
-    const third = [...scenes].sort((a, b) => (a.assets[0]?.clip ?? -1) - (b.assets[0]?.clip ?? -1)).slice(0, Math.ceil(scenes.length / 3));
-    const modern = scenes.filter((s) => past(s) && s.assets[0] && !ARCHIVE.test(s.assets[0].source) && !third.includes(s));
-    // (and every scene that ended on a 3D animation — always, whatever the cap)
-    const anim = scenes.filter((s) => cgi(s.assets[0]) && !third.includes(s) && !modern.includes(s));
-    // every scene is looked at (CLIP alone matched the surface: films felt unrelated to their
-    // words); the old order — least sure first — stays, so a time limit loses the surest ones
-    const unsure = [...new Set([...third, ...modern, ...anim, ...scenes])].filter((s) => s.shortlist?.length);
-    if (unsure.length) {
-        const t2 = Date.now();
-        for (const s of unsure) if (s.assets[0]) used.delete(s.assets[0].id);      // its own pick may stay or go
-        const items = (await Promise.all(unsure.map(async (scene) => {
-            const cands = (await Promise.all(scene.shortlist.filter((c) => !used.has(c.id) && !copyOfChosen(scene, c)).map(async (c) => { const th = await thumbOf(c.thumb); return th && { ...c, t: th }; }))).filter(Boolean);
-            return cands.length ? { scene, cands } : null;
-        }))).filter(Boolean);
-        const res = await judgeAll(items);
-        let changed = 0;
-        items.forEach(({ scene }, k) => {
-            const r = res[k];
-            const p = r?.pick && r.pick.score >= 4 && !used.has(r.pick.id) ? r.pick : null;
-            if (p) {
-                if (p.id !== scene.assets[0]?.id) changed++;
-                const second = r.second && r.second.score >= 5 && !used.has(r.second.id) && r.second.id !== p.id ? [r.second] : [];
-                scene.assets = [p, ...second, ...scene.assets.filter((a) => a.id !== p.id && a.id !== r.second?.id)].slice(0, 5);
-            } else if (r && !(r.pick?.score >= 4)) {
-                // the model found none of them fitting: CLIP's pick stays only if nothing better exists
-                scene.assets = scene.assets.filter((a) => !used.has(a.id));
-            }
-            if (scene.assets[0]) used.add(scene.assets[0].id);
-        });
-        for (const s of unsure) if (s.assets[0]) used.add(s.assets[0].id);
-        log(`Втори поглед (модел): ${items.length} сцени, сменени ${changed} (${Math.round((Date.now() - t2) / 1000)} с)`);
-    }
-    // 5. a scene no clip fits: a photo (it moves — render.mjs) instead of merging the scene into
-    // its neighbour (that left one clip on screen for too long); one Pixabay photo search each
-    const bare = scenes.filter((s) => !s.assets.length);
-    if (bare.length && keys.pixabay) {
-        let got = 0;
-        await pool(bare, 6, async (s) => {
-            const q = s.queries[0] || s.visual;
-            const l = await pixabay(q, 'photo', keys.pixabay).catch(() => []);
-            const withP = (await Promise.all(l.filter((c) => !used.has(c.id)).slice(0, 20).map(async (c) => { const th = await thumbOf(c.thumb); return th && { ...c, thumbUrl: c.thumb, data: th.data }; }))).filter(Boolean);
-            const ranked = await adjust(s, (await rankByClip(s.visual, withP, log).catch(() => null)) || []);
-            const best = ranked.find((c) => c.clip >= CLIP_OK && !used.has(c.id) && !copyOfChosen(s, c));
-            if (best) { const { data, thumbUrl, ...c } = best; s.assets = [{ ...c, score: Math.round(c.clip * 100) / 10 }]; used.add(c.id); got++; }
-        });
-        log(`Снимки на мястото на липсващи клипове: ${got} от ${bare.length} сцени`);
-    }
-    // 6. the rhythm of clips and photos: a run of stills reads as a slideshow (YouTube does not
-    // monetize slideshows) — never more than two photos in a row, and at most ~50 % photos unless
-    // a photo is clearly the better shot (> 0.03 above the best clip). A swapped scene takes its
-    // best unused clip, if one is close to fitting (≥ 90 % of the threshold).
-    const isPhoto = (s) => s.assets[0]?.kind === 'photo';
-    const clipFor = (s) => [...s.assets.slice(1), ...(s.shortlist || []), ...(s.clips || [])]
-        .filter((c) => c.kind === 'video' && !used.has(c.id) && (c.clip ?? 0) >= CLIP_OK * 0.9 && !copyOfChosen(s, c))
-        .sort((a, b) => (b.clip ?? 0) - (a.clip ?? 0))[0];
-    const toClip = (s, c) => {
-        used.delete(s.assets[0].id);
-        s.assets = [{ ...c, score: Math.round((c.clip ?? 0) * 100) / 10 }, ...s.assets.filter((a) => a.id !== c.id && a.kind === 'video')].slice(0, 5);
-        used.add(c.id);
-    };
-    // the best clip from the whole pool for a scene that has none of its own (CLIP, embeddings cached)
-    const poolClip = async (s) => {
-        const r = (await rankByClip(s.visual, withT.filter((c) => c.kind === 'video' && !used.has(c.id) && !copyOfChosen(s, c)), log).catch(() => null)) || [];
-        const c = r.find((x) => x.clip >= CLIP_OK * 0.8);
-        return c && (({ data, thumbUrl, ...rest }) => rest)(c);
-    };
-    let swappedRun = 0, swappedCap = 0;
-    for (let i = 2; i < scenes.length; i++) {
-        if (!(isPhoto(scenes[i]) && isPhoto(scenes[i - 1]) && isPhoto(scenes[i - 2]))) continue;
-        const c = clipFor(scenes[i]) || await poolClip(scenes[i]);
-        if (c) { toClip(scenes[i], c); swappedRun++; }
-    }
-    const withShot = scenes.filter((s) => s.assets.length);
-    const cap = Math.floor(withShot.length * 0.5);
-    const photos = withShot.filter(isPhoto).map((s) => ({ s, c: clipFor(s) })).filter((x) => x.c)
-        .map((x) => ({ ...x, margin: (x.s.assets[0].clip ?? 0) - (x.c.clip ?? 0) })).sort((a, b) => a.margin - b.margin);
-    for (const x of photos) {
-        if (withShot.filter(isPhoto).length <= cap) break;
-        if (x.margin > 0.03 || !isPhoto(x.s) || used.has(x.c.id)) continue;
-        toClip(x.s, x.c);
-        swappedCap++;
-    }
-    const nPhotos = withShot.filter(isPhoto).length;
-    log(`Ритъм: ${withShot.length - nPhotos} клипа, ${nPhotos} снимки (${Math.round((nPhotos / Math.max(1, withShot.length)) * 100)} %)${swappedRun || swappedCap ? ` — сменени със клип: ${swappedRun} заради 3 снимки подред, ${swappedCap} заради дела` : ''}`);
-    log(`Кадри (бързо): ${scenes.filter((s) => s.assets.length).length} от ${scenes.length} сцени (${Math.round((Date.now() - t) / 1000)} с, ${el()})`);
+    const q = s.queries[0] || s.visual;
+    let l = await searchAll(q, 'video', fk, log, s.field || '', s.era || '');
+    if (l.length < 8 && s.queries[1]) l = [...l, ...(await searchAll(s.queries[1], 'video', fk, log, s.field || '', s.era || ''))];
+    if (s.kind === 'photo') l = [...l, ...(await searchAll(q, 'photo', keys, log, s.field || '', s.era || ''))];
+    const dur = Math.min(s.end - s.start, MAX_SHOT);
+    l = [...new Map(l.filter((c) => c.thumb && (c.kind !== 'video' || !c.duration || c.duration >= dur / 1.6 + 1)).map((c) => [c.id, c])).values()];
+    // (mostly clips: CLIP ranks sharp photos above clips' frames, and the Eye then had few clips to score —
+    // a still-scene keeps two photos)
+    const r = await rank(s, l);
+    const nPhotos = s.kind === 'photo' ? 2 : 1;
+    const clips = r.filter((c) => c.kind === 'video').slice(0, 4 - Math.min(nPhotos, r.filter((c) => c.kind !== 'video').length));
+    return [...clips, ...r.filter((c) => c.kind !== 'video').slice(0, 4 - clips.length)];
 }
-for (const v of historyData.videos || []) if (v.title !== title) for (const k of v.keys || []) pastKeys.add(k);
-if (pastKeys.size) log(`История на кадрите: ${pastKeys.size} кадъра от ${(historyData.videos || []).length} предишни видеа`);
-if (FAST) await fastSelect();
-else {
-    await roundOther();
-    await roundBroad();
-    assign();
+// the retry: the Eye's own search terms (it saw what was missing) in every library, clips then photos
+async function moreCandidates(s, terms, seen) {
+    const qs = [...new Set([...terms, ...s.queries.slice(1)])].slice(0, 3);
+    if (!qs.length) return [];
+    let l = (await Promise.all(qs.map((q, i) => searchAll(q, 'video', i === 0 ? keys : { ...keys, skipStock: true }, log, s.field || '', s.era || '')))).flat();
+    if (l.length < 6) l = [...l, ...(await Promise.all(qs.slice(0, 2).map((q) => searchAll(q, 'photo', keys, log, s.field || '', s.era || '')))).flat()];
+    l = [...new Map(l.filter((c) => c.thumb && !seen.has(c.id)).map((c) => [c.id, c])).values()].slice(0, 30);
+    return (await rank(s, l)).slice(0, 5);
 }
 
-// ---------- 3b. the exact thing: a named person, building, coin, book, event is shown as ITSELF ----------
-// (scripts/video/sources.mjs, entityMedia: Wikidata + the Commons files tied to it). It replaces
-// whatever the search chose for the scene; the search's picks stay as fallbacks. A later scene
-// about the same thing shows its next pictures. A person is named on screen the first time
-// (a lower third: name, who they are, years) — also when no free picture of them exists, so the
-// viewer is never shown a stranger as if it were them.
-const exactOf = new Map();      // scene → its other exact pictures, for its later shots
-// A person with no free picture: the scene must not show ANY person — a stranger on screen while
-// the narrator (and the name super) speaks of her is taken for her (a test put "Gabriele Oettingen"
-// over a stock clip of a young woman). CLIP could not tell (a silhouette at a window and a group of
-// students scored as "no people"), so the vision model looks: only pictures with no person in them
-// (hands at work are fine) stay. None such, or no answer: a dark pause shot (no words on it) — never
-// a wrong face.
-const NO_PEOPLE = `You check pictures for a documentary. The narrator is speaking about a real person of whom no photograph is available, so the picture must not show ANY person who could be taken for them. For each numbered picture answer whether a person is visible: a face, a body, a figure, a silhouette, a crowd, a person in the background or out of focus. Only hands or arms at work (writing, typing) do not count as a person. Leave out also pictures that are pages of text, title pages, tables, letters or forms, and pictures that have nothing to do with the narration. Return only JSON: {"free": [numbers of the good pictures with NO person]}`;
-async function noStranger(s) {
-    // its own candidates, then its neighbours' (the more to choose from, the less often a dark gap)
-    if (s.assets[0]) used.delete(s.assets[0].id);
-    const i = scenes.indexOf(s);
-    const near = [0, -1, 1, -2, 2, -3, 3].map((d) => scenes[i + d]).filter(Boolean);
-    const own = [...new Map(near.flatMap((x) => [...(x === s ? x.assets : x.assets.slice(1)), ...(x.shortlist || []), ...(x.clips || [])])
-        .filter((a) => !a.exact && a.thumb && !used.has(a.id)).map((a) => [a.id, a])).values()].slice(0, 12);
-    const shown = (await Promise.all(own.map(async (a) => { const t = await thumbOf(a.thumb); return t && { a, t }; }))).filter(Boolean);
-    let free = [];
-    if (shown.length) {
-        try {
-            const parts = [{ text: `Narration: "${s.text.slice(0, 300)}"` }];
-            shown.forEach(({ t }, k) => parts.push({ text: `${k + 1}:` }, { inline_data: { mime_type: t.mime, data: t.data } }));
-            const j = (await ask({ task: 'look', system: NO_PEOPLE, parts, json: true, maxTokens: 1024, what: `без хора ${s.idx + 1}` })).json;
-            free = (Array.isArray(j?.free) ? j.free : []).map((n) => shown[Number(n) - 1]?.a).filter((a) => a && !used.has(a.id));
-        } catch (e) { log(`  без хора: ${e.message}`); }
-    }
-    s.assets = free.length ? free.slice(0, 5) : [{ id: `card-${s.idx}`, kind: 'card', exact: true, url: 'card:', source: 'card', score: 9 }];
-    if (s.assets[0]) used.add(s.assets[0].id);
-    s.nameCard = !free.length;
-    s.stranger = true;
-}
-// A person's pictures: only those where they are the ONE person (a portrait, or plainly the only
-// one): a test put "Andrew Carnegie" over a photo of three men, and showed him lost in a crowd —
-// the file names said nothing of it. One request per person; no answer: the main image only.
+// The named thing's own pictures (sources.mjs entityMedia: Wikidata + the Commons files tied to it).
+// A person's: only those where they are the ONE person — a test put "Andrew Carnegie" over a photo of
+// three men; the file names said nothing of it. One request per person; no answer: the main image only.
 const ONE_PERSON = `You check pictures for a documentary. For each numbered picture say whether it shows exactly ONE person clearly as its subject (a portrait, or one person plainly alone in the frame). Pictures with two or more people, a crowd, a group, or where the person is small or hard to make out do not pass; nor one whose file name says it shows someone else (his wife, his son, a namesake) or plainly cannot be them (a woman for a man, a child for a grown man, an era that does not fit). Return only JSON: {"one": [numbers that pass]}`;
 async function onlyThem(items, who) {
     const shown = (await Promise.all(items.slice(0, 10).map(async (c) => { const t = c.thumb ? await thumbOf(c.thumb) : null; return t && { c, t }; }))).filter(Boolean);
@@ -815,223 +550,227 @@ async function onlyThem(items, who) {
         return items.filter((c) => ok.has(c));
     } catch (e) { log(`  портрети (${who}): ${e.message}`); return items.filter((c) => c.main); }
 }
-async function exactPictures() {
+const entities = new Map();     // subject name (lower case) → { label, years, names, items }
+async function entityPictures() {
     const named = scenes.filter((s) => s.subject);
     if (!named.length) return;
     const t = Date.now();
     const subjects = [...new Map(named.map((s) => [s.subject.name.toLowerCase(), s.subject])).values()];
-    const found = new Map();
     const prep = async (sub) => {
         const e = await entityMedia(sub.name, sub.hint, log, sub.type);
-        if (!e?.items.length) { found.set(sub.name.toLowerCase(), e); return; }
-        // the main picture (chosen by the editors) first; the files that only "depict" it (a crowd
-        // where he is one of many, a cartoon) ordered by CLIP against the thing, the weakest left out
+        if (!e?.items.length) { entities.set(sub.name.toLowerCase(), e); return; }
+        // the main picture (chosen by the editors) first; the files that only "depict" it ordered by CLIP
         const main = e.items.filter((c) => c.main);
         const rest = (await Promise.all(e.items.filter((c) => !c.main).map(async (c) => { const th = await thumbOf(c.thumb); return th && { ...c, thumbUrl: c.thumb, data: th.data }; }))).filter(Boolean);
         const ranked = rest.length ? (await rankByClip(`a photograph of ${e.label}, ${e.description}`, rest, log).catch(() => null)) || rest : [];
-        const good = ranked.filter((c) => c.clip == null || c.clip >= CLIP_OK).map(({ data, thumbUrl, clip, ...c }) => c);
-        let items = [...main, ...good];
+        let items = [...main, ...ranked.filter((c) => c.clip == null || c.clip >= CLIP_OK).map(({ data, thumbUrl, clip, ...c }) => c)];
         if (sub.type === 'person' && items.length) items = await onlyThem(items, e.label);
-        // one picture once: another scan or crop of the same photograph is not another picture
+        // one picture once: another scan or crop of the same photograph (for a person, one sitting) is not another
         const mainSeen = await Promise.all(main.map(async (c) => { const th = c.thumb && await thumbOf(c.thumb); return th && { thumbUrl: c.thumb, data: th.data }; }));
         await rankByClip(e.label, mainSeen.filter(Boolean), log).catch(() => null);
-        items = items.filter((c, k) => items.slice(0, k).every((o) => (imageSim(c.thumb, o.thumb) ?? 0) < SAME_PHOTO));
-        found.set(sub.name.toLowerCase(), { ...e, items });
+        const same = sub.type === 'person' ? 0.92 : SAME_PHOTO;
+        items = items.filter((c, k) => items.slice(0, k).every((o) => (imageSim(c.thumb, o.thumb) ?? 0) < same));
+        entities.set(sub.name.toLowerCase(), { ...e, items });
     };
     await pool(subjects, 4, prep);
-    // a thing with no free picture of its own: its maker's portrait (the author of the book), and
-    // its scenes become his — with his name on the screen, over his picture
+    // a thing with no free picture of its own: its maker's portrait (the author of the book)
     const viaMaker = new Map();
-    await pool(subjects.filter((sub) => sub.type !== 'person' && !found.get(sub.name.toLowerCase())?.items?.length && found.get(sub.name.toLowerCase())?.makers?.length), 2, async (sub) => {
-        const m = found.get(sub.name.toLowerCase()).makers[0];
+    await pool(subjects.filter((sub) => sub.type !== 'person' && !entities.get(sub.name.toLowerCase())?.items?.length && entities.get(sub.name.toLowerCase())?.makers?.length), 2, async (sub) => {
+        const m = entities.get(sub.name.toLowerCase()).makers[0];
         const msub = { name: m.en, hint: '', type: 'person', label: m.labels[LANG] || m.en, role: '' };
-        if (!found.has(msub.name.toLowerCase())) await prep(msub);
-        if (found.get(msub.name.toLowerCase())?.items?.length) viaMaker.set(sub.name.toLowerCase(), msub);
+        if (!entities.has(msub.name.toLowerCase())) await prep(msub);
+        if (entities.get(msub.name.toLowerCase())?.items?.length) viaMaker.set(sub.name.toLowerCase(), msub);
     });
     for (const s of named) {
         const msub = viaMaker.get(s.subject.name.toLowerCase());
-        if (msub) { const same = named.find((x) => x.subject.name.toLowerCase() === msub.name.toLowerCase())?.subject; s.subject = same || msub; }
-    }
-    if (viaMaker.size) log(`Без своя снимка — авторът им: ${[...viaMaker.entries()].map(([k, m]) => `${k} → ${m.label}`).join(', ')}`);
-    // a person's name as the viewer should read it: the fullest form the narration uses ("Наполеон
-    // Хил", not the later "Хил"), else the name in the film's language from Wikidata
-    const fullName = (sub) => {
-        const forms = named.filter((x) => x.subject.name.toLowerCase() === sub.name.toLowerCase()).map((x) => x.subject.label || '').sort((a, b) => b.split(/\s+/).length - a.split(/\s+/).length || b.length - a.length);
-        const wd = found.get(sub.name.toLowerCase())?.names?.[LANG];
-        return forms[0] && (forms[0].split(/\s+/).length > 1 || !wd) ? forms[0] : wd || forms[0] || '';
-    };
-    const shownAt = new Map();      // picture → when it was last shown (s)
-    const named1 = new Set();
-    let n = 0;
-    const none = [];
-    for (const s of named) {
-        const e = found.get(s.subject.name.toLowerCase());
-        const list = e?.items || [];
-        // The words on screen always name what the picture shows (the owner's rule): a person's name
-        // only over a picture of that person; over their university, the university's name; with no
-        // picture of them, no name at all.
-        if (list.length && s.subject.type === 'person' && !named1.has(s.subject.name.toLowerCase())) {
-            named1.add(s.subject.name.toLowerCase());
-            const years = /–/.test(e?.years || '') ? e.years : '';
-            const name = fullName(s.subject);
-            if (name) s.label = { name, role: [s.subject.role, years].filter(Boolean).join(' · ') };
-        }
-        // each return of the story to the thing shows another picture of it (the owner's rule), never
-        // the same one again: when all have been shown, it is as if it had none — a person gets their
-        // places or a people-free picture (no stranger, no name), a thing the search's picks
-        const fresh = list.filter((c) => !shownAt.has(c.id));
-        if (!fresh.length) {
-            if (list.length) delete s.label;
-            else none.push(fullName(s.subject) || s.subject.name);
-            // a person with no picture: the places of their work (their university, their employer)
-            // (each place once: a third view of the same university is a repeat, not an idea)
-            const rel = (e?.related || []).filter((x) => !shownAt.has(x.id));
-            if (rel.length) {
-                const c = rel[0];
-                shownAt.set(c.id, s.start);
-                if (s.assets[0]) used.delete(s.assets[0].id);
-                // (no stock behind it: a fallback could show a stranger — the other places, then a name card)
-                const others = rel.filter((x) => x.id !== c.id).slice(0, 1);
-                others.forEach((x) => shownAt.set(x.id, s.start));
-                const place = c.placeLabels?.[LANG] || c.placeLabels?.en || '';
-                if (place && !named1.has(`place:${c.id}`)) { named1.add(`place:${c.id}`); s.label = { name: place, role: '' }; }
-                s.assets = [{ ...c, score: 8, why: `мястото на ${s.subject.label || e.label}` }, ...others.slice(0, 2),
-                    { id: `card-${s.idx}`, kind: 'card', exact: true, url: 'card:', source: 'card', score: 9 }];
-                s.stranger = true;
-                exactOf.set(s, others.slice(0, 2));
-                continue;
-            }
-            if (s.subject.type === 'person') await noStranger(s);
-            continue;
-        }
-        // (as many as the scene has shots — the same count the long-scene split below makes: a picture
-        // kept for a shot that is never made is lost to the later scenes of the same person)
-        const shotsN = s.end - s.start > MAX_SHOT * 1.3 ? Math.ceil((s.end - s.start) / MAX_SHOT) : 1;
-        const mine = fresh.slice(0, shotsN).map((c) => ({ ...c, score: 9, why: `точно: ${e.label}` }));
-        mine.forEach((c) => shownAt.set(c.id, s.start));
-        if (s.assets[0]) used.delete(s.assets[0].id);
-        s.assets = [mine[0], ...s.assets.filter((a) => !a.exact)].slice(0, 5);
-        exactOf.set(s, mine.slice(1));
-        n++;
+        if (msub) s.subject = named.find((x) => x.subject.name.toLowerCase() === msub.name.toLowerCase())?.subject || msub;
     }
     saveEntityStore();
-    if (entityFallbacks.size) log(`Резервен източник (Wikidata не отговори): ${[...entityFallbacks].join(', ')} — от Commons по име или от предишна проверка`);
-    if (entityErrors.size) log(`ВНИМАНИЕ: Wikidata не отговори за ${[...entityErrors].join(', ')} — показани без своя снимка поради грешка, не защото няма`);
-    log(`Точни кадри: ${n} от ${named.length} сцени с конкретен обект (${subjects.length} обекта, ${Math.round((Date.now() - t) / 1000)} с)${none.length ? ` — без свободна снимка: ${[...new Set(none)].join(', ')}` : ''}`);
+    const none = [...new Set(named.filter((s) => !entities.get(s.subject.name.toLowerCase())?.items?.length).map((s) => s.subject.label || s.subject.name))];
+    if (viaMaker.size) log(`Без своя снимка — авторът им: ${[...viaMaker.entries()].map(([k, m]) => `${k} → ${m.label}`).join(', ')}`);
+    if (entityFallbacks.size) log(`Резервен източник (Wikidata не отговори): ${[...entityFallbacks].join(', ')}`);
+    if (entityErrors.size) log(`ВНИМАНИЕ: Wikidata не отговори за ${[...entityErrors].join(', ')} — показани без своя снимка поради грешка`);
+    log(`Точни снимки: ${subjects.length - none.length} от ${subjects.length} обекта (${Math.round((Date.now() - t) / 1000)} с)${none.length ? ` — без свободна снимка: ${none.join(', ')}` : ''}`);
 }
-await exactPictures();
+// a person's name as the viewer should read it: the fullest form the narration uses, else Wikidata's
+const fullName = (sub) => {
+    const forms = scenes.filter((x) => x.subject?.name.toLowerCase() === sub.name.toLowerCase()).map((x) => x.subject.label || '').sort((a, b) => b.split(/\s+/).length - a.split(/\s+/).length || b.length - a.length);
+    const wd = entities.get(sub.name.toLowerCase())?.names?.[LANG];
+    return forms[0] && (forms[0].split(/\s+/).length > 1 || !wd) ? forms[0] : wd || forms[0] || '';
+};
 
-// Reserves: the runners-up of the scene and its neighbours, judged again for THIS scene, in batches
-async function reserves(needs) {
-    // needs: [{ scene, slot }] — scene needs one more verified asset
-    for (let pass = 0; pass < 2 && needs.length; pass++) {
-        const items = [];
-        for (const n of needs) {
-            const i = scenes.indexOf(n.scene);
-            const cands = [];
-            for (const j of [i, i - 1, i + 1, i - 2, i + 2]) for (const c of (scenes[j] ? altsOf.get(scenes[j]) : [])) if (c.t && !used.has(c.id) && !cands.some((x) => x.id === c.id)) cands.push(c);
-            if (cands.length) items.push({ need: n, scene: n.scene, cands: cands.slice(0, SHOW) });
+for (const v of historyData.videos || []) if (v.title !== title) for (const k of v.keys || []) pastKeys.add(k);
+if (pastKeys.size) log(`История на кадрите: ${pastKeys.size} кадъра от ${(historyData.videos || []).length} предишни видеа`);
+{
+    const t = Date.now();
+    await Promise.all([pool(scenes, 12, async (s) => { s.own = await ownCandidates(s); }), entityPictures()]);
+    // each scene of the thing sees other pictures of it (the rotation): its own story returns, its pictures change
+    const turn = new Map();
+    scenes.forEach((s, i) => {
+        const e = s.subject && entities.get(s.subject.name.toLowerCase());
+        let exact = [];
+        if (e?.items?.length) {
+            const k = turn.get(e) || 0;
+            turn.set(e, k + 1);
+            const n = Math.min(3, e.items.length);
+            exact = Array.from({ length: n }, (_, j) => e.items[(k * 2 + j) % e.items.length])
+                .map((c) => ({ ...c, exact: true, person: s.subject.type === 'person' ? s.subject.name.toLowerCase() : null }));
         }
-        const res = await judgeAll(items);
-        const left = [];
-        items.forEach(({ need }, k) => {
-            const p = res[k]?.pick;
-            if (p && p.score >= 4 && !used.has(p.id)) { used.add(p.id); need.got = { ...p, reserve: true }; } else left.push(need);
-        });
-        needs = left;
-    }
+        const near = [scenes[i - 1], scenes[i + 1]].map((x) => x?.own?.[0]).filter(Boolean);
+        s.cands = [...new Map([...exact, ...s.own, ...near].map((c) => [c.id, c])).values()].slice(0, 8);
+    });
+    log(`Събиране: ${scenes.reduce((a, s) => a + s.cands.length, 0)} кандидата за ${scenes.length} сцени (${Math.round((Date.now() - t) / 1000)} с, ${el()})`);
 }
 
-// ---------- 4. the real times, empty scenes, long scenes ----------
+// ---------- 4. THE EYE: the vision model scores every candidate for its line ----------
+// It only scores; the assembly (assemble.mjs) chooses. A scene where nothing reaches the bar searches
+// once more with the Eye's own terms, and those are scored too.
+const OK = 6, KEY_OK = 7;
+const LOOK_SYSTEM = `You score shots for a documentary. For each scene (A, B, C…) you see what the narrator says, what the editor wants to show, and numbered candidates (for a video clip: one frame from it). Score EVERY candidate 0–10 for how well it carries the MEANING of what is said at that moment — the idea the passage develops, its mood and what the picture symbolises to a viewer — not merely an object named in the sentence (when the narrator speaks of the body's hidden regulation, a kitchen scale is a keyword match, not the idea). A picture whose feeling contradicts the passage (cheerful stock smiles over a grave point) is a poor fit. Score 0 for: visible text, subtitles, logos, watermarks or overlays, collages, cartoons or cheap illustrations, title cards, anything that looks AI-generated, a picture from another domain than the film's genre (unless the narration is plainly about it), footage plainly from another time than the given era. A candidate marked EXACT is a verified picture of the real thing the scene names: it fits any line about that thing (7+) unless the line is plainly about something else. When the scene names a real PERSON, any OTHER identifiable person in a candidate (a face, a figure, a silhouette) would be taken for them: score it 0 — hands at work are fine. Scale: 8+ a viewer feels it says what the narrator says; 6–7 it carries the idea; 5 weak but fitting; 4 or less not used. When no candidate reaches 6, give "search": two new English search terms (1–3 words each, what a stock or archive library really holds) for an image that carries the meaning. Return only JSON with one entry per scene letter: {"A": {"scores": [<score of 1>, <score of 2>, …], "search": ["…", "…"]}, "B": {…}}`;
+async function scoreGroup(items) {
+    const L = 'ABCD';
+    const parts = [{ text: `Film: "${title}" — genre: ${GENRE}.` }];
+    items.forEach(({ scene, cands }, n) => {
+        const era = past(scene) ? ` Era: ${scene.era}.` : '';
+        const sub = scene.subject ? ` It names: ${scene.subject.name} (${scene.subject.type}).` : '';
+        parts.push({ text: `\nScene ${L[n]} — narration (${LANG_NAME}): "${scene.text.slice(0, 500)}"\nIntended visual: ${scene.visual}.${era}${sub}` });
+        cands.forEach((c, k) => parts.push({ text: `${L[n]}${k + 1} (${c.kind}${c.exact ? ', EXACT' : ''}):` }, { inline_data: { mime_type: c.t.mime, data: c.t.data } }));
+    });
+    try {
+        const j = (await ask({ task: 'look', system: LOOK_SYSTEM, parts, json: true, maxTokens: 2048, what: `око ${items.map((x) => x.scene.idx + 1).join(', ')}` })).json;
+        return items.map((_, n) => j?.[L[n]] || null);
+    } catch (e) { log(`  око: ${e.message}`); return items.map(() => null); }
+}
+// scenes' candidates without a score yet → scored (c.score); returns each scene's search terms
+async function look(list) {
+    const items = (await Promise.all(list.map(async (scene) => {
+        const cands = (await Promise.all(scene.cands.filter((c) => c.score == null).map(async (c) => { const t = await thumbOf(c.thumb); return t ? { c, t } : null; }))).filter(Boolean);
+        return cands.length ? { scene, cands: cands.map(({ c, t }) => ({ ...c, t })), orig: cands.map((x) => x.c) } : null;
+    }))).filter(Boolean);
+    const groups = [];
+    for (let i = 0; i < items.length; i += 4) groups.push(items.slice(i, i + 4));
+    const terms = new Map();
+    await pool(groups, 6, async (g) => {
+        const res = await scoreGroup(g);
+        g.forEach((it, n) => {
+            const sc = Array.isArray(res[n]?.scores) ? res[n].scores : [];
+            it.orig.forEach((c, k) => { c.score = Number.isFinite(Number(sc[k])) ? Number(sc[k]) : 0; });
+            terms.set(it.scene, (Array.isArray(res[n]?.search) ? res[n].search : []).map(cleanQuery).filter((q) => q.length > 1).slice(0, 2));
+        });
+    });
+    for (const s of list) s.cands = s.cands.filter((c) => c.score != null);
+    return terms;
+}
+{
+    const t = Date.now();
+    const terms = await look(scenes);
+    const best = (s) => Math.max(0, ...s.cands.map((c) => c.score));
+    const again = scenes.filter((s) => best(s) < (keyMoment(s) ? KEY_OK : OK));
+    await pool(again, 8, async (s) => {
+        const more = await moreCandidates(s, terms.get(s) || [], new Set(s.cands.map((c) => c.id)));
+        s.cands.push(...more);
+    });
+    if (again.length) await look(again);
+    const fit = scenes.filter((s) => best(s) >= OK).length;
+    log(`Око: ${scenes.length} сцени — с подходящ кадър (≥ ${OK}) ${fit}, второ търсене ${again.length} (помогна на ${again.filter((s) => best(s) >= OK).length}); ${Math.round((Date.now() - t) / 1000)} с`);
+}
+
+// ---------- 5. THE ASSEMBLY: the whole film at once, by the scores (assemble.mjs, no model) ----------
 await voiceDone;
 scenes.forEach(timeScene);
-// a scene with no picture: a reserve, else it merges into its neighbour
+const { assemble } = await import('./assemble.mjs');
+const forAssembly = scenes.map((s) => ({
+    start: s.start, end: s.end, key: keyMoment(s), subject: s.subject || null,
+    starts: sentences.slice(s.from + 1, s.to + 1).map((x) => x.start),
+    cands: s.cands.map((c) => ({ ...c, past: pastKeys.has(assetKey(c)) })),
+}));
+// what the Eye scored, for a look at any choice (and the assembly, tried again on it)
+writeFileSync(join(OUT, 'eye.json'), JSON.stringify(forAssembly.map((s, i) => ({ ...s, text: scenes[i].text, visual: scenes[i].visual,
+    cands: s.cands.map((c) => ({ id: c.id, kind: c.kind, score: c.score, exact: !!c.exact, person: c.person || null, thumb: c.thumb, page: c.page, source: c.source, duration: c.duration || 0, past: c.past })) }))));
+const built = assemble(forAssembly, { sim: (a, b) => imageSim(a.thumb, b.thumb) });
+if (!built.shots.length) throw new Error('Не намерих нито един кадър — проверете ключовете и мрежата.');
+const shots = built.shots.map((p) => {
+    const s = scenes[p.scene];
+    const at = sentences.find((x) => Math.abs(x.start - p.start) < 0.05);
+    return { ...s, start: p.start, end: p.end, assets: [p.asset, ...p.alts].map((a) => ({ ...a, ok: true })), weak: p.weak, paraStart: !!at?.paraStart, label: null };
+});
+// a person's name on screen the first time their own picture is shown (never over anything else)
 {
-    const needs = scenes.filter((s) => !s.assets.length).map((scene) => ({ scene }));
-    if (!FAST) await reserves(needs);
-    for (const n of needs) if (n.got) n.scene.assets = [n.got];
-}
-if (!scenes.some((s) => s.assets.length)) throw new Error('Не намерих нито един кадър — проверете ключовете и мрежата.');
-for (let i = 0; i < scenes.length; i++) {
-    if (scenes[i].assets.length) continue;
-    const j = i > 0 ? i - 1 : i + 1;
-    const [lo, hi] = j < i ? [scenes[j], scenes[i]] : [scenes[i], scenes[j]];
-    scenes[j] = { ...scenes[j], from: lo.from, to: hi.to, start: lo.start, end: hi.end, text: `${lo.text} ${hi.text}` };
-    altsOf.set(scenes[j], [...(altsOf.get(lo) || []), ...(altsOf.get(hi) || [])]);
-    scenes.splice(i, 1);
-    i = Math.max(-1, Math.min(i, j) - 1);
-}
-// long scenes: several shots, the extra ones verified reserves (all asked at once)
-const extra = [];
-for (const s of scenes) {
-    const n = s.end - s.start > MAX_SHOT * 1.3 ? Math.ceil((s.end - s.start) / MAX_SHOT) : 1;
-    for (let k = 1; k < n; k++) extra.push({ scene: s, k });
-}
-// (fast mode: the scene's own other shots — it keeps five — not moments of one clip cut again,
-// which showed the same footage over and over)
-for (const x of extra) { const rest = exactOf.get(x.scene); if (rest?.length) x.got = rest.shift(); }
-// a person's scene with no picture of her: no reserves from the neighbours (they may show people) —
-// its own people-free pictures only
-for (let i = extra.length - 1; i >= 0; i--) if (extra[i].scene.stranger && !extra[i].got) {
-    const own = extra[i].scene.assets.filter((a) => a.kind !== 'card');
-    const k = extra.filter((x, j) => j < i && x.scene === extra[i].scene).length + 1;
-    if (own[k]) extra[i].got = own[k]; else extra.splice(i, 1);
-}
-if (!FAST) await reserves(extra.filter((x) => !x.got));
-else {
-    // each extra shot: the next of the scene's own shots that is not a near copy of one it already shows
-    const shown = new Map();
-    for (const x of extra) {
-        const have = shown.get(x.scene) || [x.scene.assets[0]].filter(Boolean);
-        if (x.got) { have.push(x.got); shown.set(x.scene, have); continue; }
-        // after a photo, a clip if the scene has one (never a run of stills)
-        const order = have[have.length - 1]?.kind === 'photo' ? [...x.scene.assets].sort((p, q) => (p.kind === 'video' ? 0 : 1) - (q.kind === 'video' ? 0 : 1)) : x.scene.assets;
-        const alt = order.find((a) => !have.includes(a) && have.every((h) => (imageSim(a.thumb, h.thumb) ?? 0) <= 0.86));
-        if (alt) { x.got = alt; have.push(alt); }
-        shown.set(x.scene, have);
+    const named = new Set();
+    for (const sh of shots) {
+        const a = sh.assets[0];
+        if (!a.exact || !a.person || named.has(a.person) || !sh.subject) continue;
+        named.add(a.person);
+        const e = entities.get(a.person);
+        const years = /–/.test(e?.years || '') ? e.years : '';
+        const name = fullName(sh.subject);
+        if (name) sh.label = { name, role: [sh.subject.role, years].filter(Boolean).join(' · ') };
     }
 }
-const shots = [];
-for (const s of scenes) {
-    const got = extra.filter((x) => x.scene === s && x.got).map((x) => [x.got]);
-    // the first shot does not fall back to a picture that a later shot of the scene shows
-    const later = new Set(got.map((g) => g[0].id));
-    const sets = [got.length ? s.assets.filter((a, k) => k === 0 || !later.has(a.id)) : s.assets, ...got];
-    const dur = s.end - s.start;
-    const cuts = [s.start];
-    const starts = sentences.slice(s.from + 1, s.to + 1).map((x) => x.start);
-    for (let k = 1; k < sets.length; k++) {
-        const ideal = s.start + (dur * k) / sets.length;
-        const near = starts.filter((t) => t > cuts[k - 1] + 3 && t < s.end - 3).sort((a, b) => Math.abs(a - ideal) - Math.abs(b - ideal))[0];
-        cuts.push(near != null && Math.abs(near - ideal) < 3 ? near : ideal);
-    }
-    cuts.push(s.end);
-    sets.forEach((assets, k) => shots.push({ ...s, start: cuts[k], end: cuts[k + 1], assets, paraStart: k === 0 && sentences[s.from].paraStart, label: k === 0 ? s.label || null : null }));
+{
+    const photos = shots.filter((sh) => sh.assets[0].kind === 'photo').length;
+    log(`Подреждане: ${shots.length} кадъра (${shots.length - photos} клипа, ${photos} снимки, ${Math.round((photos / shots.length) * 100)} %), точни ${shots.filter((sh) => sh.assets[0].exact).length}, със скромна оценка 5: ${built.log.weak}, от съседна сцена: ${built.log.borrowed || 0}, слети празни места: ${built.log.merged}`);
 }
 
-// The pauses for thought: a cut exactly where the voice comes back (the voice stops on the key line,
-// the picture of that line holds through the silence — render.mjs beatFilter). Accent: a clean cut at
-// the voice's return. Reflection: the held picture fades out and the next one rises from black ~0.7 s
-// before the voice (it leads into the new thought). A shot that runs on past the pause is split there;
-// its second half takes another picture of its scene (the no-repeat pass below finds one).
+// The pauses for thought: a cut exactly where the voice comes back (render.mjs beatFilter). A pause
+// freezes only a picture worthy of it — the exact thing, or one scored ≥ KEY_OK for its line;
+// otherwise the voice's silence passes over the moving picture.
 {
+    let weak = 0;
+    sentences.forEach((x, i) => {
+        if (!x.pause || i + 1 >= sentences.length) return;
+        const stop = sentences[i + 1].start - x.pause - 0.1;
+        const a = shots.find((sh) => sh.start <= stop + 0.05 && sh.end > stop)?.assets[0];
+        if (a && !a.exact && (a.score ?? 0) < KEY_OK) { x.skipped = x.pause; x.pause = 0; weak++; }
+    });
+    if (weak) log(`Паузи без застиване: ${weak} (кадърът под ключовата мисъл не е достатъчно силен)`);
     const n = placeBeats(shots, sentences);
-    const skipped = sentences.filter((x) => x.skipped).length;
-    if (skipped) log(`Паузи без ефект в картината: ${skipped} (в последния кадър, без друга картина за след нея)`);
     if (n) log(`Паузи в картината: ${n} (${sentences.filter((x) => x.pause).map((x) => (x.pauseStyle === 'accent' ? 'акцент' : 'размисъл')).join(', ')})`);
 }
-
-// No picture twice in one film: a repeat looks like a mistake (a test showed the same blood-pressure
-// monitor in two shots in a row, the same clip again a minute later). Each shot takes the first of
-// its own pictures not shown yet, else an unused one of its scene's other candidates. Only the exact
-// thing may come back (the same portrait when the story returns to that person) and a name card.
+// the safety net after the pauses' splits: no picture twice, the history's share (edit.mjs)
 {
     const r = noRepeat(shots, { pastKeys, share: PAST_SHARE });
     if (r.moved || r.left) log(`Без повторения: сменени ${r.moved} кадъра${r.left ? `, ${r.left} без друг избор` : ''}`);
-    const runs = breakStillRuns(shots, { pastKeys });
-    if (runs) log(`Ритъм: ${runs} снимки сменени с клип (три снимки подред)`);
-    if (pastKeys.size) log(`От предишни видеа: ${r.fromPast} от ${r.stock} стокови кадъра (${Math.round((r.fromPast / Math.max(1, r.stock)) * 100)} %, таван ${Math.round(PAST_SHARE * 100)} %), сменени ${r.pastMoved}`);
+    if (pastKeys.size) log(`От предишни видеа: ${r.fromPast} от ${r.stock} стокови кадъра (${Math.round((r.fromPast / Math.max(1, r.stock)) * 100)} %, таван ${Math.round(PAST_SHARE * 100)} %)`);
 }
+// ---------- THE CRITIC: the whole film, shot by shot in its order, judged as a viewer sees it ----------
+// The Eye judged each picture for its own line; the critic sees them one after another with the story:
+// a picture that repeats the one before, breaks the mood, or says nothing at a strong moment. It only
+// measures (it changes nothing): the film's quality (plan.quality; check-plan.mjs stops a film below
+// the bar, video/CONCEPT.md).
+const CRITIC = `You are the critic of a documentary before it is released. You see its shots in order, each with the line the narrator says over it. Score every shot 0–10 for how well the picture serves the film AT THAT MOMENT: it shows the meaning of the line (not a keyword in it), it fits the story's mood, it is not a near repeat of the shot before, and a strong moment (marked KEY: the opening, a line before a pause, the end) has a strong, telling image. 8+ a viewer feels it is exactly right; 6–7 good; 5 weak but acceptable; 4 or less a viewer would find it random, wrong or repetitive. Be strict and honest — the film is not released below the bar. Return only JSON: {"scores": [{"n": <shot number>, "score": <0-10>, "why": "<short, only when ≤ 5>"}]}`;
+async function critic() {
+    const t = Date.now();
+    const list = shots.map((sh, n) => ({ sh, n: n + 1 })).filter(({ sh }) => sh.assets[0]?.thumb);
+    const groups = [];
+    for (let i = 0; i < list.length; i += 24) groups.push(list.slice(i, i + 24));
+    const lineOf = (sh) => sentences.filter((x) => x.start < sh.end - 0.05 && sentEnd(sentences.indexOf(x)) > sh.start + 0.05).map((x) => x.text).join(' ').slice(0, 260);
+    const keyShot = (sh) => sh.start < 12 || sh.end > total - 10 || !!sh.beat;
+    await pool(groups, 3, async (g) => {
+        const parts = [{ text: `Film: "${title}" (${LANG_NAME}, ${GENRE}). Shots ${g[0].n}–${g[g.length - 1].n} of ${shots.length}.` }];
+        for (const { sh, n } of g) {
+            const th = await thumbOf(sh.assets[0].thumb);
+            if (!th) continue;
+            parts.push({ text: `\n${n}${keyShot(sh) ? ' (KEY)' : ''} — ${(sh.end - sh.start).toFixed(0)} s, ${sh.assets[0].kind}: "${lineOf(sh)}"` }, { inline_data: { mime_type: th.mime, data: th.data } });
+        }
+        try {
+            const j = (await ask({ task: 'look', system: CRITIC, parts, json: true, maxTokens: 4096, what: `критик ${g[0].n}–${g[g.length - 1].n}` })).json;
+            for (const x of Array.isArray(j?.scores) ? j.scores : []) {
+                const sh = shots[Number(x.n) - 1];
+                if (sh && Number.isFinite(Number(x.score))) { sh.critic = Number(x.score); sh.criticWhy = String(x.why || '').slice(0, 160); }
+            }
+        } catch (e) { log(`  критик: ${e.message}`); }
+    });
+    const sc = shots.map((sh) => sh.critic).filter((x) => Number.isFinite(x));
+    const avg = sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : null;
+    const low = sc.filter((x) => x <= 4).length;
+    quality = { avg: avg == null ? null : Math.round(avg * 10) / 10, low, judged: sc.length, shots: shots.length };
+    log(`Критик (само мярка): средно ${quality.avg ?? '—'} от 10, слаби (≤ 4) ${low} от ${sc.length} (${Math.round((Date.now() - t) / 1000)} с)`);
+    for (const sh of shots) if (sh.critic <= 4) log(`  слаб ${Math.floor(sh.start / 60)}:${String(Math.floor(sh.start % 60)).padStart(2, '0')} (${sh.critic}): ${sh.criticWhy}`);
+}
+let quality = null;
+await critic();
+
 // this film's stock pictures join the history (not for a footage check: nothing is published)
 if (HISTORY_FILE && opt.stage !== 'footage') {
     const keys = [...new Set(shots.flatMap((sh) => sh.assets.slice(0, 1)).filter((a) => !a.exact).map(assetKey).filter(Boolean))];
@@ -1047,6 +786,7 @@ shots.forEach((s, i) => { s.frames = Math.max(2, (i === shots.length - 1 ? fr(to
 shots.forEach((s, i) => { s.dipIn = i > 0 && s.paraStart && !s.lead && !shots[i - 1].beat; if (i > 0 && s.dipIn) shots[i - 1].dipOut = true; });
 // a shot as the plan (and the rule check, check-plan.mjs) has it
 const planShot = (s, keep) => ({ start: s.start, end: s.end, frames: s.frames, dipIn: !!s.dipIn, dipOut: !!s.dipOut, visual: s.visual, label: s.label || null,
+    ...(Number.isFinite(s.critic) ? { critic: s.critic } : {}),
     ...(s.beat ? { beat: { style: s.beat.style, at: Math.round((s.beat.stop - s.start) * 100) / 100, text: s.beat.text } } : {}), ...(s.lead ? { lead: Math.round(s.lead * 100) / 100 } : {}),
     assets: s.assets.filter((a) => a.url || a.resolve || a.kind === 'card').map(keep) });
 const planSentences = () => sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i), para: !!s.paraStart, pause: s.pause || 0 }));
@@ -1082,12 +822,17 @@ if (FOOTAGE_ONLY) {
     (await import('node:fs')).rmSync(dir, { recursive: true, force: true });
     writeFileSync(join(OUT, 'scenes.json'), JSON.stringify(shots.map((s) => ({ start: s.start, end: s.end, text: s.text, visual: s.visual, subject: s.subject || null, label: s.label || null, assets: s.assets.slice(0, 3).map((a) => ({ kind: a.kind, page: a.page, thumb: a.thumb, source: a.source, exact: !!a.exact })) })), null, 2));
     // the draft plan (estimated times: no voice) — for the rule check (check-plan.mjs draft.json)
-    writeFileSync(join(OUT, 'draft.json'), JSON.stringify({ title, total, draft: true, sentences: planSentences(), shots: shots.map((s) => planShot(s, (a) => ({ kind: a.kind, url: a.url || (a.resolve ? 'resolve:' : ''), page: a.page, exact: !!a.exact }))) }));
+    writeFileSync(join(OUT, 'draft.json'), JSON.stringify({ title, total, draft: true, quality, sentences: planSentences(), shots: shots.map((s) => planShot(s, (a) => ({ kind: a.kind, url: a.url || (a.resolve ? 'resolve:' : ''), page: a.page, exact: !!a.exact, ok: !!a.ok, score: a.score }))) }));
     log(`Проверка на кадрите: ${shots.length} кадъра, ${shots.filter((s) => s.assets[0]?.exact).length} точни → ${OUT}/footage-*.jpg`);
     writeCost(OUT);
     process.exit(0);
 }
 
+// the Unsplash photos the film shows are reported to Unsplash (their API guidelines)
+if (keys.unsplash) {
+    const { trackUnsplash } = await import('./sources.mjs');
+    await pool(shots.map((sh) => sh.assets[0]).filter((a) => a?.track), 4, (a) => trackUnsplash(a, keys.unsplash));
+}
 // ---------- 5. the plan, captions; then rendering ----------
 // URLs that need one more request (NASA, ESA/ESO) are resolved now: the plan is plain JSON
 await pool(shots.flatMap((s) => s.assets), 12, async (a) => {
@@ -1102,11 +847,11 @@ const intro = paras.find((p) => p.length > 120) || paras[0];
 // The publishing package: chapters, A/B titles, thumbnail texts, pinned comment, poll, Shorts
 const { makePackage } = await import('./package.mjs');
 const pack = await makePackage({ sentences: sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i) })), total, title, lang: LANG, generate, parseJson, apiKey: KEY, log });
-const keep = (a) => ({ kind: a.kind, url: a.url, duration: a.duration || 0, source: a.source, page: a.page, author: a.author, license: a.license, score: a.score, why: a.why, reserve: !!a.reserve, broad: !!a.broad, exact: !!a.exact, ...(a.label ? { label: a.label } : {}) });
+const keep = (a) => ({ kind: a.kind, url: a.url, duration: a.duration || 0, source: a.source, page: a.page, author: a.author, license: a.license, score: a.score, why: a.why, ok: !!a.ok, exact: !!a.exact, ...(a.label ? { label: a.label } : {}) });
 const plan = {
     category: CATEGORY, lang: LANG, source, voice: gemini.voice, style: gemini.style, sources, package: pack,
     sentences: planSentences(),
-    res: 1080, crf: FAST ? 22 : 21, mode: FAST ? 'fast' : 'quality',
+    res: 1080, crf: 22, quality,
     title, total, intro: `${intro.slice(0, 400)}${intro.length > 400 ? '…' : ''}`, burnSubtitles: !!opt['burn-subtitles'],
     shots: shots.map((s) => planShot(s, keep)).map((s) => ({ ...s, assets: s.assets.filter((a) => a.url) })),
 };

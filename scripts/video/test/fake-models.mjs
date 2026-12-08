@@ -1,0 +1,49 @@
+// Stand-in answers for the models, so the whole footage stage can run free (with a recorded cassette
+// for the searches): it proves the code path works — no crash, every link reached, the rule check on
+// its draft — before a paid check. It says nothing of the pictures' quality.
+//   LLM_FAKE=1 REPLAY=replay REPLAY_DIR=<cassette> REPLAY_LIVE_FREE=1 node --import ./scripts/video/test/replay.mjs \
+//     scripts/video/make-video.mjs <text> --stage footage --no-review --out <dir> …
+const textOf = (prompt, parts) => [prompt, ...(parts || []).map((p) => p.text || '')].join('\n');
+
+export function fakeAnswer({ task, system = '', prompt = '', parts = null }) {
+    const all = textOf(prompt, parts);
+    if (task === 'scenes') {
+        const m = all.match(/Sentences (\d+)–(\d+)/);
+        const [a, b] = m ? [Number(m[1]), Number(m[2])] : [0, 0];
+        const terms = ['laboratory scientist', 'doctor patient', 'city street crowd', 'microscope cells', 'cigarette smoke', 'hospital corridor'];
+        const scenes = [];
+        for (let i = a; i <= b; i += 2) scenes.push({ from: i, to: Math.min(b, i + 1), visual: 'a scientist working in a laboratory', queries: [terms[i % 6], terms[(i + 1) % 6], terms[(i + 2) % 6]], kind: 'video', field: 'medicine', era: 'any', subject: null });
+        return { genre: 'health', broad: ['laboratory scientist', 'hospital'], scenes };
+    }
+    if (/exactly ONE person/.test(system)) return { one: [1, 2] };
+    if (/must not show ANY person/.test(system)) return { free: [1, 2] };
+    if (/critic of a documentary/.test(system)) {
+        const ns = [...all.matchAll(/\n(\d+)(?: \(KEY\))? —/g)].map((x) => Number(x[1]));
+        return { scores: ns.map((n) => ({ n, score: n % 9 === 0 ? 4 : 7, why: n % 9 === 0 ? 'fake: weak' : '' })) };
+    }
+    // the Eye: every candidate of every scene scored; every third scene finds nothing at first
+    const letters = [...new Set([...all.matchAll(/\nScene ([A-H]) —/g)].map((x) => x[1]))];
+    const out = {};
+    letters.forEach((L, k) => {
+        const n = [...all.matchAll(new RegExp(`\\n${L}(\\d+) \\(`, 'g'))].length;
+        const weak = k % 3 === 2 && !/EXACT/.test(all);
+        out[L] = { scores: Array.from({ length: n }, (_, j) => (weak ? 4 : Math.max(3, 8 - j))), search: weak ? ['hospital corridor', 'doctor patient'] : [] };
+    });
+    return out;
+}
+
+// A stand-in voice (LLM_FAKE): each sentence a tone as long as its words (~14 characters a second),
+// 0.45 s between sentences with a short "breath" before the next, 0.3 s of quiet at both ends — so
+// the voice stage (alignment, pauses, the file) runs free.
+export async function fakeNarrate(blocks, { gemini } = {}) {
+    const R = 24000;
+    const out = [];
+    const tone = (sec, amp) => { for (let i = 0, n = Math.round(sec * R); i < n; i++) out.push(Math.round(amp * Math.sin(i / 3))); };
+    for (const b of blocks) {
+        tone(0.3, 0);
+        const ss = String(b).split(/(?<=[.!?…])\s+/).filter((x) => x.trim());
+        ss.forEach((x, k) => { tone(Math.max(0.6, x.length / 14), 8000); if (k < ss.length - 1) { tone(0.3, 0); tone(0.1, 900); tone(0.05, 0); } });
+        tone(0.3, 0);
+    }
+    return { pcm: Int16Array.from(out), fake: !!gemini };
+}

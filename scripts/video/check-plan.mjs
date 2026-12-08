@@ -11,6 +11,8 @@ import { pathToFileURL } from 'node:url';
 import { assetKey } from './edit.mjs';
 
 const FPS = 25;
+// the bar a film must pass (the critic's scores 0–10): its average, and the share of weak shots (≤ 4)
+export const QUALITY = { avg: 6, low: 0.1 };
 const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 export function checkPlan({ plan = null, scenes = null, history = null }) {
@@ -102,6 +104,17 @@ export function checkPlan({ plan = null, scenes = null, history = null }) {
     });
     const cards = shots.filter((s) => first(s)?.kind === 'card').length;
     if (cards > Math.max(2, shots.length * 0.05)) warn(null, `${cards} тъмни карти от ${shots.length} кадъра`);
+    shots.forEach((s) => { const a = first(s); if (a?.kind === 'photo' && s.end - s.start > 8.5) warn(s.start, `снимка ${Math.round(s.end - s.start)} с (до ~7 с)`); });
+
+    // 7. the quality bar (video/CONCEPT.md): only pictures the Eye approved for their line, and the
+    //    critic's verdict on the whole film — below the bar the film is not made (a plan with a measure)
+    if (plan?.quality) {
+        shots.forEach((s) => { const a = first(s); if (a && !a.exact && a.kind !== 'card' && !a.ok) err(s.start, 'кадър, който моделът не е одобрил за изречението си'); });
+        const q = plan.quality;
+        if (q.avg != null && q.avg < QUALITY.avg) err(null, `критикът: средно ${q.avg} от 10 (прагът е ${QUALITY.avg})`);
+        if (q.judged && q.low / q.judged > QUALITY.low) err(null, `критикът: ${q.low} слаби кадъра от ${q.judged} (над ${Math.round(QUALITY.low * 100)} %)`);
+        if (q.avg == null) warn(null, 'критикът не даде оценка');
+    }
     return { errors, warnings };
 }
 

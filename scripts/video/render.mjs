@@ -41,10 +41,10 @@ const GRADE = 'eq=contrast=1.03:saturation=0.96';
 // JPEG) came out with different colour parameters, and the joined film changed them mid-stream —
 // phone and browser players froze the picture there (the sound went on). Converted to BT.709 TV range.
 const NORM = 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p';
-// Photo moves: eased (slow start and end, P = smoothstep of the shot's progress), and larger the
-// longer the photo stays (a still frame holds attention only while it moves) — push in and pull
-// out toward points off the centre, pans, diagonals, a rise. ZA = the zoom range of the shot.
-const P = '(on/FR)*(on/FR)*(3-2*(on/FR))';
+// Photo moves: steady from the first frame to the last (the owner: a photo must never look frozen —
+// an eased move stood almost still at its start and end), and larger the longer the photo stays —
+// push in and pull out toward points off the centre, pans, diagonals, a rise. ZA = the zoom range.
+const P = '(on/FR)';
 const MOVES = [
     [`1+ZA*${P}`, 'iw/2-(iw/zoom/2)', 'ih/2-(ih/zoom/2)'],                                  // push in, centre
     [`1+ZA-ZA*${P}`, 'iw/2-(iw/zoom/2)', 'ih/2-(ih/zoom/2)'],                               // pull out
@@ -302,7 +302,8 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null
         // The exact thing (a portrait, a coin, a stele — often upright or square) is shown WHOLE:
         // over a blurred, darkened copy of itself, with a slow push in — cropping it to 16:9 cut off
         // heads and inscriptions. Other photos fill the frame.
-        const za = (shot.exact ? Math.min(0.08, 0.04 + 0.004 * (frames / FPS)) : Math.min(0.2, 0.1 + 0.01 * (frames / FPS))).toFixed(3);
+        // (a portrait moves too — slower, it is shown whole — ~10–14 %; other photos ~16–26 %)
+        const za = (shot.exact ? Math.min(0.14, 0.09 + 0.008 * (frames / FPS)) : Math.min(0.26, 0.14 + 0.02 * (frames / FPS))).toFixed(3);
         // (a pause for thought: the move comes to rest on the last word and the photo holds still)
         const stopAt = beat ? Math.round(beat.at * FPS) : 0;
         const [z, x, y] = (shot.exact ? MOVES[0] : MOVES[i % MOVES.length]).map((e) => e.replace(/on\/FR/g, stopAt ? `min(on,${stopAt})/${stopAt}` : 'on/FR').replace(/FR/g, String(frames)).replace(/ZA/g, za));
