@@ -670,7 +670,7 @@ async function fastSelect() {
         } else again.push({ s, search: r?.search || [], ok });
     }
     // the second search: the model's own terms first, then the director's others; all libraries
-    let found = 0, more = 0;
+    let found = 0, more = 0, plain = 0;
     if (again.length) {
         await pool(again, 8, async (x) => {
             const qs = [...new Set([...x.search, ...x.s.queries.slice(1)])].slice(0, 3);
@@ -693,14 +693,20 @@ async function fastSelect() {
             // (a key moment with no picture worthy of it keeps its best approved one; its pause then has
             // no freeze — the rule at the pauses)
             const best = uniq([...got, ...x.ok]).filter((c) => !used.has(c.id)).sort((p, q) => q.score - p.score);
-            if (best[0]) { x.s.assets = best.slice(0, 3); x.s.assets.forEach((c) => used.add(c.id)); found++; }
+            if (best[0]) { x.s.assets = best.slice(0, 3); x.s.assets.forEach((c) => used.add(c.id)); found++; continue; }
+            // still nothing: an ordinary scene (not a key moment) takes the model's best pick if it scored
+            // 5 ("weak but fitting") — a check gave 12 of 46 scenes away and stretched one clip to 37 s,
+            // worse than a plain picture; the critic still judges it
+            if (keyMoment(x.s)) continue;
+            const weak = [second.get(x.s)?.pick, first.get(x.s)?.pick].filter((c) => c && c.score >= OK - 1 && !used.has(c.id) && !copyOfChosen(x.s, c)).sort((p, q) => q.score - p.score)[0];
+            if (weak) { x.s.assets = [{ ...weak, ok: true }]; used.add(weak.id); plain++; }
         }
     }
     // the approved ones only stand in for each other (pauses, repeats, long scenes): nothing unseen
     for (const s of scenes) { s.shortlist = s.assets.slice(1); s.clips = []; }
     const none = scenes.filter((s) => !s.assets.length).length;
     const nPhotos = scenes.filter((s) => s.assets[0]?.kind === 'photo').length;
-    log(`Око (модел): ${scenes.length} сцени — одобрени ${scenes.length - none}${again.length ? ` (${found} след второ търсене; ${more} дълги сцени с още кадри)` : ''}, без одобрен кадър ${none} (времето им отива при съседа); ${nPhotos} снимки (${Math.round((nPhotos / Math.max(1, scenes.length - none)) * 100)} %), ${Math.round((Date.now() - t2) / 1000)} с`);
+    log(`Око (модел): ${scenes.length} сцени — одобрени ${scenes.length - none}${again.length ? ` (${found} след второ търсене; ${more} дълги сцени с още кадри; ${plain} с оценка 5)` : ''}, без одобрен кадър ${none} (времето им отива при съседа); ${nPhotos} снимки (${Math.round((nPhotos / Math.max(1, scenes.length - none)) * 100)} %), ${Math.round((Date.now() - t2) / 1000)} с`);
     log(`Кадри (бързо): ${scenes.filter((s) => s.assets.length).length} от ${scenes.length} сцени (${Math.round((Date.now() - t) / 1000)} с, ${el()})`);
 }
 for (const v of historyData.videos || []) if (v.title !== title) for (const k of v.keys || []) pastKeys.add(k);
@@ -808,9 +814,18 @@ async function exactPictures() {
     const named1 = new Set();
     let n = 0;
     const none = [];
+    let lastExact = null;           // { name, scene } of the picture of a person just shown
     for (const s of named) {
         const e = found.get(s.subject.name.toLowerCase());
         const list = e?.items || [];
+        // the story stays on the same person in the next scene: a portrait again, then again, is a slide
+        // show (a check: four of Carnegie in 40 s, the molten steel and his letters lost). The scene
+        // shows its own approved picture instead, if it has no one in it (no stranger as him)
+        const nm = s.subject.name.toLowerCase();
+        if (s.subject.type === 'person' && lastExact?.name === nm && scenes.indexOf(lastExact.scene) === scenes.indexOf(s) - 1 && s.assets[0] && !s.assets[0].exact) {
+            await noStranger(s);
+            if (s.assets.length) { lastExact = null; continue; }
+        }
         // The words on screen always name what the picture shows (the owner's rule): a person's name
         // only over a picture of that person; over their university, the university's name; with no
         // picture of them, no name at all.
@@ -855,6 +870,7 @@ async function exactPictures() {
         if (s.assets[0]) used.delete(s.assets[0].id);
         s.assets = [mine[0], ...s.assets.filter((a) => !a.exact)].slice(0, 5);
         exactOf.set(s, mine.slice(1));
+        if (s.subject.type === 'person') lastExact = { name: nm, scene: s };
         n++;
     }
     saveEntityStore();
@@ -872,14 +888,16 @@ scenes.forEach(timeScene);
 // stood 20–26 s in a dry run
 if (!scenes.some((s) => s.assets.length)) throw new Error('Не намерих нито един кадър — проверете ключовете и мрежата.');
 {
-    const clip = (s) => s?.assets[0]?.kind === 'video';
+    // (a clip takes the whole gap only while it stays ≤ 2 shots long: one clip of 28–37 s was a still life)
+    const clip = (s, gap) => s?.assets[0]?.kind === 'video' && (s.end - s.start) + gap <= MAX_SHOT * 2;
     const grow = (into, from, to) => { into.from = Math.min(into.from, from); into.to = Math.max(into.to, to); timeScene(into); };
     for (let i = 0; i < scenes.length; i++) {
         const s = scenes[i];
         if (s.assets.length) continue;
         const prev = scenes[i - 1], next = scenes[i + 1];
-        if (clip(prev) || !next) grow(prev, s.from, s.to);
-        else if (clip(next) || !prev) grow(next, s.from, s.to);
+        const gap = s.end - s.start;
+        if (clip(prev, gap) || !next) grow(prev, s.from, s.to);
+        else if (clip(next, gap) || !prev) grow(next, s.from, s.to);
         else if (s.to > s.from) { const mid = Math.floor((s.from + s.to) / 2); grow(prev, s.from, mid); grow(next, mid + 1, s.to); }
         else grow(prev, s.from, s.to);
         scenes.splice(i, 1);
