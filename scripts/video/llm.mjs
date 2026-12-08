@@ -160,7 +160,9 @@ function parseLoose(text) {
 // a model that answers with broken JSON counts as a failure and the next provider is asked.
 export async function ask({ task, system, prompt = '', parts = null, json = false, maxTokens = 8192, what = '' }) {
     // (a free dry run of the whole path: stand-in answers, no model is asked — test/fake-models.mjs)
-    if (env.LLM_FAKE) {
+    // LLM_FAKE=1: every answer made up; LLM_FAKE=look: only the picture checks (the rest replays from a
+    // cassette — the real scenes of a recorded run, with a new Eye tried for free)
+    if (env.LLM_FAKE && (env.LLM_FAKE !== 'look' || task === 'look')) {
         const { fakeAnswer } = await import('./test/fake-models.mjs');
         const j = fakeAnswer({ task, system, prompt, parts });
         return { text: JSON.stringify(j), json: j, provider: 'fake', model: 'fake' };

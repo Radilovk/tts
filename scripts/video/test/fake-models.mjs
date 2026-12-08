@@ -21,12 +21,13 @@ export function fakeAnswer({ task, system = '', prompt = '', parts = null }) {
         const ns = [...all.matchAll(/\n(\d+)(?: \(KEY\))? —/g)].map((x) => Number(x[1]));
         return { scores: ns.map((n) => ({ n, score: n % 9 === 0 ? 4 : 7, why: n % 9 === 0 ? 'fake: weak' : '' })) };
     }
-    // the Eye: every scene letter shown; every third finds nothing at first and asks for new terms
+    // the Eye: every candidate of every scene scored; every third scene finds nothing at first
     const letters = [...new Set([...all.matchAll(/\nScene ([A-H]) —/g)].map((x) => x[1]))];
     const out = {};
     letters.forEach((L, k) => {
-        out[L] = k % 3 === 2 ? { best: 1, score: 4, second: 0, second_score: 0, why: 'fake: none fits', search: ['hospital corridor', 'doctor patient'] }
-            : { best: 1, score: 7, second: 2, second_score: 6, why: 'fake' };
+        const n = [...all.matchAll(new RegExp(`\\n${L}(\\d+) \\(`, 'g'))].length;
+        const weak = k % 3 === 2 && !/EXACT/.test(all);
+        out[L] = { scores: Array.from({ length: n }, (_, j) => (weak ? 4 : Math.max(3, 8 - j))), search: weak ? ['hospital corridor', 'doctor patient'] : [] };
     });
     return out;
 }

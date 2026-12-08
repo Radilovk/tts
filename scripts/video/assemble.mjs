@@ -1,0 +1,165 @@
+// THE ASSEMBLY: the whole film's pictures chosen at once, from the Eye's scores — no model, no network.
+// Every rule of the picture lives here, in one place, so a bad shot is either a score (the Eye) or a
+// rule (this file), and a change here can be tried for free on a recorded run (eye.json):
+//   · nothing on screen the Eye did not score as fitting its line (≥ OK; a key moment wants ≥ KEY_OK);
+//   · no picture twice, and no near copy of one already shown;
+//   · two pictures side by side do not look alike;
+//   · the named thing is shown as itself (its own picture, preferred), a person's portraits spaced out;
+//   · clips before photos; a photo holds ≤ maxPhoto s, a clip ≤ maxClip s;
+//   · pictures from earlier films step back.
+// The hardest slots are filled first (key moments, then the scenes with fewest fitting pictures), so a
+// strong picture is not spent on an easy scene.
+
+export const OK = 6, KEY_OK = 7;
+export const RULES = { maxPhoto: 7, maxClip: 10, minShot: 3, personGap: 30, alike: 0.82, copy: 0.9 };
+
+// scenes: [{ start, end, key, starts: [sentence start times inside], subject: { name, type } | null,
+//            cands: [{ id, kind, score, exact, person, thumb, duration, past }] }]
+// sim(a, b) → likeness 0..1 of two candidates' pictures (CLIP), or null when unknown
+// → { shots: [{ scene, start, end, asset, alts, weak }], log: { filled, weak, merged, splits } }
+export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
+    const R = { ...RULES, ...rules };
+    const like = (a, b) => (a && b ? sim(a, b) ?? 0 : 0);
+    // 1. the slots: a scene longer than one clip gets several, cut at a sentence start near the ideal
+    const slots = [];
+    scenes.forEach((s, i) => {
+        const dur = s.end - s.start;
+        const n = dur > R.maxClip * 1.15 ? Math.ceil(dur / R.maxClip) : 1;
+        const cuts = [s.start, ...splitAt(s, n, R), s.end];
+        for (let k = 0; k < n; k++) slots.push({ scene: i, start: cuts[k], end: cuts[k + 1], key: !!s.key });
+    });
+    const used = [];                // chosen assets, with the slot each sits in
+    const usedIds = new Set();
+    const viable = (s) => s.cands.filter((c) => c.score >= OK).length;
+    const order = (a, b) => (b.key - a.key) || (viable(scenes[a.scene]) - viable(scenes[b.scene])) || (a.start - b.start);
+    const queue = [...slots].sort(order);
+    const log = { filled: 0, weak: 0, merged: 0, splits: 0 };
+
+    const neighbours = (slot) => {
+        const i = slots.indexOf(slot);
+        return [slots[i - 1], slots[i + 1]].filter((x) => x?.asset).map((x) => x.asset);
+    };
+    // how many stills touch this slot in a row (before and after it, as filled so far)
+    const stillRun = (slot) => {
+        const i = slots.indexOf(slot);
+        let n = 0;
+        for (let j = i - 1; j >= 0 && slots[j].asset?.kind === 'photo'; j--) n++;
+        for (let j = i + 1; j < slots.length && slots[j].asset?.kind === 'photo'; j++) n++;
+        return n;
+    };
+    const value = (slot, c) => {
+        const s = scenes[slot.scene];
+        let v = c.score;
+        if (c.exact && s.subject) v += 1;                       // the thing itself
+        if (c.kind === 'video') v += 1;                         // clips before photos
+        if (c.kind === 'photo' && stillRun(slot) >= 2) v -= 1.5;   // a third still in a row
+        if (c.past) v -= 1;                                     // shown in an earlier film
+        if (slot.key && c.score < KEY_OK) v -= 1;
+        if (c.kind === 'photo' && slot.end - slot.start > R.maxPhoto * 1.15) v -= 0.3;   // it will need a second picture
+        for (const n of neighbours(slot)) if (like(c, n) > R.alike) v -= 2;     // two alike side by side
+        if (c.exact && c.person) {
+            for (const u of used) if (u.c.person === c.person && Math.abs(u.slot.start - slot.start) < R.personGap) v -= 3;
+        }
+        return v;
+    };
+    const allowed = (slot, c, bar) => {
+        if (usedIds.has(c.id) || c.score < bar) return false;
+        const len = Math.min(slot.end - slot.start, R.maxClip);
+        if (c.kind === 'video' && c.duration && c.duration < len / 1.6 + 1) return false;      // too short to fill it
+        return used.every((u) => like(c, u.c) < R.copy);                                         // not a copy of one shown
+    };
+    const pick = (slot, bar) => {
+        let best = null, bv = -Infinity;
+        for (const c of scenes[slot.scene].cands) {
+            if (!allowed(slot, c, bar)) continue;
+            const v = value(slot, c);
+            if (v > bv) { bv = v; best = c; }
+        }
+        return best;
+    };
+
+    // 2. fill: the hardest first; a photo in a long slot leaves the rest of it to a second picture
+    while (queue.length) {
+        const slot = queue.shift();
+        let c = pick(slot, OK);
+        if (!c && !slot.key) { c = pick(slot, OK - 1); if (c) { slot.weak = true; log.weak++; } }
+        if (!c) continue;
+        slot.asset = c;
+        used.push({ c, slot });
+        usedIds.add(c.id);
+        log.filled++;
+        if (c.kind === 'photo' && slot.end - slot.start > R.maxPhoto * 1.15) {
+            const s = scenes[slot.scene];
+            const at = splitAt({ ...s, start: slot.start, end: slot.end }, 2, R)[0];
+            const rest = { scene: slot.scene, start: at, end: slot.end, key: slot.key };
+            slot.end = at;
+            slots.splice(slots.indexOf(slot) + 1, 0, rest);
+            queue.unshift(rest);
+            log.splits++;
+        }
+    }
+
+    // 3. a slot nothing fits: a picture its neighbour scenes (±2) found fitting for their own lines and
+    // nobody shows — close in the story, so close in meaning; only when there is none, it gives its
+    // time away (a dry run with few pictures stretched one photo to 269 s)
+    for (const x of slots) {
+        // (not for a scene about a person: a neighbour's picture may show a stranger, taken for them)
+        if (x.asset || scenes[x.scene].subject?.type === 'person') continue;
+        let best = null;
+        for (const d of [-1, 1, -2, 2]) {
+            const s = scenes[x.scene + d];
+            if (!s) continue;
+            for (const c of s.cands) if (allowed(x, c, OK) && !(c.exact && c.person) && (!best || c.score - Math.abs(d) > best.score - best.d)) best = { ...c, d };
+        }
+        if (best) {
+            const { d, ...c } = best;
+            x.asset = c; x.borrowed = true; used.push({ c, slot: x }); usedIds.add(c.id); log.borrowed = (log.borrowed || 0) + 1;
+        }
+    }
+    // 4. still nothing: it gives its time away: to its own scene's neighbour slot, else to a clip
+    // beside it (while that stays ≤ 2 clips long), else half to each side — never a picture nobody chose
+    for (let i = 0; i < slots.length; i++) {
+        const x = slots[i];
+        if (x.asset) continue;
+        const prev = slots[i - 1], next = slots[i + 1];
+        const len = x.end - x.start;
+        const same = (y) => y?.asset && y.scene === x.scene;
+        const clipFits = (y) => y?.asset?.kind === 'video' && y.end - y.start + len <= R.maxClip * 2;
+        if (same(prev) || (!same(next) && clipFits(prev))) prev.end = x.end;
+        else if (same(next) || clipFits(next)) next.start = x.start;
+        else if (prev?.asset && next?.asset) { const mid = (x.start + x.end) / 2; prev.end = mid; next.start = mid; }
+        else if (prev?.asset) prev.end = x.end;
+        else if (next?.asset) next.start = x.start;
+        else continue;
+        slots.splice(i, 1);
+        i--;
+        log.merged++;
+    }
+
+    // 5. each shot keeps two stand-ins (its own scene's fitting pictures nobody shows), used only if its
+    // file fails to download or a pause needs a second picture
+    const shots = slots.filter((x) => x.asset).map((x) => {
+        const alts = scenes[x.scene].cands.filter((c) => !usedIds.has(c.id) && c.score >= OK && c.kind !== 'card'
+            && used.every((u) => like(c, u.c) < R.copy)).sort((a, b) => b.score - a.score).slice(0, 2);
+        alts.forEach((c) => usedIds.add(c.id));
+        return { scene: x.scene, start: x.start, end: x.end, asset: x.asset, alts, weak: !!x.weak, borrowed: !!x.borrowed };
+    });
+    return { shots, log };
+}
+
+// n − 1 cut times inside a scene: near the ideal (equal parts), at a sentence start if one is within
+// 3 s, never closer than minShot to another cut
+function splitAt(s, n, R) {
+    const out = [];
+    const dur = s.end - s.start;
+    let prev = s.start;
+    for (let k = 1; k < n; k++) {
+        const ideal = s.start + (dur * k) / n;
+        const near = (s.starts || []).filter((t) => t > prev + R.minShot && t < s.end - R.minShot)
+            .sort((a, b) => Math.abs(a - ideal) - Math.abs(b - ideal))[0];
+        const t = near != null && Math.abs(near - ideal) < 3 ? near : ideal;
+        out.push(t);
+        prev = t;
+    }
+    return out;
+}
