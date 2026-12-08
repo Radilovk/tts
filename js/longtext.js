@@ -60,12 +60,19 @@ function voiceKeyOf(g) {
     return [g.model, g.voice, g.style, g.style === 'custom' ? g.customStyle : ''].join('|');
 }
 
+const LIVE_PASSAGE = 2500;      // characters (~3 min of audio) per request when voiced now
+
 function plan() {
     const paras = prepareLongText(draft.text);
     if (!paras.length) return null;
     const lang = detectLang(paras.slice(0, 20).join(' ')) || 'bg';
     const azure = draft.engine === 'azure';
-    const maxBytes = azure ? AZURE_MAX_BYTES : geminiMaxBytes(ui.settings().geminiPassage);
+    // Voiced now (not the half-price batch): one Gemini request holds its connection silent until the
+    // whole passage is voiced — ~7 min of audio kept it quiet for minutes, a phone's network cut it
+    // ("Мрежова грешка" with the internet on). Shorter passages answer within a minute; the cost is the same.
+    const live = !azure && draft.when !== 'cheap';
+    const passage = live ? Math.min(ui.settings().geminiPassage, LIVE_PASSAGE) : ui.settings().geminiPassage;
+    const maxBytes = azure ? AZURE_MAX_BYTES : geminiMaxBytes(passage);
     const blocks = planBlocks(paras, { maxBytes, lang, keepParagraphs: true });
     const chars = billedChars(blocks, azure ? 'azure' : 'google');
     return { paras, blocks, chars, lang, minutes: chars / 14 / 60 };
@@ -317,6 +324,7 @@ async function run() {
     } catch (e) {
         overlay.classList.add('hidden');
         console.error(e);
+        if (e.name !== 'AbortError') ui.diag?.(`Аудио файл: ${e.message}${e.raw ? ` — ${e.raw}` : ''}`);
         if (e.name !== 'AbortError') ui.toast(e.message || 'Аудио файлът не можа да се създаде.', { error: true, duration: 8000 });
     }
 }
@@ -337,7 +345,7 @@ function voiceOpts(st, engine, onProgress) {
 
 function partBlocks(text, st) {
     const azure = draft.engine === 'azure';
-    return planBlocks(prepareLongText(text), { maxBytes: azure ? AZURE_MAX_BYTES : geminiMaxBytes(st.geminiPassage), keepParagraphs: true });
+    return planBlocks(prepareLongText(text), { maxBytes: azure ? AZURE_MAX_BYTES : geminiMaxBytes(Math.min(st.geminiPassage, LIVE_PASSAGE)), keepParagraphs: true });
 }
 
 // Plays the parts as they are voiced, one after another, while the rest is still being
