@@ -6,6 +6,7 @@ name: Script
 # the film would show, as contact sheets footage-*.jpg in the artifact): Actions → "Script" with
 # request = a request file in the repository, video/scripts/<name>.json:
 # {"footage_text": "video/scripts/<file>.txt", "max_chars": 6000, "category": "science"}.
+# Only the voice of a short text (voice.wav, to hear the pauses): {"voice_text": "video/scripts/<file>.txt"}.
 # Both are PAID (the models): they start only by hand (or by an agent the owner told to start
 # this one run) — never by a push. Each run's cost is added to the running account (cost-ledger.mjs).
 
@@ -91,7 +92,9 @@ jobs:
         run: |
           node -e '
             const r = JSON.parse(require("fs").readFileSync("req/r.json", "utf8"));
-            const a = r.footage_text
+            const a = r.voice_text
+              ? ["scripts/video/make-video.mjs", r.voice_text, "--stage", "voice", "--no-review", "--max-chars", "4000", "--category", r.category || "science", "--lang", "bg", "--out", "out", ...(r.title ? ["--title", r.title] : [])]
+              : r.footage_text
               ? ["scripts/video/make-video.mjs", r.footage_text, "--stage", "footage", "--no-review", "--fast", "--max-chars", String(r.max_chars || 6000), "--category", r.category || "science", "--lang", "bg", "--out", "out", ...(r.title ? ["--title", r.title] : [])]
               : ["scripts/video/make-video.mjs", "--topic", r.topic, "--max-chars", String(r.max_chars || 12000), "--category", r.category || "science", "--lang", "bg", "--stage", "script", "--out", "out"];
             // a footage check records every network answer (out/cassette, no keys in it): the same run can
@@ -102,6 +105,8 @@ jobs:
           if [ -f out/script.txt ]; then
             { echo "## $(cat out/script-title.txt)"; echo; echo "$(wc -m < out/script.txt) знака · цена до $(cat out/cost.txt) \$"; echo; cat out/script.txt; } >> "$GITHUB_STEP_SUMMARY"
             echo "===== SCRIPT ====="; cat out/script-title.txt; cat out/script.txt; echo "===== SOURCES ====="; cat out/sources.json 2>/dev/null || true
+          elif [ -f out/voice.wav ] && ! [ -f out/draft.json ]; then
+            echo "Проба на гласа · цена до $(cat out/cost.txt 2>/dev/null) \$ · voice.wav е в артефакта" >> "$GITHUB_STEP_SUMMARY"
           else
             node scripts/video/check-plan.mjs out --history footage-history/history.json || true
             echo "Проверка на кадрите · цена до $(cat out/cost.txt 2>/dev/null) \$ · листовете са в артефакта (footage-*.jpg)" >> "$GITHUB_STEP_SUMMARY"
@@ -110,7 +115,7 @@ jobs:
       - name: Cost
         if: always()
         run: |
-          what="$( [ -f out/script.txt ] && echo 'сценарий' || echo 'проверка на кадрите' ) · run ${{ github.run_id }}"
+          what="$( [ -f out/script.txt ] && echo 'сценарий' || { [ -f out/draft.json ] && echo 'проверка на кадрите' || echo 'проба на гласа'; } ) · run ${{ github.run_id }}"
           node scripts/video/cost-ledger.mjs cost-ledger/ledger.json add "$(cat out/cost.txt 2>/dev/null || echo 0)" "$what" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Cost ledger (save)
         if: always() && hashFiles('cost-ledger/ledger.json') != ''

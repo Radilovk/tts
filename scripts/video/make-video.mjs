@@ -363,6 +363,12 @@ const voiceDone = FOOTAGE_ONLY ? Promise.resolve() : (async () => {
     log(`Глас готов: ${(total / 60).toFixed(1)} мин, ${sentences.length} изречения (${el()})`);
 })();
 voiceDone.catch(() => {});
+// --stage voice: only the voice (voice.wav), to hear it — a cheap check of how lines end at the pauses
+if (opt.stage === 'voice') {
+    await voiceDone;
+    writeCost(OUT);
+    process.exit(0);
+}
 
 // ---------- 2b. scenes: what each one shows ----------
 const SCENE_SYSTEM = `You are a documentary film editor and footage researcher. You cut a narrated ${LANG_NAME} documentary (social sciences, history, biology, medicine, philosophy, psychology, mathematics, physics) into shots and decide what each shot shows, so that the picture always matches the MEANING of what the narrator is saying at that moment. The film is made of real VIDEO CLIPS from stock and archive libraries; still photos are the exception.
