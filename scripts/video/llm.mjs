@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 // Which AI does which job in the video pipeline — the expensive model only where it pays off.
 //
 //   plan, write  (js/writer.js, paid Gemini Neon): few calls, Bulgarian prose — the text IS the
@@ -159,6 +160,15 @@ function parseLoose(text) {
 
 // One request for a routed task → { text, provider, model }. JSON tasks are parsed here too, so
 // a model that answers with broken JSON counts as a failure and the next provider is asked.
+// Google's answer when the prepaid credit of the paid key is used up (HTTP 402)
+export const CREDIT_GONE = /prepayment credits are depleted|credits are depleted|\b402\b/i;
+export const CREDIT_MESSAGE = 'Кредитът в Google AI Studio е изчерпан — заредете го (ai.studio → Billing) и натиснете „Опитай отново“.';
+// the reason goes to the app (queue.mjs report reads VIDEO_ERROR_FILE) and the run stops
+export function creditGone() {
+    console.error(`\n${CREDIT_MESSAGE}`);
+    if (env.VIDEO_ERROR_FILE) { try { writeFileSync(env.VIDEO_ERROR_FILE, CREDIT_MESSAGE); } catch {} }
+    process.exit(3);
+}
 export async function ask({ task, system, prompt = '', parts = null, json = false, maxTokens = 8192, what = '', search = false }) {
     // (a free dry run of the whole path: stand-in answers, no model is asked — test/fake-models.mjs)
     // LLM_FAKE=1: every answer made up; LLM_FAKE=look: only the picture checks (the rest replays from a
@@ -197,6 +207,9 @@ export async function ask({ task, system, prompt = '', parts = null, json = fals
             return { ...r, provider: p };
         } catch (e) {
             last = e;
+            // the paid credit is spent: nothing more can be done, stop now with a plain reason
+            // (a run went on asking 40 times and ended with "no picture found — check the keys")
+            if (p.startsWith('gemini-paid') && CREDIT_GONE.test(`${e.message} ${e.raw || ''}`)) creditGone();
             // a model of this provider failed but others remain: not the provider's fault
             const n = e.soft ? (fails.get(p) || 0) : (fails.get(p) || 0) + 1;
             fails.set(p, n);

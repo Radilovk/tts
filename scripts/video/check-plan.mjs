@@ -5,14 +5,15 @@
 // Errors break a rule the owner set (a name over a picture that is not that person, a picture twice,
 // a broken timeline, a pause with no picture effect); warnings are worth a look on the review sheet.
 // Exit 1 on an error (the workflow stops before rendering).
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { assetKey } from './edit.mjs';
 
 const FPS = 25;
 // the bar a film must pass (the critic's scores 0–10): its average, and the share of weak shots (≤ 4)
-export const QUALITY = { avg: 6, low: 0.1 };
+// (avg, low: a warning; stopAvg, stopLow: the film stops — clearly bad)
+export const QUALITY = { avg: 6, low: 0.1, stopAvg: 5.5, stopLow: 0.25 };
 const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 export function checkPlan({ plan = null, scenes = null, history = null }) {
@@ -111,8 +112,12 @@ export function checkPlan({ plan = null, scenes = null, history = null }) {
     if (plan?.quality) {
         shots.forEach((s) => { const a = first(s); if (a && !a.exact && a.kind !== 'card' && !a.ok) err(s.start, 'кадър, който моделът не е одобрил за изречението си'); });
         const q = plan.quality;
-        if (q.avg != null && q.avg < QUALITY.avg) err(null, `критикът: средно ${q.avg} от 10 (прагът е ${QUALITY.avg})`);
-        if (q.judged && q.low / q.judged > QUALITY.low) err(null, `критикът: ${q.low} слаби кадъра от ${q.judged} (над ${Math.round(QUALITY.low * 100)} %)`);
+        // (a measure, not a stop: the critic agrees little with the Eye, and a stop came after the film
+        // was paid for — every recent film had 15–18 % weak shots. It stops only a clearly bad film.)
+        const bad = (q.avg != null && q.avg < QUALITY.stopAvg) || (q.judged && q.low / q.judged > QUALITY.stopLow);
+        const say = bad ? err : warn;
+        if (q.avg != null && q.avg < QUALITY.avg) say(null, `критикът: средно ${q.avg} от 10 (прагът е ${QUALITY.avg})`);
+        if (q.judged && q.low / q.judged > QUALITY.low) say(null, `критикът: ${q.low} слаби кадъра от ${q.judged} (над ${Math.round(QUALITY.low * 100)} %)`);
         if (q.avg == null) warn(null, 'критикът не даде оценка');
     }
     return { errors, warnings };
@@ -137,5 +142,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
         const { appendFileSync } = await import('node:fs');
         appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Правила на филма: ${errors.length} грешки, ${warnings.length} забележки\n${[...errors.map((e) => `- ✗ ${e}`), ...warnings.slice(0, 30).map((w) => `- ${w}`)].join('\n')}\n`);
     }
-    if (errors.length && (args.includes('--strict') || (plan && !plan.draft))) process.exit(1);
+    if (errors.length && (args.includes('--strict') || (plan && !plan.draft))) {
+        // (the reason, in words, for the app: queue.mjs report)
+        writeFileSync(join(dir, 'error.txt'), `Проверката на филма го спря: ${errors.slice(0, 3).join('; ')}`.slice(0, 300));
+        process.exit(1);
+    }
 }

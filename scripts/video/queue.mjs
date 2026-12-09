@@ -74,6 +74,8 @@ if (cmd === 'take') {
     const r = JSON.parse(readFileSync(reqFile, 'utf8'));
     if (!r._job) process.exit(0);
     const v = { id: r._job.id, owner: r._job.owner };
+    // (the reason the run gave, in words: make-video.mjs writes it — the credit, or the error itself)
+    const why = existsSync(join(outDir, 'error.txt')) ? readFileSync(join(outDir, 'error.txt'), 'utf8').trim().slice(0, 300) : '';
     // the script phase: the text goes to the app for approval
     if (r.script_only) {
         const f = join(outDir, 'script.txt');
@@ -85,7 +87,7 @@ if (cmd === 'take') {
             await api(`/videos/${v.id}/script?o=${v.owner}`, { method: 'PUT', body: JSON.stringify({ title, text: readFileSync(f, 'utf8'), cost, sources }) });
             console.log('Отчетено: сценарият чака одобрение');
         } else {
-            await put(v, { status: 'failed', progress: '', error: 'Сценарият не се написа — вижте лога на GitHub Actions.' });
+            await put(v, { status: 'failed', progress: '', error: why || 'Сценарият не се написа — вижте лога на GitHub Actions.' });
         }
         process.exit(0);
     }
@@ -99,7 +101,7 @@ if (cmd === 'take') {
         await put(v, { status: 'done', url: readFileSync(link, 'utf8').trim(), progress: '', error: '', ...extra });
         console.log('Отчетено: готово');
     } else {
-        await put(v, { status: 'failed', progress: '', error: Number(code) === 0 ? 'Видеото стана, но не се качи.' : 'Видеото не се получи — вижте лога на GitHub Actions.' });
+        await put(v, { status: 'failed', progress: '', error: Number(code) === 0 ? 'Видеото стана, но не се качи.' : why || 'Видеото не се получи — вижте лога на GitHub Actions.' });
         console.log('Отчетено: неуспех');
     }
 } else {

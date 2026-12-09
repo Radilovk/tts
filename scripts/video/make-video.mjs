@@ -66,6 +66,20 @@ for (let i = 0; i < argv.length; i++) {
     if (['no-ai-images', 'burn-subtitles', 'upload', 'no-review', 'keep', 'fast'].includes(k)) opt[k] = true;
     else opt[k] = argv[++i];
 }
+// The reason a run stopped, in words for the app (queue.mjs report): the credit is spent, or any
+// other error — never only "see the log"
+process.env.VIDEO_ERROR_FILE ||= resolve(opt.out || 'out', 'error.txt');
+const failWith = (e) => {
+    const { CREDIT_GONE, CREDIT_MESSAGE } = llmModule;
+    const msg = CREDIT_GONE.test(`${e?.message || e} ${e?.raw || ''}`) ? CREDIT_MESSAGE : `Спря: ${String(e?.message || e).slice(0, 200)}`;
+    try { mkdirSync(resolve(opt.out || 'out'), { recursive: true }); writeFileSync(process.env.VIDEO_ERROR_FILE, msg); } catch {}
+    console.error(e?.stack || e);
+    console.error(`\n${msg}`);
+    process.exit(CREDIT_GONE.test(msg) ? 3 : 1);
+};
+const llmModule = await import('./llm.mjs');
+process.on('uncaughtException', failWith);
+process.on('unhandledRejection', failWith);
 // ---- footage used by earlier videos (the owner's rule: films on one topic must not look like one
 // template — at most ~15 % of a film's stock pictures may come from earlier films; the exact thing,
 // a named person or object, is exempt). A JSON file kept between runs (the workflow's cache):
@@ -121,7 +135,7 @@ if (KEY) {
             body: JSON.stringify({ contents: [{ parts: [{ text: 'ok' }] }], generationConfig: { maxOutputTokens: 1 } }), signal: AbortSignal.timeout(20000),
         });
         // no silent fallback to the free key (5 requests a minute: the film waited or failed)
-        if (r.status === 402) { console.error('Кредитът на платения Gemini ключ е изчерпан — заредете го в Google AI Studio (Billing) и пуснете отново.'); process.exit(3); }
+        if (r.status === 402) llmModule.creditGone();
     } catch {}
 }
 const freeFirst = [KEY];      // (the paid key only — see the 402 check above)
