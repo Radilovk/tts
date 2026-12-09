@@ -161,7 +161,7 @@ jobs:
             a.push("--lang", main);
             // the sources of an approved script (found when it was written)
             if (Array.isArray(r.sources) && r.sources.length) { fs.writeFileSync("req/sources.json", JSON.stringify(r.sources)); a.push("--sources", "req/sources.json"); }
-            // the owner's own clips and photos (links, or files uploaded from the app): scripts/video/media.mjs
+            // the owner own clips and photos (links, or files uploaded from the app): scripts/video/media.mjs
             if (Array.isArray(r.media) && r.media.length) { fs.writeFileSync("req/media.json", JSON.stringify(r.media)); a.push("--media", "req/media.json"); }
             // an approved script is used exactly as approved (no second edit)
             if (r.approved) a.push("--no-review");

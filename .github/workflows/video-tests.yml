@@ -4,7 +4,7 @@
 name: Video tests
 on:
   push:
-    paths: ['scripts/video/**', 'js/writer.js', 'js/scenario.js', '.github/workflows/video-tests.yml']
+    paths: ['scripts/video/**', 'js/writer.js', 'js/scenario.js', '.github/workflows/**']
   pull_request:
     paths: ['scripts/video/**', 'js/writer.js', 'js/scenario.js']
   workflow_dispatch:
@@ -27,6 +27,8 @@ jobs:
       # (before the tests: the own-media test makes its clip and photo with ffmpeg)
       - name: ffmpeg
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core > /dev/null
+      - name: Workflow scripts parse
+        run: python3 scripts/video/test/workflows-check.py
       - name: Rules (and the 400-film simulation), source backups
         run: node --test scripts/video/test/rules.test.mjs scripts/video/test/sources.test.mjs scripts/video/test/cost.test.mjs scripts/video/test/voice.test.mjs scripts/video/test/assemble.test.mjs scripts/video/test/unsplash.test.mjs scripts/video/test/web.test.mjs scripts/video/test/media.test.mjs scripts/video/test/voice-words.test.mjs
       - name: Render test (30 s, generated pictures)
