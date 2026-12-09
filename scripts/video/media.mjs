@@ -99,7 +99,45 @@ async function keep(url, kind, dir, n) {
     return url;
 }
 
-// a file (link or local) → its candidate fields
+// ---- A long clip is cut into its pieces: where the picture changes (a cut in the footage), each piece
+// 3–10 s (a longer take in ~8 s parts), at most PIECES spread over the clip. Each piece is its own
+// file in the film's folder and its own candidate: the placement and the Eye see its own frame,
+// the assembly puts it where it fits — so one clip can serve several scenes.
+export const PIECES = 8;
+const WHOLE = 14;                    // (a clip up to this long is used whole)
+export function piecesOf(D, cuts) {
+    const bounds = [0, ...cuts.filter((t) => t > 0.5 && t < D - 0.5).sort((a, b) => a - b), D];
+    let segs = [];
+    for (let i = 0; i + 1 < bounds.length; i++) {
+        const a = bounds[i] + 0.2, b = bounds[i + 1] - 0.2, L = b - a;
+        if (L < 2.5) continue;
+        const k = L <= 10 ? 1 : Math.ceil(L / 8);
+        for (let j = 0; j < k; j++) segs.push({ start: a + (j * L) / k, len: L / k });
+    }
+    if (!segs.length) segs = [{ start: 0, len: Math.min(D, 8) }];
+    if (segs.length > PIECES) segs = Array.from({ length: PIECES }, (_, i) => segs[Math.round((i * (segs.length - 1)) / (PIECES - 1))]);
+    return segs.map((x) => ({ start: Math.round(x.start * 100) / 100, len: Math.round(x.len * 100) / 100 }));
+}
+function cutsOf(src) {
+    const r = run('ffmpeg', ['-hide_banner', ...ua(src), '-i', src, '-an', '-vf', "scale=320:-2,select='gt(scene,0.3)',showinfo", '-f', 'null', '-'], { timeout: 600000 });
+    return [...String(r.stderr || '').matchAll(/pts_time:([\d.]+)/g)].map((m) => Number(m[1]));
+}
+const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+function cutPieces(src, D, dir, n) {
+    mkdirSync(dir, { recursive: true });
+    const out = [];
+    for (const [k, p] of piecesOf(D, cutsOf(src)).entries()) {
+        const dst = join(dir, `mine-${n + 1}-${k + 1}.mp4`);
+        const r = run('ffmpeg', ['-v', 'error', '-y', ...ua(src), '-ss', p.start.toFixed(2), '-i', src, '-t', p.len.toFixed(2), '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', dst], { timeout: 300000 });
+        if (r.status !== 0 || !existsSync(dst)) continue;
+        const pr = probe(dst), t = frame(dst, Math.min(p.len / 3, 3));
+        if (!pr?.width || !t) continue;
+        out.push({ kind: 'video', url: pathToFileURL(dst).href, width: pr.width, height: pr.height, duration: pr.duration || p.len, thumbData: t, piece: k + 1, at: mmss(p.start) });
+    }
+    return out;
+}
+
+// a file (link or local) → its candidate fields (a long clip: { pieces: [ …the same, per piece ] })
 async function fromFile(url, kind, dir, n) {
     if (kind === 'photo') {
         const kept = await keep(url, kind, dir, n);
@@ -110,6 +148,10 @@ async function fromFile(url, kind, dir, n) {
     const p = probe(src);
     if (!p || !p.width) return { error: 'файлът не се отваря като картина или клип' };
     if (kind === 'video' && p.duration < 2) kind = 'photo';            // a GIF or a still saved as video
+    if (kind === 'video' && dir && p.duration > WHOLE) {
+        const pieces = cutPieces(src, p.duration, dir, n);
+        if (pieces.length) return { pieces };
+    }
     const t = frame(src, kind === 'video' ? Math.min(p.duration / 3, 20) : 0);
     if (!t) return { error: 'не успях да взема кадър от файла' };
     if (kind === 'video') url = await keep(url, kind, dir, n);
@@ -173,6 +215,8 @@ export async function resolveMedia(entry, n, keys = {}, dir = '') {
         if (!found) return { ...base, error: 'на страницата няма картина или клип, които да взема' };
         const f = await fromFile(found.url, found.kind, dir, n);
         if (f.error) return { ...base, error: f.error };
+        if (f.pieces) return f.pieces.map(({ thumbData, piece, at, ...rest }) => ({ ...base, ...found, ...rest, id: `${base.id}-${piece}`,
+            note: `${note ? `${note} — ` : ''}част ${piece} от клипа (от ${at})`, thumb: `mine-thumb:${n + 1}-${piece}`, thumbData }));
         const { thumbData, ...rest } = f;
         return { ...base, ...found, ...rest, thumb: `mine-thumb:${n + 1}`, thumbData };
     } catch (e) { return { ...base, error: String(e.message || e).slice(0, 120) }; }

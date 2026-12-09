@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { mediaList, resolveMedia, linksFromText, expandMedia } from '../media.mjs';
+import { mediaList, resolveMedia, linksFromText, expandMedia, piecesOf } from '../media.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'media-'));
 const ff = (args) => spawnSync('ffmpeg', ['-v', 'error', '-y', ...args]);
@@ -99,4 +99,23 @@ test('any picture, any size: a JPEG in the film folder, at most 3840 px; a clip 
     const v = await resolveMedia(zipped, 2, {}, own);
     assert.match(v.url, /own\/mine-3\.mp4$/);
     assert.ok(existsSync(new URL(v.url)));
+});
+
+test('a long clip: cut where the picture changes, takes of 3–10 s, at most 8 spread over it', () => {
+    const p = piecesOf(60, [5, 6, 30, 50]);
+    assert.ok(p.every((x) => x.len >= 2.5 && x.len <= 10), JSON.stringify(p));
+    assert.ok(!p.some((x) => x.start > 5 && x.start < 6));                    // (a flash of 1 s left out)
+    assert.ok(p.length <= 8 && p[0].start < 1 && p.at(-1).start > 50);
+    assert.deepEqual(piecesOf(20, []).map((x) => Math.round(x.len)), [7, 7, 7]);
+});
+
+test('a long own clip becomes its pieces, each its own file, frame and candidate', async () => {
+    const src = join(dir, 'long.mp4');
+    ff(['-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=25:duration=12', '-f', 'lavfi', '-i', 'smptebars=size=1280x720:rate=25:duration=12',
+        '-filter_complex', '[0][1]concat=n=2:v=1', '-pix_fmt', 'yuv420p', src]);
+    const got = await resolveMedia({ url: `file://${src}`, note: 'за лабораторията' }, 4, {}, join(dir, 'own'));
+    assert.ok(Array.isArray(got) && got.length >= 2, JSON.stringify(got).slice(0, 300));
+    assert.ok(got.every((c) => c.kind === 'video' && c.mine && c.duration >= 2.5 && c.duration <= 10.5 && /own\/mine-5-\d\.mp4$/.test(c.url) && c.thumbData));
+    assert.equal(new Set(got.map((c) => c.id)).size, got.length);
+    assert.match(got[1].note, /^за лабораторията — част 2 от клипа/);
 });

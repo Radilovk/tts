@@ -664,7 +664,7 @@ if (pastKeys.size) log(`История на кадрите: ${pastKeys.size} к�
 // ---------- 3b. THE OWNER'S OWN PICTURES (--media: links and uploaded files, media.mjs) ----------
 // Each is read (a frame of a clip), one request names the scenes it fits (up to three), and it joins
 // them as a candidate: the Eye scores it there like any other, the assembly shows it once where it fits best.
-const PLACE_SYSTEM = `You help a documentary editor place the film maker's OWN pictures, which they want in the film. You get the film's scenes (numbered: what the narrator says) and the pictures (numbered, a clip as one frame, with the maker's note when there is one — the note says where it belongs). For each picture name the scenes where it carries the meaning best, best first, at most 3. Only when it fits no scene at all, give []. Return only JSON: {"1": [scene numbers], "2": […], …}`;
+const PLACE_SYSTEM = `You help a documentary editor place the film maker's OWN pictures, which they want in the film. You get the film's scenes (numbered: what the narrator says) and the pictures (numbered, a clip as one frame, with the maker's note when there is one — the note says where it belongs). A long clip comes as its pieces, each numbered on its own: each piece may fit a different scene. For each picture name the scenes where it carries the meaning best, best first, at most 3. Only when it fits no scene at all, give []. Return only JSON: {"1": [scene numbers], "2": […], …}`;
 let mine = [];
 if (opt.media) {
     const t = Date.now();
@@ -673,8 +673,12 @@ if (opt.media) {
     const list = await expandMedia(readMediaFile(opt.media), keys, log);
     const got = new Array(list.length);
     await pool(list, 4, async (e, n) => { got[n] = await resolveMedia(e, n, keys, join(OUT, 'own')); });
-    for (const c of got) if (c.error) log(`  свой кадър ${c.id.replace('mine-', '№')}: ${c.error} — ${String(c.page || '').slice(0, 90)}`);
-    mine = got.filter((c) => !c.error);
+    // (a long clip comes back as its pieces, each its own candidate — at most 60 in all, for one placement request)
+    const all = got.flat();
+    for (const c of all) if (c.error) log(`  свой кадър ${c.id.replace('mine-', '№')}: ${c.error} — ${String(c.page || '').slice(0, 90)}`);
+    mine = all.filter((c) => !c.error).slice(0, 60);
+    const cut = got.filter((x) => Array.isArray(x)).map((x) => x.length);
+    if (cut.length) log(`  клипове на парчета: ${cut.length} (${cut.join(', ')} парчета)`);
     for (const c of mine) { thumbs.set(c.thumb, Promise.resolve(c.thumbData)); delete c.thumbData; }
     if (mine.length) {
         const parts = [{ text: `Film: "${title}".\nScenes:\n${scenes.map((s, i) => `${i + 1}. ${s.text.slice(0, 220).replace(/\s+/g, ' ')}`).join('\n')}\n\nPictures:` }];
@@ -683,7 +687,7 @@ if (opt.media) {
             parts.push({ text: `\n${k + 1} (${c.kind})${c.note ? ` — note: "${c.note}"` : ''}:` }, { inline_data: { mime_type: th.mime, data: th.data } });
         }
         let j = {};
-        try { j = (await ask({ task: 'look', system: PLACE_SYSTEM, parts, json: true, maxTokens: 2048, what: `свои кадри (${mine.length})` })).json || {}; }
+        try { j = (await ask({ task: 'look', system: PLACE_SYSTEM, parts, json: true, maxTokens: 4096, what: `свои кадри (${mine.length})` })).json || {}; }
         catch (e) { log(`  свои кадри: ${e.message.slice(0, 100)}`); }
         let placed = 0;
         mine.forEach((c, k) => {
@@ -693,7 +697,7 @@ if (opt.media) {
             // (first in the scene's list, beyond its ten: a copy each, the Eye scores it per scene)
             for (const i of at) scenes[i].cands.unshift({ ...c });
         });
-        log(`Свои кадри: ${mine.length} от ${list.length} прочетени, за ${placed} моделът намери сцени (${Math.round((Date.now() - t) / 1000)} с)`);
+        log(`Свои кадри: ${mine.length} (от ${list.length} в списъка), за ${placed} моделът намери сцени (${Math.round((Date.now() - t) / 1000)} с)`);
     }
 }
 
