@@ -10,8 +10,9 @@
 //                          cost-<lang>.txt      what it cost on the paid key
 //
 // Translation: English — the main market — with Gemini Hydrogen, the others with Flash. Each
-// sentence gets a length budget from its Bulgarian time slot, so the translation fits; what still
-// runs long is sped up by at most 15 % (tempo, not pitch), and a short one is followed by silence.
+// sentence gets a length budget from its Bulgarian time slot, so the translation fits. The voice is
+// then laid over the picture paragraph by paragraph (retime.mjs): at most 12 % faster or slower
+// (tempo, not pitch), the spare time spread as short pauses between sentences, not one long hole.
 
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -25,6 +26,7 @@ if (!globalThis.localStorage) {
 const { narrateBlocks, geminiMaxBytes, RATE } = await import('../../js/narrate.js');
 const { GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_VOICE, geminiCost, NARRATION_STYLES } = await import('../../js/engines.js');
 import { closingStyle } from './edit.mjs';
+import { layout, trimSentence, srt } from './retime.mjs';
 const { findPauses, alignSentences } = await import('../../js/align.js');
 const { generate, parseJson, setWriterLog, setUsageHook, SPOKEN_RULES } = await import('../../js/writer.js');
 
@@ -40,8 +42,6 @@ const LANGS = {
     pl: { name: 'Polish', cps: 14.5, model: 'gemini-3.8-flash' },
     ja: { name: 'Japanese', cps: 7.5, model: 'gemini-3.8-flash' },
 };
-const MAX_TEMPO = 1.15;
-const MIN_TEMPO = 0.92;
 
 const log = (m) => console.log(m);
 setWriterLog((m) => console.log(`  · ${m}`));
@@ -121,18 +121,6 @@ function tempo(pcm, factor) {
         Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength));
     return new Int16Array(out.buffer.slice(out.byteOffset, out.byteOffset + (out.byteLength & ~1)));
 }
-// the sounding part of a piece (silence trimmed at both ends, a little kept)
-function speech(pcm) {
-    const thr = 500, edge = Math.round(RATE * 0.04);
-    let a = 0, b = pcm.length - 1;
-    while (a < b && Math.abs(pcm[a]) < thr) a++;
-    while (b > a && Math.abs(pcm[b]) < thr) b--;
-    return pcm.slice(Math.max(0, a - edge), Math.min(pcm.length, b + edge));
-}
-const ts = (t) => {
-    const ms = Math.round(t * 1000), h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60;
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`;
-};
 
 // ---------- the dub ----------
 export async function dub(dir, lang) {
@@ -223,41 +211,21 @@ export async function dub(dir, lang) {
     groups.sort((x, y) => x.sents[0] - y.sents[0]);
     log(`  озвучено (${Math.round((Date.now() - t0) / 1000)} с)`);
 
+    // each sentence cut out of its paragraph's take, then laid out again over the picture (retime.mjs):
+    // slowed or sped up by at most 12 %, the spare time spread as short pauses between sentences
     const total = plan.total + 0.3;
-    const track = new Int16Array(Math.ceil((total + 5) * RATE));
-    const subs = [];
-    let cursor = 0, sped = 0, late = 0;
-    groups.forEach((g, n) => {
-        const s0 = S[g.sents[0]];
-        const next = groups[n + 1] ? S[groups[n + 1].sents[0]].start : total;
-        const slot = next - s0.start;
-        let p = g.pcm, len = p.length / RATE, factor = 1;
-        // too long: up to 15 % faster; much shorter: up to 8 % slower (fills the slot without a
-        // long silence — a shorter paragraph left pauses of 4–5 s before the next one)
-        const target = Math.max(0.5, slot - 0.3);
-        if (len > target && len > 0.5) factor = Math.min(MAX_TEMPO, len / target);
-        else if (len < target * 0.97) factor = Math.max(MIN_TEMPO, len / target);
-        if (Math.abs(factor - 1) > 0.01) { p = tempo(p, factor); len = p.length / RATE; if (factor > 1) sped++; } else factor = 1;
-        // never more than 1.2 s of silence between paragraphs: start up to 3 s before the original
-        let at = Math.max(s0.start, cursor);
-        if (n > 0 && at - cursor > 1.2 - 0.3) at = Math.max(cursor + 0.9, s0.start - 3);
-        if (at > s0.start + 0.05) late++;
-        const o = Math.round(at * RATE);
-        if (o + p.length > track.length) return;
-        track.set(p, o);
-        g.sents.forEach((si, q) => {
-            const a = at + g.offs[q] / factor;
-            const b = q + 1 < g.sents.length ? at + g.offs[q + 1] / factor : at + len;
-            subs.push(`${subs.length + 1}\n${ts(a)} --> ${ts(Math.max(a + 0.5, b - 0.05))}\n${text[si]}\n`);
-        });
-        cursor = at + len + 0.3;
+    const clips = new Array(S.length);
+    for (const g of groups) g.sents.forEach((si, q) => {
+        const a = Math.round(g.offs[q] * RATE), z = q + 1 < g.sents.length ? Math.round(g.offs[q + 1] * RATE) : g.pcm.length;
+        clips[si] = trimSentence(g.pcm.slice(a, Math.max(a, z)), RATE);
     });
-    const end = Math.max(total, cursor);
-    const pcm = track.subarray(0, Math.ceil(end * RATE));
+    for (let i = 0; i < S.length; i++) clips[i] ??= new Int16Array(0);
+    const laid = layout(clips, S, total, { rate: RATE, tempo });
+    const { slowed, sped, late } = laid, pcm = laid.pcm;
     const audio = join(out, `audio-${lang}.m4a`);
     ff(['-f', 's16le', '-ar', String(RATE), '-ac', '1', '-i', 'pipe:0', '-c:a', 'aac', '-b:a', '80k', '-ar', '48000', '-ac', '1', '-metadata:s:a:0', `language=${lang}`, audio],
         Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength));
-    writeFileSync(join(out, `captions-${lang}.srt`), subs.join('\n'));
+    writeFileSync(join(out, `captions-${lang}.srt`), srt(laid.times, text));
 
     // title and description for YouTube in that language
     let meta = { title: plan.title, description: plan.intro || '' };
@@ -277,7 +245,7 @@ export async function dub(dir, lang) {
     writeFileSync(join(out, `meta-${lang}.json`), JSON.stringify(meta, null, 2));
     const all = meter.total() - before, cost = all - voiceCost;
     writeFileSync(join(out, `cost-${lang}.txt`), `${all.toFixed(3)}\n`);
-    log(`Дублаж ${lang}: ${(pcm.length / RATE / 60).toFixed(1)} мин, ${sped} абзаца ускорени (≤${Math.round((MAX_TEMPO - 1) * 100)} %), ${late} закъснели; ${Math.round((Date.now() - t0) / 1000)} с; цена ${all.toFixed(2)} $ (превод ${cost.toFixed(2)}, глас ${voiceCost.toFixed(2)})`);
+    log(`Дублаж ${lang}: ${(pcm.length / RATE / 60).toFixed(1)} мин, ${sped} абзаца ускорени, ${slowed} забавени (≤12 %), ${late} закъснели; ${Math.round((Date.now() - t0) / 1000)} с; цена ${all.toFixed(2)} $ (превод ${cost.toFixed(2)}, глас ${voiceCost.toFixed(2)})`);
     return out;
 }
 
