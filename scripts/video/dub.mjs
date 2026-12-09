@@ -230,17 +230,21 @@ export async function dub(dir, lang) {
     // title and description for YouTube in that language
     let meta = { title: plan.title, description: plan.intro || '' };
     // the author's own title and opening, when this is the language the script was written in
-    if (plan.source?.lang === lang) {
-        const op = plan.source.paragraphs.find((p) => p.length > 120) || plan.source.paragraphs[0] || '';
-        meta = { title: plan.source.title, description: `${op.slice(0, 400)}${op.length > 400 ? '…' : ''}` };
-    } else try {
+    // (a text pasted with no title of its own has its first sentence as the "title": that is translated instead)
+    const own = plan.source?.lang === lang ? plan.source : null;
+    const ownTitle = own?.title && own.title.length <= 100 && !String(own.paragraphs?.[0] || '').startsWith(own.title) ? own.title : '';
+    if (own) {
+        const op = own.paragraphs.find((p) => p.length > 120) || own.paragraphs[0] || '';
+        meta = { title: ownTitle || plan.title, description: `${op.slice(0, 400)}${op.length > 400 ? '…' : ''}` };
+    }
+    if (!own || !ownTitle) try {
         const r = await generate({
             apiKey: KEY, task: 'translate', model: LANGS[lang].model, json: true, maxTokens: 8192, what: `заглавие ${lang}`,
             system: `Translate a YouTube title and description from ${LANGS[from]?.name || from} into ${LANGS[lang].name}. The title: natural and inviting, at most 90 characters, no clickbait beyond the content. Return only JSON {"title": "…", "description": "…"}.`,
             prompt: `Title: ${plan.title}\n\nDescription: ${plan.intro || ''}`,
         });
         const j = parseJson(r.text);
-        if (j.title) meta = { title: String(j.title).slice(0, 100), description: String(j.description || '') };
+        if (j.title) meta = { title: String(j.title).slice(0, 100), description: own ? meta.description : String(j.description || '') };
     } catch (e) { log(`  заглавието не се преведе (${e.message})`); }
     writeFileSync(join(out, `meta-${lang}.json`), JSON.stringify(meta, null, 2));
     const all = meter.total() - before, cost = all - voiceCost;
