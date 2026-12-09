@@ -17,7 +17,7 @@ import { webPicture } from './sources.mjs';
 
 const UA = 'Razkazvach-video/1.0 (https://github.com/Radilovk/tts)';
 export const MEDIA_MAX = 40;
-const IMAGE = /\.(jpe?g|png|webp|tiff?|bmp|gif)(\?|$)/i;
+const IMAGE = /\.(jpe?g|jfif|png|webp|tiff?|bmp|gif|heic|heif|avif)(\?|$)/i;
 const VIDEO = /\.(mp4|webm|mov|m4v|mkv)(\?|$)/i;
 // (a page about a picture whose address ends like a file: Commons "File:…jpg")
 const PAGE = /\/wiki\/(File|Файл):/i;
@@ -59,14 +59,57 @@ function frame(src, at = 0) {
 }
 const local = (u) => (u.startsWith('file://') ? decodeURIComponent(new URL(u).pathname) : u);
 
+// Every own picture becomes a JPEG in the film's folder (`dir`, which goes with the plan to the
+// render): any format a phone or a camera gives (PNG, HEIC, AVIF, TIFF, BMP…), any size — turned
+// upright by its EXIF, at most 3840 px on the long side, a transparent background black. ImageMagick
+// first (it reads HEIC and turns by EXIF), ffmpeg when it cannot. A clip from an archive is copied
+// there too (a temporary folder does not reach the render); a clip at a link stays a link.
+const IM = ['magick', 'convert'].find((c) => run(c, ['-version']).status === 0);
+async function toJpeg(src, dst) {
+    let from = src;
+    if (/^https?:/.test(src)) {
+        const r = await fetch(src, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(300000) });
+        if (!r.ok) return false;
+        from = `${dst}.in`;
+        writeFileSync(from, Buffer.from(await r.arrayBuffer()));
+    }
+    if (IM && run(IM, [`${from}[0]`, '-auto-orient', '-resize', '3840x3840>', '-background', 'black', '-flatten', '-strip', '-quality', '92', dst], { timeout: 300000 }).status === 0 && existsSync(dst)) return true;
+    // (HEIC that this ImageMagick cannot read: libheif's own converter, then ImageMagick again for size and turn)
+    if (run('heif-convert', ['-q', '92', from, `${dst}.heic.jpg`], { timeout: 300000 }).status === 0 && existsSync(`${dst}.heic.jpg`)) {
+        from = `${dst}.heic.jpg`;
+        if (IM && run(IM, [from, '-auto-orient', '-resize', '3840x3840>', '-strip', '-quality', '92', dst], { timeout: 300000 }).status === 0) return true;
+    }
+    return run('ffmpeg', ['-v', 'error', '-y', '-i', from, '-frames:v', '1', '-vf', "scale='min(3840,iw)':'min(3840,ih)':force_original_aspect_ratio=decrease", '-q:v', '2', dst], { timeout: 300000 }).status === 0 && existsSync(dst);
+}
+async function keep(url, kind, dir, n) {
+    if (!dir) return url;
+    mkdirSync(dir, { recursive: true });
+    if (kind === 'photo') {
+        const dst = join(dir, `mine-${n + 1}.jpg`);
+        return (await toJpeg(local(url), dst)) ? pathToFileURL(dst).href : null;
+    }
+    if (url.startsWith('file://') && !local(url).startsWith(process.cwd() + '/')) {
+        const dst = join(dir, `mine-${n + 1}${(local(url).match(/\.\w+$/) || ['.mp4'])[0]}`);
+        copyFileSync(local(url), dst);
+        return pathToFileURL(dst).href;
+    }
+    return url;
+}
+
 // a file (link or local) → its candidate fields
-function fromFile(url, kind) {
+async function fromFile(url, kind, dir, n) {
+    if (kind === 'photo') {
+        const kept = await keep(url, kind, dir, n);
+        if (!kept) return { error: 'снимката не се отваря (форматът не се чете)' };
+        url = kept;
+    }
     const src = local(url);
     const p = probe(src);
     if (!p || !p.width) return { error: 'файлът не се отваря като картина или клип' };
     if (kind === 'video' && p.duration < 2) kind = 'photo';            // a GIF or a still saved as video
     const t = frame(src, kind === 'video' ? Math.min(p.duration / 3, 20) : 0);
     if (!t) return { error: 'не успях да взема кадър от файла' };
+    if (kind === 'video') url = await keep(url, kind, dir, n);
     return { kind, url, width: p.width, height: p.height, duration: kind === 'video' ? p.duration : 0, thumbData: t };
 }
 
@@ -111,7 +154,8 @@ async function fromPage(url, keys) {
 }
 
 // one entry → a candidate ({ id, kind, url, thumb, …, mine: true }) or { error }
-export async function resolveMedia(entry, n, keys = {}) {
+// (dir: the film's folder for the own pictures — see keep(); without it the files stay where they are)
+export async function resolveMedia(entry, n, keys = {}, dir = '') {
     const { url, note } = entry;
     const base = { id: `mine-${n + 1}`, mine: true, note, page: url.startsWith('file://') ? '' : url, source: 'Собствен кадър', author: '', license: 'предоставен от автора' };
     if (entry.error) return { ...base, error: entry.error };
@@ -124,7 +168,7 @@ export async function resolveMedia(entry, n, keys = {}) {
             found = await fromPage(url, keys);
         }
         if (!found) return { ...base, error: 'на страницата няма картина или клип, които да взема' };
-        const f = fromFile(found.url, found.kind);
+        const f = await fromFile(found.url, found.kind, dir, n);
         if (f.error) return { ...base, error: f.error };
         const { thumbData, ...rest } = f;
         return { ...base, ...found, ...rest, thumb: `mine-thumb:${n + 1}`, thumbData };

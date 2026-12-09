@@ -116,6 +116,15 @@ jobs:
           path: entity-store
           key: entity-store-${{ github.run_id }}
           restore-keys: entity-store-
+      # the owner's own pictures are read and turned into JPEGs here (scripts/video/media.mjs): any
+      # format (HEIC too) and size — only when the request has them
+      - name: Tools for own pictures
+        if: steps.req.outputs.count != '0'
+        run: |
+          f=$(head -1 req/list.txt)
+          if node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.exit(Array.isArray(r.media) && r.media.length ? 0 : 1)' "$f"; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg imagemagick libheif1 libheif-examples unzip > /dev/null && echo "ffmpeg и ImageMagick: готови"
+          fi
       - name: Plan — text, voice and footage
         if: steps.req.outputs.count != '0'
         env:
@@ -252,6 +261,7 @@ jobs:
             out/plan/request.json
             out/plan/cost.txt
             out/plan/cost.json
+            out/plan/own/
           retention-days: 2
 
       # The app's request failed here: tell it (otherwise finish does)

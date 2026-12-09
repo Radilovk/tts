@@ -50,10 +50,16 @@ async function api(path, opts = {}) {
 
 // ---- The owner's own clips and photos: links (one a line, a note after " — "), or files uploaded to the
 // server (each becomes a link). The video's assembly shows each once where it fits (scripts/video/media.mjs).
-const MEDIA_TYPES = 'image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime';
+// any picture (the video pipeline turns it into a JPEG of the right size), clips MP4, WEBM, MOV
+const MEDIA_TYPES = 'image/*,video/mp4,video/webm,video/quicktime';
+const IMAGE_EXT = { jpg: 'jpeg', jpeg: 'jpeg', jfif: 'jpeg', png: 'png', webp: 'webp', gif: 'gif', bmp: 'bmp', tif: 'tiff', tiff: 'tiff', heic: 'heic', heif: 'heif', avif: 'avif' };
+// what the file picker offers: MIME types only — a phone's picker (Android) gets them as a list and an
+// extension like ".zip" in it is not a type; octet-stream for a .md or .heic the phone cannot name
+const PICK_TYPES = 'image/*,video/*,text/plain,text/markdown,text/csv,text/comma-separated-values,application/zip,application/x-zip-compressed,application/octet-stream';
+const VIDEO_EXT = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' };
 // a list or text with links (.txt, .md, .csv) or a .zip of pictures: the video pipeline opens them
 const DOC_TYPES = { txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', zip: 'application/zip' };
-const MEDIA_BYTES = 95 * 1024 * 1024;
+const PART_BYTES = 90 * 1024 * 1024;    // a larger file goes in parts (the server takes ≤95 MB a request)
 export function parseMedia(text) {
     return String(text || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
         const m = l.match(/^(https:\/\/\S+)(?:\s+[—–-]\s*(.*))?$/);
@@ -66,8 +72,8 @@ function mediaHtml() {
         <div class="group-title">Свои кадри (по желание)</div>
         <textarea id="vdMedia" class="input" rows="3" spellcheck="false" placeholder="Връзки към снимки или клипове, по една на ред. Бележка след „ — “, напр.: https://… — за лабораторията">${ui.esc(draft.media || '')}</textarea>
         <div class="catalog-actions"><button class="btn btn-ghost btn-sm" id="vdPick">Качи снимки, клипове, списък или zip</button></div>
-        <input type="file" id="vdFiles" multiple accept="${MEDIA_TYPES},.txt,.md,.csv,.zip" hidden>
-        <p class="hint" id="vdMediaInfo">${n ? `${n} свои кадъра. ` : ''}Може и текстов файл (списък или бележки с връзки и описания) или zip със снимки и клипове — отварят се и всичко в тях става свой кадър. Моделът ги слага там, където пасват по смисъл; всеки, който пасне, се показва поне веднъж. Връзка от YouTube или социалните мрежи не става — качете самия файл (до 95 MB). Правата върху тях са ваши.</p>
+        <input type="file" id="vdFiles" multiple accept="${PICK_TYPES}" hidden>
+        <p class="hint" id="vdMediaInfo">${n ? `${n} свои кадъра. ` : ''}Може и текстов файл (списък или бележки с връзки и описания) или zip със снимки и клипове — отварят се и всичко в тях става свой кадър. Моделът ги слага там, където пасват по смисъл; всеки, който пасне, се показва поне веднъж. Снимка може да е от всякакъв вид и размер — подготвя се сама. Връзка от YouTube или социалните мрежи не става — качете самия файл. Правата върху тях са ваши.</p>
     </div>`;
 }
 function wireMedia(body) {
@@ -79,10 +85,9 @@ function wireMedia(body) {
         const list = [...files.files];
         files.value = '';
         for (const [i, f] of list.entries()) {
-            if (f.size > MEDIA_BYTES) { ui.toast(`${f.name}: над 95 MB — съкратете клипа или дайте връзка.`, { error: true, duration: 7000 }); continue; }
             info.textContent = `Качвам ${i + 1} от ${list.length}: ${f.name}…`;
             try {
-                const d = await uploadMedia(f);
+                const d = await uploadMedia(f, (k, n) => { info.textContent = `Качвам ${i + 1} от ${list.length}: ${f.name} — част ${k} от ${n}…`; });
                 draft.media = `${(draft.media || '').trim()}\n${d.url}`.trim();
                 ta.value = draft.media;
                 saveDraft();
@@ -91,18 +96,47 @@ function wireMedia(body) {
         info.textContent = `${parseMedia(draft.media).length} свои кадъра. Можете да добавите бележка след връзката: „ — за коя част е“.`;
     };
 }
-async function uploadMedia(file) {
+// the type the server is told: the phone's, or from the name when the phone gives none
+function mediaType(file) {
+    const ext = (file.name.match(/\.(\w+)$/)?.[1] || '').toLowerCase();
+    if (DOC_TYPES[ext]) return DOC_TYPES[ext];
+    if (VIDEO_EXT[ext]) return VIDEO_EXT[ext];
+    if (/^image\//.test(file.type) && !/svg/.test(file.type)) return file.type;
+    if (IMAGE_EXT[ext]) return `image/${IMAGE_EXT[ext]}`;
+    if (/^video\/(mp4|webm|quicktime)$/.test(file.type)) return file.type;
+    if (file.type === 'video/x-m4v') return 'video/mp4';
+    return '';
+}
+async function uploadMedia(file, onPart) {
     const base = libraryApi();
     if (!base) throw new Error('Няма адрес на сървъра (LIBRARY_API).');
-    const doc = DOC_TYPES[(file.name.match(/\.(\w+)$/)?.[1] || '').toLowerCase()];
-    const type = doc || (file.type === 'video/x-m4v' ? 'video/mp4' : file.type);
-    if (!doc && !MEDIA_TYPES.split(',').includes(type)) throw new Error('този вид файл не става (снимка JPG, PNG, WEBP, клип MP4, WEBM, MOV, списък TXT, MD, CSV или ZIP)');
-    const r = await fetch(`${base}/files?name=${encodeURIComponent(file.name)}`, {
-        method: 'PUT', headers: { 'X-Rz-Key': ui.settings().apiKey, 'Content-Type': type }, body: file,
-    });
-    let d = null;
-    try { d = await r.json(); } catch {}
-    if (!r.ok || !d?.url) throw new Error(d?.error || `сървърът отговори с ${r.status}`);
+    const type = mediaType(file);
+    if (!type) throw new Error('този вид файл не става (снимка, клип MP4, WEBM, MOV, списък TXT, MD, CSV или ZIP)');
+    const key = ui.settings().apiKey;
+    const ask = async (url, opt) => {
+        const r = await fetch(url, opt);
+        let d = null;
+        try { d = await r.json(); } catch {}
+        if (!r.ok) throw new Error(d?.error || `сървърът отговори с ${r.status}`);
+        return d || {};
+    };
+    const name = encodeURIComponent(file.name);
+    if (file.size <= PART_BYTES) {
+        const d = await ask(`${base}/files?name=${name}`, { method: 'PUT', headers: { 'X-Rz-Key': key, 'Content-Type': type }, body: file });
+        if (!d.url) throw new Error('сървърът не върна връзка');
+        return d;
+    }
+    // a large file: in parts of 90 MB
+    const { id, upload } = await ask(`${base}/files?name=${name}&multipart=1`, { method: 'POST', headers: { 'X-Rz-Key': key, 'Content-Type': type } });
+    const parts = [];
+    const n = Math.ceil(file.size / PART_BYTES);
+    for (let k = 0; k < n; k++) {
+        onPart?.(k + 1, n);
+        const p = await ask(`${base}/files/${id}?upload=${encodeURIComponent(upload)}&part=${k + 1}`, { method: 'PUT', headers: { 'X-Rz-Key': key }, body: file.slice(k * PART_BYTES, (k + 1) * PART_BYTES) });
+        parts.push({ part: p.part, etag: p.etag });
+    }
+    const d = await ask(`${base}/files/${id}?upload=${encodeURIComponent(upload)}`, { method: 'POST', headers: { 'X-Rz-Key': key, 'Content-Type': 'application/json' }, body: JSON.stringify({ parts, size: file.size }) });
+    if (!d.url) throw new Error('сървърът не върна връзка');
     return d;
 }
 

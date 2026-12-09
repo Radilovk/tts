@@ -57,10 +57,10 @@
 //
 // Long text → audio file (js/narrate.js, scripts/narrate.mjs): the finished file can be
 // kept here and shared by a link. Files are filed under a hash of the key in X-Rz-Key.
-//   PUT    /files?name=…                 → store a file (audio/*, video/mp4|webm|quicktime, image/jpeg|png|webp); → { id, url }
+//   PUT    /files?name=…                 → store a file (audio/*, video/mp4|webm|quicktime, any image/* but SVG, a list .txt/.md/.csv, a .zip); → { id, url }
 //   GET    /files                        → the key's files: [{ id, name, size, at, url }]
 //   DELETE /files/:id                    → remove one of the key's files
-//   A file over 95 MB (a 1080p video) goes in parts (R2 multipart; a Workers request is ≤100 MB):
+//   A file over 95 MB (a 1080p video, a large picture or archive) goes in parts (R2 multipart; a Workers request is ≤100 MB):
 //   POST /files?name=…&multipart=1        → { id, upload }
 //   PUT  /files/:id?upload=…&part=N       → { part, etag }   (each part ≤95 MB, all but the last ≥5 MB)
 //   POST /files/:id?upload=…  {parts,size} → { id, url }
@@ -83,7 +83,9 @@ const MAX_JOB_BYTES = 40 * 1024 * 1024;
 const MAX_FILE_BYTES = 95 * 1024 * 1024; // a Workers request body may be up to 100 MB
 // the owner's own clips and photos for a video (uploaded from the app, then listed in its request)
 const MEDIA_VIDEO = /^video\/(mp4|webm|quicktime)$/;
-const MEDIA_IMAGE = /^image\/(jpeg|png|webp)$/;
+// any picture a phone or a camera gives (the video pipeline turns it into a JPEG); not SVG, which
+// could carry a script when served from here
+const MEDIA_IMAGE = /^image\/(?!svg)[\w.+-]+$/;
 // a list or text that points to pictures, or an archive of them (the video pipeline opens them, media.mjs)
 const MEDIA_DOC = /^(text\/(plain|markdown|csv)|application\/(zip|x-zip-compressed))$/;
 const MEDIA_MAX = 40;
@@ -392,7 +394,7 @@ async function files(req, env, id) {
     // ---- a large file, in parts ----
     if (!id && req.method === 'POST' && sp.get('multipart')) {
         const type = (req.headers.get('Content-Type') || '').split(';')[0].trim();
-        if (!MEDIA_VIDEO.test(type)) return json(req, { error: 'bad type' }, 415);
+        if (!MEDIA_VIDEO.test(type) && !MEDIA_IMAGE.test(type) && !MEDIA_DOC.test(type)) return json(req, { error: 'bad type' }, 415);
         const name = fileName(sp.get('name'));
         const fid = [...crypto.getRandomValues(new Uint8Array(10))].map((b) => b.toString(16).padStart(2, '0')).join('');
         const at = new Date().toISOString();

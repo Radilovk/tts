@@ -53,7 +53,7 @@ jobs:
       - name: Tools for the footage check
         run: |
           if grep -q footage_text req/r.json; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg imagemagick libheif1 libheif-examples unzip > /dev/null
             npm install --no-save --no-package-lock --no-audit --no-fund --prefix scripts/video @huggingface/transformers@4 > /dev/null
           fi
       - name: Footage history (read only)

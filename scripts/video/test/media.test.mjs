@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mediaList, resolveMedia, linksFromText, expandMedia } from '../media.mjs';
@@ -82,4 +82,21 @@ test('a .zip and a .txt open into their pictures and links', async () => {
 test('a search page is not a picture: said so, nothing fetched', async () => {
     const [e] = await expandMedia([{ url: 'https://www.pexels.com/search/videos/heart/', note: '' }]);
     assert.match(e.error, /търсене/);
+});
+
+test('any picture, any size: a JPEG in the film folder, at most 3840 px; a clip from an archive copied there', async () => {
+    const own = join(dir, 'own');
+    ff(['-f', 'lavfi', '-i', 'color=c=red@0.5:s=6000x4000,format=rgba', '-frames:v', '1', join(dir, 'huge.png')]);
+    ff(['-f', 'lavfi', '-i', 'testsrc=size=800x600', '-frames:v', '1', join(dir, 'pic.bmp')]);
+    const [big, bmp] = await Promise.all(mediaList(['huge.png', 'pic.bmp'], dir).map((e, n) => resolveMedia(e, n, {}, own)));
+    assert.equal(big.kind, 'photo');
+    assert.match(big.url, /own\/mine-1\.jpg$/);
+    assert.equal(big.width, 3840);
+    assert.equal(big.height, 2560);
+    assert.match(bmp.url, /own\/mine-2\.jpg$/);
+    assert.equal(bmp.width, 800);
+    const zipped = (await expandMedia(mediaList(['pack.zip'], dir))).find((x) => x.url.endsWith('.mp4'));
+    const v = await resolveMedia(zipped, 2, {}, own);
+    assert.match(v.url, /own\/mine-3\.mp4$/);
+    assert.ok(existsSync(new URL(v.url)));
 });

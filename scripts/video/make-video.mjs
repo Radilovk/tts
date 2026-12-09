@@ -672,7 +672,7 @@ if (opt.media) {
     // (a list, a text with links or a .zip among them is opened first: its pictures become entries)
     const list = await expandMedia(readMediaFile(opt.media), keys, log);
     const got = new Array(list.length);
-    await pool(list, 4, async (e, n) => { got[n] = await resolveMedia(e, n, keys); });
+    await pool(list, 4, async (e, n) => { got[n] = await resolveMedia(e, n, keys, join(OUT, 'own')); });
     for (const c of got) if (c.error) log(`  свой кадър ${c.id.replace('mine-', '№')}: ${c.error} — ${String(c.page || '').slice(0, 90)}`);
     mine = got.filter((c) => !c.error);
     for (const c of mine) { thumbs.set(c.thumb, Promise.resolve(c.thumbData)); delete c.thumbData; }
