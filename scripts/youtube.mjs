@@ -118,8 +118,10 @@ export async function list(n = 20) {
 // ---------- upload ----------
 const titleOf = (s) => String(s).split('\n')[0].replace(/[<>]/g, '').trim().slice(0, 100);
 const descOf = (s) => String(s).replace(/[<>]/g, '').slice(0, 5000);
+// a description file: the first line is the title, the rest (after a blank line) the description
+const bodyOf = (s) => { const t = String(s); const m = t.match(/^[^\n]*\n\s*\n([\s\S]*)$/); return descOf((m ? m[1] : t).trim()); };
 
-function readDir(dir, lang, { needVideo = true } = {}) {
+export function readDir(dir, lang, { needVideo = true } = {}) {
     const read = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : null);
     let plan = {};
     try { plan = JSON.parse(read('plan.json') || '{}'); } catch {}
@@ -132,14 +134,16 @@ function readDir(dir, lang, { needVideo = true } = {}) {
     for (const l of ['bg', 'en', 'de', 'es', 'fr', 'it', 'pl', 'ja']) {
         if (l === main) continue;
         const d = read(`description-${l}.txt`);
-        if (d) localizations[l] = { title: titleOf(d), description: descOf(d) };
+        if (d) localizations[l] = { title: titleOf(d), description: bodyOf(d) };
         if (existsSync(join(dir, `captions-${l}.srt`))) captions.push({ file: join(dir, `captions-${l}.srt`), lang: l });
     }
     const thumb = ['thumbnail.jpg', 'thumbnail.png'].map((f) => join(dir, f)).find(existsSync);
     let req = {};
     try { req = JSON.parse(read('request.json') || '{}'); } catch {}
     const category = req.category || plan.category || (main === 'bg' ? '' : 'science');
-    return { main, title, description: descOf(desc || title), localizations, captions, thumb, category };
+    // tags.txt (optional): comma separated, added to the playlist's tags
+    const tags = (read('tags.txt') || '').split(',').map((t) => t.trim()).filter(Boolean);
+    return { main, title, description: desc ? bodyOf(desc) : title, localizations, captions, thumb, category, tags };
 }
 
 async function resumable(url, meta, file, type) {
@@ -250,6 +254,13 @@ export async function comments(videoId, n = 20) {
     return d.items;
 }
 
+// A top-level comment from the channel (to pin it by hand: YouTube has no API for pinning)
+export async function comment(videoId, text) {
+    if (!videoId || videoId === 'latest') videoId = await latestId();
+    const r = await call('POST', `${API}/commentThreads?${q({ part: 'snippet' })}`, { json: { snippet: { videoId, topLevelComment: { snippet: { textOriginal: text } } } } });
+    log(`Коментар ${r.id} под ${videoId} — закрепете го от приложението (⋮ → Закрепване).`);
+}
+
 export async function reply(parentId, text) {
     const r = await call('POST', `${API}/comments?${q({ part: 'snippet' })}`, { json: { snippet: { parentId, textOriginal: text } } });
     log(`Отговор: ${r.id}`);
@@ -350,7 +361,7 @@ export async function meta(dir, id, { lang } = {}) {
     const v = (await call('GET', `${API}/videos?${q({ part: 'snippet,status', id })}`)).items?.[0];
     if (!v) throw new Error(`Няма видео ${id} в канала.`);
     const pl = (cfg.playlists || []).find((p) => p.category === m.category);
-    const tags = [...new Set([...(pl?.tags || []), 'GoDeeper'])].slice(0, 15);
+    const tags = [...new Set([...m.tags, ...(pl?.tags || []), 'GoDeeper'])].filter((t, i, a) => a.slice(0, i + 1).join(',').length <= 480).slice(0, 30);
     const snippet = { title: m.title, description: m.description, categoryId: categoryOf(m.category, cfg), defaultLanguage: m.main, defaultAudioLanguage: m.main, tags };
     const status = { privacyStatus: v.status.privacyStatus, selfDeclaredMadeForKids: false, containsSyntheticMedia: true, embeddable: true, license: v.status.license || 'youtube', publicStatsViewable: true };
     if (v.status.publishAt) status.publishAt = v.status.publishAt;
@@ -413,6 +424,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         else if (cmd === 'thumbnail') await thumbnail(rest[0], rest[1]);
         else if (cmd === 'comments') await comments(rest[0] && !/^\d+$/.test(rest[0]) ? rest[0] : undefined, Number(rest.find((x) => /^\d+$/.test(x))) || 20);
         else if (cmd === 'reply') await reply(rest[0], rest.slice(1).join(' '));
+        else if (cmd === 'comment') await comment(rest[0], f.file ? readFileSync(f.file, 'utf8').trim() : rest.slice(1).join(' '));
         else if (cmd === 'stats') await stats(Number(rest[0]) || 28);
         else if (cmd === 'delete') { if (!f.yes) throw new Error('Изтриването иска --yes.'); await remove(rest[0]); }
         else { console.error('whoami | list [N] | upload <dir> | update <id> | captions <id> <srt> <lang> | thumbnail <id> <img> | comments [id] [N] | reply <commentId> <text> | stats [days] | delete <id> --yes'); process.exit(1); }

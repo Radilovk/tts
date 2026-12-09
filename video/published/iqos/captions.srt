@@ -1,0 +1,439 @@
+1
+00:00:00,000 --> 00:00:03,180
+On the table sits a small metal cylinder.
+
+2
+00:00:03,230 --> 00:00:09,610
+A thin golden blade pierces a roll of compressed tobacco and heats it to three hundred and fifty degrees Celsius.
+
+3
+00:00:09,660 --> 00:00:13,090
+There is no flame, no ash, no acrid smoke.
+
+4
+00:00:13,140 --> 00:00:26,770
+How does a device without fire, advertised as having ninety-five percent fewer toxins, manage in just two sticks to crash the oxygen in venous blood from seventy-one down to forty-six percent?
+
+5
+00:00:26,820 --> 00:00:31,830
+And how, in that same time, does it manage to damage DNA in blood cells?
+
+6
+00:00:31,880 --> 00:00:39,760
+The answer lies not in the glossy brochures, but in the raw laboratory tables and in the reaction of the human body.
+
+7
+00:00:39,810 --> 00:00:48,000
+The first scientist to examine the raw chemical data behind this claim is Gideon St. Helen at the University of California, San Francisco.
+
+8
+00:00:48,050 --> 00:00:58,570
+The maker of IQOS, Philip Morris International, submitted a dossier to the United States Food and Drug Administration, seeking to market the device as a reduced-risk product.
+
+9
+00:00:58,620 --> 00:01:02,930
+At first glance, the promise of heated tobacco seems completely logical.
+
+10
+00:01:02,980 --> 00:01:09,240
+A regular cigarette burns at around eight hundred degrees and churns out thick smoke, tar, and ash.
+
+11
+00:01:09,290 --> 00:01:15,940
+Every year, millions of people hear that it is the fire itself that creates the main poisons of smoking.
+
+12
+00:01:15,990 --> 00:01:23,180
+When you remove the flame and cut the temperature by more than half, it seems only natural that you also remove the main blow to your health.
+
+13
+00:01:23,230 --> 00:01:31,640
+You get the nicotine, but without the fire, without the heavy smell clinging to your clothes, and without the burning in your throat.
+
+14
+00:01:31,690 --> 00:01:35,830
+For millions of smokers, this sounds like the most reasonable compromise.
+
+15
+00:01:35,880 --> 00:01:41,370
+Morning coffee indoors or a short drive to work seems completely harmless.
+
+16
+00:01:41,420 --> 00:01:48,400
+The cylinder clicks quietly, a faint toasted aroma drifts through the air, and there is no need for an ashtray.
+
+17
+00:01:48,450 --> 00:01:52,710
+Your eyes do not sting, and no one at the table is coughing.
+
+18
+00:01:52,760 --> 00:02:00,200
+In that very quiet, your senses send a reassuring signal: if there is no smoke, there is no danger.
+
+19
+00:02:00,250 --> 00:02:09,780
+Yet during those same five minutes, while you are drinking your coffee, something very different is already happening inside your arteries and your lungs.
+
+20
+00:02:09,830 --> 00:02:14,760
+Everyone has heard the cherished promise of ninety-five percent fewer toxins.
+
+21
+00:02:14,810 --> 00:02:20,390
+Fewer of which substances, exactly, and who drew up the list used to measure purity?
+
+22
+00:02:20,440 --> 00:02:27,710
+If you drop the temperature from eight hundred to three hundred and fifty degrees, what do you expect to see in the chemical analysis?
+
+23
+00:02:27,760 --> 00:02:35,240
+How many of the ninety-three hazardous substances disappear, and what takes their place?
+
+24
+00:02:35,290 --> 00:02:43,460
+Most people assume the list of poisons simply shrinks almost to zero, and the risk to the body drops at the same pace.
+
+25
+00:02:43,510 --> 00:02:52,820
+In twenty eighteen, Gideon St. Helen and his team published their analysis of the raw data from the manufacturer's dossier to the American agency.
+
+26
+00:02:52,870 --> 00:02:58,820
+The agency maintains an official list of ninety-three harmful constituents in tobacco smoke.
+
+27
+00:02:58,870 --> 00:03:09,900
+The manufacturer, however, reported only forty of them, and the famous reduction was calculated using its own, handpicked list of fifty-eight substances.
+
+28
+00:03:09,950 --> 00:03:19,850
+In the supplementary tables, the researchers found fifty-six other chemical compounds that were present at higher levels in the IQOS aerosol than in cigarette smoke.
+
+29
+00:03:19,900 --> 00:03:27,290
+Twenty-two of them were more than two hundred percent higher, and seven jumped by over one thousand percent.
+
+30
+00:03:27,340 --> 00:03:35,490
+For one of those compounds, the concentration jumped by exactly four thousand six hundred and fifty percent above cigarette smoke.
+
+31
+00:03:35,540 --> 00:03:39,290
+This is not simply a diluted version of the old cigarette.
+
+32
+00:03:39,340 --> 00:03:45,710
+It is like swapping one glass for nearly forty-seven glasses of the same unfamiliar liquid.
+
+33
+00:03:45,760 --> 00:03:50,420
+That mixture enters the lungs with every breath, day after day.
+
+34
+00:03:50,470 --> 00:04:00,190
+And the sharpest fact in St. Helen's analysis is this: no one has tested what these substances do in human lung tissue when inhaled.
+
+35
+00:04:00,240 --> 00:04:05,440
+There is also a second check, carried out on the company's own clinical data in humans.
+
+36
+00:04:05,490 --> 00:04:13,450
+That same year, Stanton Glantz at the University of California, San Francisco examined the manufacturer's medical results in the same dossier.
+
+37
+00:04:13,500 --> 00:04:29,040
+In the adult American participants, no statistically demonstrable difference was found between IQOS users and smokers of regular cigarettes in twenty-three out of twenty-four measured clinical markers of potential harm.
+
+38
+00:04:29,090 --> 00:04:35,310
+In the Japanese group, there was no demonstrable improvement in ten out of thirteen markers.
+
+39
+00:04:35,360 --> 00:04:44,320
+A drop in some of the old toxins inside the machine does not automatically translate into a smaller blow to a living organism.
+
+40
+00:04:44,370 --> 00:04:53,430
+If the data on paper do not show the purity that millions of people believe in, what is actually happening inside the stick itself when the blade heats up?
+
+41
+00:04:53,480 --> 00:04:59,080
+And why do human arteries react as if the fire never left at all?
+
+42
+00:04:59,130 --> 00:05:03,530
+At this stage, a second, completely logical hypothesis remains.
+
+43
+00:05:03,580 --> 00:05:13,360
+Without a flame, and at temperatures up to three hundred and fifty degrees Celsius, the tobacco and the filter do not burn; they are simply warmed gently.
+
+44
+00:05:13,410 --> 00:05:20,720
+In twenty nineteen, a team at the University of California, Riverside examined used sticks under a microscope.
+
+45
+00:05:20,770 --> 00:05:25,430
+The tobacco around the blade was not merely warmed—it was charred.
+
+46
+00:05:25,480 --> 00:05:32,680
+This is chemical charring without a flame, and it intensifies with the standard cleaning after twenty sticks.
+
+47
+00:05:32,730 --> 00:05:38,960
+Even more unexpected is the plastic core inside the filter, which cools the hot aerosol.
+
+48
+00:05:39,010 --> 00:05:46,830
+Measurements show that this plastic softens and releases an acutely toxic chemical compound at just ninety degrees Celsius.
+
+49
+00:05:46,880 --> 00:05:50,860
+The absence of a flame did not stop the material from breaking down.
+
+50
+00:05:50,910 --> 00:05:55,650
+Still, a third reason remains for many to feel reassured.
+
+51
+00:05:55,700 --> 00:06:03,490
+In this aerosol, there is almost no tar and carbon monoxide, the very things that choke the blood in a regular cigarette.
+
+52
+00:06:03,540 --> 00:06:08,430
+So the arteries and oxygen ought to remain unaffected.
+
+53
+00:06:08,480 --> 00:06:20,650
+Researchers at the University of California, San Francisco tested this using anesthetized rats exposed to clean air, cigarette smoke, or the aerosol from a single IQOS stick.
+
+54
+00:06:20,700 --> 00:06:25,970
+One stick impairs the dilation of the arteries just as severely as a cigarette.
+
+55
+00:06:26,020 --> 00:06:33,170
+Peak nicotine in the animals' blood jumps about four and a half times higher than with a cigarette.
+
+56
+00:06:33,220 --> 00:06:38,250
+In a follow-up experiment in twenty twenty-two, the same team showed why.
+
+57
+00:06:38,300 --> 00:06:48,150
+The blood vessels constrict not because of a single substance from fire, but because of irritation in the airways, which sends a signal along the vagus nerve.
+
+58
+00:06:48,200 --> 00:06:54,300
+These are preliminary data in animals, so verification in humans is needed.
+
+59
+00:06:54,350 --> 00:07:00,520
+In twenty twenty-four, a team in Sweden ran a controlled study with twenty-four healthy young volunteers.
+
+60
+00:07:00,570 --> 00:07:07,290
+Five minutes after a brief IQOS session, their arteries stiffened sharply, and their blood began to clot faster.
+
+61
+00:07:07,340 --> 00:07:15,140
+Two years later, a review of nine studies covering one hundred ninety people confirmed that same sharp arterial stiffening.
+
+62
+00:07:15,190 --> 00:07:21,340
+Picture a healthy thirty-five-year-old, and an aerosol with almost no tar and carbon monoxide.
+
+63
+00:07:21,390 --> 00:07:28,000
+What will doctors measure in their blood after just two smoke-free sticks?
+
+64
+00:07:28,050 --> 00:07:41,540
+In October twenty twenty-six, a team at the University Medical Center in Mainz, Germany, examined thirty healthy adult smokers before and after two IQOS sticks.
+
+65
+00:07:41,590 --> 00:07:46,600
+Dilation of the artery in the arm drops by eleven percent.
+
+66
+00:07:46,650 --> 00:07:51,740
+The top blood pressure number rises by about three millimeters of mercury.
+
+67
+00:07:51,790 --> 00:07:55,750
+Blood cells show acute oxidative DNA damage.
+
+68
+00:07:55,800 --> 00:08:03,830
+And oxygen saturation in the venous blood plummets from seventy-one to forty-six percent.
+
+69
+00:08:03,880 --> 00:08:12,110
+The Mainz measurements are immediate and have no placebo group, so on their own they do not prove chronic disease.
+
+70
+00:08:12,160 --> 00:08:15,830
+The promise was that without smoke, the body gets a break.
+
+71
+00:08:15,880 --> 00:08:24,960
+Instead, within minutes, the blood vessels constrict, oxygen drops, and the DNA in the blood takes a direct hit.
+
+72
+00:08:25,010 --> 00:08:35,500
+Thick smoke from a cigarette burning at eight hundred degrees and transparent aerosol from a blade heated to three hundred fifty degrees both irritate the airways.
+
+73
+00:08:35,550 --> 00:08:44,530
+Sensors there send a signal along the vagus nerve, and within minutes they constrict arteries throughout the body, as if you had inhaled smoke from a fire.
+
+74
+00:08:44,580 --> 00:08:50,500
+The brain doesn't check whether there's a flame; it checks whether the lining is irritated.
+
+75
+00:08:50,550 --> 00:08:53,690
+So all these measurements fall into four steps.
+
+76
+00:08:53,740 --> 00:09:02,660
+First, at three hundred fifty degrees, the tobacco chars without a flame, while the plastic filter releases toxins at just ninety degrees.
+
+77
+00:09:02,710 --> 00:09:10,380
+Second, the aerosol delivers dozens of unstudied chemicals at levels many times higher than cigarette smoke.
+
+78
+00:09:10,430 --> 00:09:21,730
+Third, irritation along the vagus nerve and nicotine stiffen the arteries within minutes, speed up blood clotting, drop oxygen levels, and damage cellular DNA.
+
+79
+00:09:21,780 --> 00:09:28,070
+Fourth, this five-minute hit isn't a one-off; it repeats with every single session throughout the day.
+
+80
+00:09:28,120 --> 00:09:36,450
+Five minutes of constricted arteries sounds temporary, until you repeat it fifteen times a day, every day of the year.
+
+81
+00:09:36,500 --> 00:09:45,000
+At that point, acute stress stops being a brief episode and starts leaving its mark across your entire metabolism.
+
+82
+00:09:45,050 --> 00:09:53,090
+In January twenty twenty-six, researchers in Jordan compared blood samples from two hundred four people divided into three groups.
+
+83
+00:09:53,140 --> 00:10:00,310
+One group used heated IQOS sticks, the second smoked regular cigarettes, and the third did not smoke.
+
+84
+00:10:00,360 --> 00:10:08,480
+The researchers measured a liver marker for cellular damage and a protein linked to early vascular and metabolic inflammation.
+
+85
+00:10:08,530 --> 00:10:13,730
+The highest levels weren't in cigarette smokers, but in heated tobacco users.
+
+86
+00:10:13,780 --> 00:10:24,890
+The study is a snapshot observation and shows a link rather than a definitive cause, but it overturns the idea that without smoke, the liver and blood vessels get to rest.
+
+87
+00:10:24,940 --> 00:10:34,000
+A few months later, in September twenty twenty-six, Japanese researchers published data from a nationwide follow-up of nearly thirty-one thousand adults.
+
+88
+00:10:34,050 --> 00:10:43,020
+People who regularly use heated tobacco products had a twenty-three percent higher risk of developing new hypertension compared to people who have never smoked.
+
+89
+00:10:43,070 --> 00:10:47,880
+That number sits dangerously close to the risk from regular cigarettes.
+
+90
+00:10:47,930 --> 00:10:59,220
+The observational study does not prove a direct cause, but it shows a strong real-world link between daily blood vessel spasms and persistently high blood pressure.
+
+91
+00:10:59,270 --> 00:11:02,780
+Heated tobacco is still not the same as a burning cigarette.
+
+92
+00:11:02,830 --> 00:11:10,640
+Clinical reviews show that switching completely from cigarettes to heated products cuts carbon monoxide by about ninety-nine percent.
+
+93
+00:11:10,690 --> 00:11:16,500
+A number of classic combustion-related cancer-causing substances also drop.
+
+94
+00:11:16,550 --> 00:11:21,500
+Clinical numbers describe the ideal patient who has completely given up cigarettes.
+
+95
+00:11:21,550 --> 00:11:28,840
+In the real world, ninety-six percent of IQOS users in South Korea continue to smoke regular cigarettes as well.
+
+96
+00:11:28,890 --> 00:11:36,030
+Instead of replacing the habit, the device simply fills the hours indoors, in the car, and at work.
+
+97
+00:11:36,080 --> 00:11:41,580
+And in Italy, forty-five percent of people who use heated sticks have never smoked before.
+
+98
+00:11:41,630 --> 00:11:50,760
+They aren't reducing any risk; they are walking straight into nicotine addiction and vascular strain, convinced that without smoke there is no danger.
+
+99
+00:11:50,810 --> 00:11:58,220
+The absence of smoke doesn't remove the danger; it simply turns off the alarm of our senses.
+
+100
+00:11:58,270 --> 00:12:05,540
+That was exactly what Gideon St. Helen feared when he opened the raw tables of the dossier in San Francisco.
+
+101
+00:12:05,590 --> 00:12:16,170
+In the twentieth century, millions of people switched to so-called light cigarettes, reassured by the milder taste, and learned their true cost decades later.
+
+102
+00:12:16,220 --> 00:12:23,660
+Today, the promise comes in a metal body with a sleek design, but the logic of reassurance is the same.
+
+103
+00:12:23,710 --> 00:12:29,320
+Next time you see someone pull a used stick out of the device, take a second to look closely.
+
+104
+00:12:29,370 --> 00:12:36,520
+Inside the paper sits a dark, charred ring of tobacco, and right above it is the melted plastic core.
+
+105
+00:12:36,570 --> 00:12:44,880
+The nose is lulled by the lack of ash, but the arteries, the liver, and the oxygen in the blood have felt every single puff.
+
+106
+00:12:44,930 --> 00:12:51,430
+If you're thinking about leaving nicotine behind or you're worried about your heart, talk to a doctor about the best step forward.
+
+107
+00:12:51,480 --> 00:13:04,990
+If a device cuts some of the smoke on paper, yet stiffens arteries in five minutes, keeps smokers on two products, and pulls non-smokers into nicotine, is that a solution, or is it just a more convenient trap?
+
+108
+00:13:05,040 --> 00:13:11,700
+Send this story to that loved one who keeps the metal cylinder on the table and feels at ease because there's no smoke around them.
+
+109
+00:13:11,750 --> 00:13:19,730
+Subscribe for the next unravelling, where we'll check what really stays in the lungs from nicotine-free vapes advertised as completely safe.
+
+110
+00:13:19,780 --> 00:13:24,500
+And in the comments, tell us which convenient health dogma you want us to take apart together next.
