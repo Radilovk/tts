@@ -132,3 +132,13 @@ export function imageSim(a, b) {
     const x = embCache.get(a), y = embCache.get(b);
     return x && y ? x.reduce((s, v, k) => s + v * y[k], 0) : null;
 }
+
+// How alike each frame is to one reference picture (the thumbnail the Eye approved): the render
+// takes the part of a clip that looks like what was approved. → [sim per frame] or null
+export async function frameSims(ref, frames, log = () => {}) {
+    const m = await load(log);
+    if (!m || !frames.length) return null;
+    const [r, ...f] = await imageEmbeds(m, [ref, ...frames]);
+    if (!r) return null;
+    return f.map((v) => (v ? v.reduce((s, x, k) => s + x * r[k], 0) : null));
+}

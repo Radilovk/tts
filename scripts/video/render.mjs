@@ -233,6 +233,36 @@ async function junk(file, seg, visual) {
     return !!(await clip.looksLikeJunk(frames, visual).catch(() => null));
 }
 
+// The part of a clip that looks like what the Eye approved. The Eye judged the site's thumbnail, which
+// is often from the start or the end; the middle of the clip can be another scene (measured on a test
+// film: 6 of 21 clips showed something else than the thumbnail, and the critic scored those a point
+// lower). Frames every second are compared with the thumbnail (CLIP, local, free); the window of the
+// shot's length that matches best is taken, when it beats the middle clearly. → start (s) or null
+export async function matchStart(file, a, d, D) {
+    if (!a.thumb || !/^https?:/.test(a.thumb) || d > 13) return null;
+    if (clip === null) clip = process.env.NO_CLIP ? false : await import('./clip.mjs').catch(() => false);
+    if (!clip) return null;
+    const head = Math.min(1.5, D * 0.1), tail = Math.min(4, D * 0.15);
+    const lo = head, hi = D - tail - d;
+    if (hi - lo < 1.5) return null;
+    let ref;
+    try { const r = await fetch(a.thumb, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(20000) }); if (!r.ok) return null; ref = Buffer.from(await r.arrayBuffer()); } catch { return null; }
+    const step = Math.max(1, (hi + d - lo) / 60);
+    const times = [];
+    for (let t = lo + 0.25; t < hi + d; t += step) times.push(t);
+    const frames = times.map((t) => spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-ss', t.toFixed(2), '-i', file, '-frames:v', '1', '-vf', 'scale=320:-1', '-f', 'image2', '-c:v', 'mjpeg', 'pipe:1'], { maxBuffer: 2e7 }).stdout);
+    const ok = frames.map((b) => b?.length > 1000);
+    const sims = await clip.frameSims(ref, frames.filter((_, i) => ok[i])).catch(() => null);
+    if (!sims) return null;
+    const at = []; let k = 0;
+    ok.forEach((g, i) => { if (g) { const v = sims[k++]; if (v != null) at.push({ t: times[i], v }); } });
+    const win = (s0) => { const x = at.filter((p) => p.t >= s0 && p.t <= s0 + d); return x.length ? x.reduce((q, p) => q + p.v, 0) / x.length : -1; };
+    const mid = segment(D, d);
+    let best = { s: mid.start, v: win(mid.start) };
+    for (let s0 = lo; s0 <= hi; s0 += step) { const v = win(s0); if (v > best.v) best = { s: s0, v }; }
+    return best.v - win(mid.start) > 0.02 ? Math.round(best.s * 100) / 100 : null;
+}
+
 // A photo with words on it (a labelled scan, a diagram, a chart, a screenshot): Tesseract OCR reads
 // it — at least 3 words read with confidence. The vision model is told to reject text, but a photo
 // that comes in as a fallback is never shown to it (a test film had an ultrasound with labels).
@@ -341,7 +371,7 @@ export async function renderShard(dir, k, n) {
     const t0 = Date.now();
     const files = new Array(shots.length);
     // downloads and renders: several at once (network and CPU overlap)
-    let done = 0;
+    let done = 0, moved = 0;
     await pool(shots, Math.max(3, Math.min(8, cpus().length * 2)), async (shot, j) => {
         const out = join(work, `s-${String(shot.index).padStart(4, '0')}.mp4`);
         for (const [m, a] of (shot.assets || []).entries()) {
@@ -353,13 +383,20 @@ export async function renderShard(dir, k, n) {
             }
             try {
                 if (!(await download(a, f, shot.frames / FPS))) continue;
+                let at = null;
                 if (a.kind === 'video') {
                     const D = probeDuration(f);
                     if (!D) continue;
-                    if (await junk(f, segment(D, shot.frames / FPS), shot.visual || '')) { log(`  отхвърлен (лого/надпис): ${a.page}`); continue; }
+                    // (the part that looks like the approved thumbnail, else the middle)
+                    const d = shot.frames / FPS;
+                    at = await matchStart(f, a, d, D).catch(() => null);
+                    const seg = at != null ? { start: at, len: Math.min(d, D - at) } : segment(D, d);
+                    if (await junk(f, seg, shot.visual || '')) { log(`  отхвърлен (лого/надпис): ${a.page}`); continue; }
+                    shot.shown = seg;
+                    if (at != null) moved++;
                 } else if (!a.exact && hasText(f)) { log(`  отхвърлена снимка (надписи): ${a.page}`); continue; }
                 // (the words name what the planned picture shows: a stand-in picture gets none)
-                await renderShot(a, f, out, shot.frames, shot.index, shot.dipIn, shot.dipOut, null, a.exact ? shot.label : null, { beat: shot.beat, lead: shot.lead });
+                await renderShot(a, f, out, shot.frames, shot.index, shot.dipIn, shot.dipOut, at, a.exact ? shot.label : null, { beat: shot.beat, lead: shot.lead });
                 files[j] = out;
                 shot.used = a;
                 shot.usedFile = f;
@@ -369,6 +406,7 @@ export async function renderShard(dir, k, n) {
         process.stdout.write(`\rЧаст ${k + 1}/${n}: ${++done} от ${shots.length} кадъра   `);
     });
     process.stdout.write('\n');
+    if (moved) log(`  клипове, взети от мястото, което прилича на одобрената снимка: ${moved}`);
     // A shot whose every asset failed. First: an unshown part of a neighbouring CLIP (another moment
     // of the same footage). Otherwise its time goes to a neighbour, rendered again that much longer —
     // the same photo twice in a row looked like a mistake (the render test caught it), and a black
@@ -389,7 +427,7 @@ export async function renderShard(dir, k, n) {
         for (const x of [j - 1, j + 1]) {
             if (x < 0 || x >= shots.length || !files[x] || files[x] === 'merged' || shots[x].used?.kind !== 'video' || !shots[x].usedFile || files[j]) continue;
             const D = probeDuration(shots[x].usedFile);
-            const shown = segment(D, shots[x].frames / FPS);
+            const shown = shots[x].shown || segment(D, shots[x].frames / FPS);
             const at = D - (shown.start + shown.len) - 0.5 >= d ? shown.start + shown.len + 0.5 : shown.start - 0.5 >= d ? shown.start - 0.5 - d : null;
             if (at == null) continue;
             try { await renderShot(shots[x].used, shots[x].usedFile, out, sh.frames, sh.index + 3, sh.dipIn, sh.dipOut, at, null, { beat: sh.beat, lead: sh.lead }); files[j] = out; sh.used = shots[x].used; } catch {}
