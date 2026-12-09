@@ -9,7 +9,7 @@
 // are refused: their videos cannot be taken from them. The owner answers for the rights to what they give;
 // the film's credits name each one's page.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { resolve, join, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -66,6 +66,9 @@ const local = (u) => (u.startsWith('file://') ? decodeURIComponent(new URL(u).pa
 // there too (a temporary folder does not reach the render); a clip at a link stays a link.
 const IM = ['magick', 'convert'].find((c) => run(c, ['-version']).status === 0);
 async function toJpeg(src, dst) {
+    try { return await convertTo(src, dst); } finally { for (const f of [`${dst}.in`, `${dst}.heic.jpg`]) rmSync(f, { force: true }); }
+}
+async function convertTo(src, dst) {
     let from = src;
     if (/^https?:/.test(src)) {
         const r = await fetch(src, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(300000) });
