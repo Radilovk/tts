@@ -50,6 +50,7 @@ jobs:
       langs: ${{ steps.stage.outputs.langs }}
       shards: ${{ steps.shards.outputs.list }}
       n: ${{ steps.shards.outputs.n }}
+      resume: ${{ steps.resume.outputs.key }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -94,6 +95,35 @@ jobs:
           fi
           cat req/list.txt
           echo "count=$(grep -c . req/list.txt || true)" >> "$GITHUB_OUTPUT"
+
+      # A retry pays only for what is missing. An app request's paid results are kept in the Actions
+      # cache under a key from the request itself (the approved text): the voice takes as they come,
+      # the finished plan and each dub. A retry of the same request takes them back instead of
+      # paying again; a changed text is a new key, so nothing old is used for it.
+      - name: Resume key
+        id: resume
+        if: steps.req.outputs.count != '0'
+        run: |
+          f=$(head -1 req/list.txt)
+          if grep -q '"_job"' "$f" && ! grep -q '"script_only":true' "$f"; then
+            echo "key=$(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); delete r._job;
+              const id = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))._job.id;
+              console.log(id + "-" + require("crypto").createHash("sha256").update(JSON.stringify(r)).digest("hex").slice(0, 16))' "$f")" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Finished plan (restore)
+        id: oldplan
+        if: steps.resume.outputs.key != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: resume-plan
+          key: video-plan-${{ steps.resume.outputs.key }}
+      - name: Voice takes (restore)
+        if: steps.resume.outputs.key != '' && steps.oldplan.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: out/plan/.cache
+          key: video-voice-${{ steps.resume.outputs.key }}-${{ github.run_id }}
+          restore-keys: video-voice-${{ steps.resume.outputs.key }}-
 
       - name: CLIP (local frame ranking)
         if: steps.req.outputs.count != '0'
@@ -180,12 +210,25 @@ jobs:
             fs.writeFileSync("req/args.json", JSON.stringify(a));' "$f"
           mkdir -p out/plan
           cp "$f" out/plan/request.json
+          # the same request already planned by an earlier run: nothing is asked or paid again
+          if [ -f resume-plan/plan.json ]; then
+            cp -r resume-plan/. out/plan/ && cp "$f" out/plan/request.json && echo 0 > out/plan/cost.txt
+            echo "::notice::Повторен опит: планът (текст, глас, кадри) е взет от предишния опит — без нов разход."
+            exit 0
+          fi
+          n=$(ls out/plan/.cache 2>/dev/null | wc -l); [ "$n" = 0 ] || echo "::notice::Повторен опит: $n готови части от гласа — платени са само липсващите."
           node -e '
             const { spawnSync } = require("child_process");
             const a = JSON.parse(require("fs").readFileSync("req/args.json", "utf8"));
             const r = spawnSync("node", ["scripts/video/make-video.mjs", ...a, "--out", "out/plan"], { stdio: "inherit" });
             process.exit(r.status ?? 1);'
 
+      - name: Voice takes (save)
+        if: always() && steps.resume.outputs.key != '' && steps.oldplan.outputs.cache-hit != 'true' && hashFiles('out/plan/.cache/*.pcm') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: out/plan/.cache
+          key: video-voice-${{ steps.resume.outputs.key }}-${{ github.run_id }}
       - name: Cost ledger (restore)
         if: always()
         uses: actions/cache/restore@v4
@@ -248,6 +291,20 @@ jobs:
           echo "n=$n" >> "$GITHUB_OUTPUT"
           echo "list=$(node -e "console.log(JSON.stringify([...Array(Number(process.argv[1])).keys()]))" "$n")" >> "$GITHUB_OUTPUT"
           echo "Рендиране на $n машини"
+
+      - name: Finished plan (keep for a retry)
+        if: steps.resume.outputs.key != '' && steps.stage.outputs.video == 'true' && steps.oldplan.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p resume-plan
+          for x in plan.json voice.wav captions.srt scenes.json cost.json shards.txt own; do [ -e "out/plan/$x" ] && cp -r "out/plan/$x" resume-plan/; done
+          ls resume-plan
+      - name: Finished plan (save)
+        if: steps.resume.outputs.key != '' && steps.stage.outputs.video == 'true' && steps.oldplan.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: resume-plan
+          key: video-plan-${{ steps.resume.outputs.key }}
 
       - uses: actions/upload-artifact@v4
         if: steps.req.outputs.count != '0' && steps.stage.outputs.video == 'true'
@@ -327,11 +384,32 @@ jobs:
         with:
           name: plan
           path: out/plan
+      # a dub this request already paid for (same plan: the key has the captions' hash) is reused
+      - name: Earlier dub (restore)
+        id: olddub
+        if: needs.plan.outputs.resume != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: out/plan/dub-${{ matrix.lang }}
+          key: video-dub-${{ needs.plan.outputs.resume }}-${{ matrix.lang }}-${{ hashFiles('out/plan/captions.srt') }}
       - name: Dub (${{ matrix.lang }})
+        if: steps.olddub.outputs.cache-hit != 'true'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_FREE_KEY: ${{ secrets.GEMINI_FREE_KEY }}
         run: node scripts/video/dub.mjs out/plan ${{ matrix.lang }}
+      - name: Dub (keep for a retry)
+        if: steps.olddub.outputs.cache-hit != 'true' && needs.plan.outputs.resume != '' && hashFiles(format('out/plan/dub-{0}/meta-{0}.json', matrix.lang)) != ''
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: out/plan/dub-${{ matrix.lang }}
+          key: video-dub-${{ needs.plan.outputs.resume }}-${{ matrix.lang }}-${{ hashFiles('out/plan/captions.srt') }}
+      - name: Earlier dub, paid before
+        if: steps.olddub.outputs.cache-hit == 'true'
+        run: |
+          echo 0 > out/plan/dub-${{ matrix.lang }}/cost-${{ matrix.lang }}.txt
+          echo "::notice::Повторен опит: дублажът (${{ matrix.lang }}) е взет от предишния опит — без нов разход."
       - uses: actions/upload-artifact@v4
         with:
           name: dub-${{ matrix.lang }}
