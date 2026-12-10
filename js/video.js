@@ -271,9 +271,17 @@ export function openVideo() {
                     ui.rerenderSheet(render);
                 } catch (err) { ui.toast(err.message, { error: true }); }
             } else if (act === 'retry') {
-                Object.assign(draft, v.topic ? { source: 'topic', topic: v.topic } : {}, { title: v.title || draft.title });
-                saveDraft();
-                try { await api(`/videos/${v.id}`, { method: 'DELETE' }); } catch {}
+                // from where it stopped: an approved script goes straight to the video, a written one back
+                // to review — a script already paid for is not written again
+                try {
+                    await api(`/videos/${v.id}/retry`, { method: 'POST' });
+                    ui.toast('Продължава оттам, където спря — без нов сценарий.');
+                } catch (err) {
+                    // an old server without /retry: the topic back in the form, as before
+                    Object.assign(draft, v.topic ? { source: 'topic', topic: v.topic } : {}, { title: v.title || draft.title });
+                    saveDraft();
+                    try { await api(`/videos/${v.id}`, { method: 'DELETE' }); } catch {}
+                }
                 await load(render);
             }
         };

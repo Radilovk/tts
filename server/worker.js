@@ -46,6 +46,9 @@
 //   PUT    /videos/:id/script?o=        → the written text { title, text } (the runner) → status 'script'
 //   GET    /videos/:id/script           → { title, text } (the owner, to read and edit)
 //   POST   /videos/:id/approve          → { title, text } → status 'queued', phase 'video', the workflow starts
+//   POST   /videos/:id/retry            → a failed video again from where it stopped: an approved text is made
+//                                          into the video at once, a written script goes back for approval —
+//                                          a script already paid for is never written again
 //
 // Google HD free characters (the app stops Google HD before they run out):
 //   GET  /usage                          → { month, cloud: { tier: chars } } for the key in X-Rz-Key
@@ -703,6 +706,21 @@ async function videos(req, env, ctx, id, sub) {
     const obj = await env.AUDIO.get(`v/s/${owner}/${id}`);
     if (!obj) return json(req, { error: 'not found' }, 404);
     // ---- the script phase ----
+    // ---- again after a failure (spent credit, a broken run): from the last thing already paid for ----
+    if (sub === '/retry' && req.method === 'POST') {
+        if (runner) return json(req, { error: 'forbidden' }, 403);
+        const st = await obj.json();
+        if (st.status !== 'failed') return json(req, { error: 'Видеото не е спряло с грешка.' }, 409);
+        const bodyObj = await env.AUDIO.get(`v/b/${owner}/${id}`);
+        const request = bodyObj ? await bodyObj.json() : {};
+        if (request.approved && String(request.text || '').length >= 200) Object.assign(st, { status: 'queued', phase: 'video', error: '', progress: '' });
+        else if (String(request.script || '').length >= 200) Object.assign(st, { status: 'script', phase: 'review', error: '', progress: '' });
+        else Object.assign(st, { status: 'queued', error: '', progress: '' });
+        st.updated = Date.now();
+        await env.AUDIO.put(`v/s/${owner}/${id}`, JSON.stringify(st), { httpMetadata: { contentType: 'application/json' } });
+        if (st.status === 'queued') startVideoWorkflow(env, ctx);
+        return json(req, st);
+    }
     if (sub === '/script' || sub === '/approve') {
         const bodyObj = await env.AUDIO.get(`v/b/${owner}/${id}`);
         const request = bodyObj ? await bodyObj.json() : {};
@@ -782,7 +800,7 @@ export default {
             if (path === '/usage') return usage(req, env);
             m = path.match(/^\/jobs(?:\/([0-9a-f]{20})(\/book)?)?$/);
             if (m) return jobs(req, env, m[1], m[2]);
-            m = path.match(/^\/videos(?:\/([0-9a-f]{20})(\/request|\/script|\/approve)?)?$/);
+            m = path.match(/^\/videos(?:\/([0-9a-f]{20})(\/request|\/script|\/approve|\/retry)?)?$/);
             if (m) return videos(req, env, ctx, m[1], m[2]);
             m = path.match(/^\/files(?:\/([0-9a-f]{20}))?$/);
             if (m) return files(req, env, m[1]);

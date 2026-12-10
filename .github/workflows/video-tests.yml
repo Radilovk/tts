@@ -30,7 +30,7 @@ jobs:
       - name: Workflow scripts parse
         run: python3 scripts/video/test/workflows-check.py
       - name: Rules (and the 400-film simulation), source backups
-        run: node --test scripts/video/test/rules.test.mjs scripts/video/test/sources.test.mjs scripts/video/test/cost.test.mjs scripts/video/test/voice.test.mjs scripts/video/test/assemble.test.mjs scripts/video/test/unsplash.test.mjs scripts/video/test/web.test.mjs scripts/video/test/media.test.mjs scripts/video/test/voice-words.test.mjs scripts/video/test/credit.test.mjs scripts/video/test/retime.test.mjs
+        run: node --test scripts/video/test/rules.test.mjs scripts/video/test/sources.test.mjs scripts/video/test/cost.test.mjs scripts/video/test/voice.test.mjs scripts/video/test/assemble.test.mjs scripts/video/test/unsplash.test.mjs scripts/video/test/web.test.mjs scripts/video/test/media.test.mjs scripts/video/test/voice-words.test.mjs scripts/video/test/credit.test.mjs scripts/video/test/retime.test.mjs scripts/video/test/reach.test.mjs scripts/video/test/retry.test.mjs
       - name: Render test (30 s, generated pictures)
         run: node scripts/video/test/render-smoke.mjs out/render-test
       - uses: actions/upload-artifact@v4
