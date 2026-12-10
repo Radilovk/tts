@@ -32,7 +32,7 @@ export const AZURE_MAX_BYTES = 9000;    // Azure: up to 10 min of audio per requ
 export const geminiMaxBytes = (passageChars = 6000) => Math.round(passageChars * 1.9);
 const SENTENCE_GAP = 0.5;               // seconds between two blocks (= a sentence pause)
 const EDGE = 0.03;                      // kept around the speech of each block
-const TAIL_KEEP = 0.25, TAIL_FADE = 0.2;  // kept after the last word, and faded out over its end
+const TAIL_KEEP = 0.12, TAIL_FADE = 0.1;  // kept after the last sound of a take (soundEdges), faded out (all in the quiet)
 
 // Chirp 3 HD voices (all speak Bulgarian). Charon and Kore first: calm, documentary.
 export const CHIRP_VOICES = [
@@ -262,14 +262,34 @@ async function geminiBlock(opts, text, signal, note) {
 // Trim a block to its speech (keeps EDGE) and level it.
 export function tidy(pcm, rate) {
     const x = speechExtent(pcm, rate);
-    const a = Math.max(0, Math.floor((x.start - EDGE) * rate));
-    // after the last word its natural fall is kept (TAIL_KEEP), faded out: cut 30 ms after the word,
-    // the voice stopped dead before every paragraph break and pause
-    const b = Math.min(pcm.length, Math.ceil((x.end + TAIL_KEEP) * rate));
+    // speechExtent finds the voiced part (vowels): a quiet last consonant ("-s", "-t", "-f") is below
+    // its line, and cutting 30 ms after it took the end off the last word of every paragraph. The real
+    // edges of the sound are found here with a far lower line (40 dB under the voice), at most 0.6 s past
+    // the voiced end (a breath, not noise), and the cut goes after them, in the quiet
+    const [s0, s1] = soundEdges(pcm, rate, x);
+    const a = Math.max(0, Math.floor((s0 - EDGE) * rate));
+    const b = Math.min(pcm.length, Math.ceil((s1 + TAIL_KEEP) * rate));
     const out = levelLoudness(b > a ? pcm.slice(a, b) : pcm);
     const f = Math.min(out.length, Math.round(rate * TAIL_FADE));
     for (let i = 1; i <= f; i++) out[out.length - i] = Math.round(out[out.length - i] * Math.sin(((i - 1) / f) * Math.PI / 2) ** 2);
     return out;
+}
+
+// [start, end] in seconds of all the sound of a take: the frames (10 ms) louder than 40 dB under its
+// loud frames (≥ -60 dBFS), within 0.3 s before / 0.6 s after the voiced part
+export function soundEdges(pcm, rate, x = speechExtent(pcm, rate)) {
+    const n = Math.round(rate * 0.01), frames = Math.floor(pcm.length / n);
+    if (!frames || !(x.end > x.start)) return [x.start, x.end];
+    const e = new Float64Array(frames);
+    for (let f = 0; f < frames; f++) { let q = 0; for (let i = f * n, z = i + n; i < z; i++) q += pcm[i] * pcm[i]; e[f] = q / n; }
+    const loud = Float64Array.from(e).sort()[Math.floor(frames * 0.9)] || 0;
+    const line = Math.max(loud * 1e-4, 33 * 33);
+    // (the furthest such frame, not the first gap: a final "t" is a short silence, then its burst)
+    let first = Math.max(0, Math.floor(x.start * 100));
+    for (let f = Math.max(0, first - 30); f < first; f++) if (e[f] > line) { first = f; break; }
+    let last = Math.min(frames - 1, Math.ceil(x.end * 100) - 1);
+    for (let f = Math.min(frames - 1, last + 60); f > last; f--) if (e[f] > line) { last = f; break; }
+    return [first / 100, (last + 1) / 100];
 }
 
 // Key of a block in the cache: engine|voice|text (a block is paid for once).

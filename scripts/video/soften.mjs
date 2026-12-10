@@ -3,10 +3,10 @@
 // quiet ending after the last word. The times do not move (only the loudness at the edges changes),
 // so picture and captions stay where they are.
 //
-// A take was cut ~30 ms after its last word (js/narrate.js tidy, before it kept a tail) and the
-// pauses were pure digital silence after a 40 ms fade: the word's own fall died in mid-air. Here a
-// line that runs into silence while still loud fades over ~0.22 s (a cosine, as a voice dies
-// away); one that begins loud out of silence rises over 25 ms.
+// The cause of a hard stop is fixed where takes are cut (js/narrate.js tidy: after the last sound,
+// a quiet final consonant included). This is the safety net for anything still cut while loud (an
+// old cached take): a 50 ms fall, so no click; a loud start out of silence rises over 25 ms. A longer
+// fall would swallow what is left of the word.
 //
 //   node scripts/video/soften.mjs <in audio> <out audio> [--tail 2.5]
 //     any audio ffmpeg reads → the same, softened, with --tail seconds of silence added at the end
@@ -17,7 +17,7 @@ export const TAIL = 2.5;            // seconds the film runs on after the last w
 const SIL = 40;                     // |sample| below this is silence (≈ -58 dB)
 const MIN_GAP = 0.08;               // a silence this long is a pause, not a gap inside a word
 const LOUD = 0.012;                 // RMS (of full scale) over the 80 ms before (40 ms after) an edge that makes it a hard edge (≈ -38 dB)
-const FADE_OUT = 0.22, FADE_IN = 0.025;
+const FADE_OUT = 0.05, FADE_IN = 0.025;   // (only against a click: a longer fall swallowed what was left of a last consonant)
 
 const rms = (pcm, a, b) => {
     a = Math.max(0, a); b = Math.min(pcm.length, b);

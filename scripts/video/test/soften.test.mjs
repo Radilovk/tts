@@ -12,7 +12,7 @@ test('a voice cut dead before a silence falls away instead; times do not move', 
     const { pcm: y, outs, ins } = softEdges(pcm, R);
     assert.equal(y.length, pcm.length);
     assert.ok(outs >= 2 && ins >= 1);
-    assert.ok(peak(y, 0.99, 1.0) < 400, 'the last 10 ms before the pause are almost silent');
+    assert.ok(peak(y, 0.997, 1.0) < 400, 'the last 3 ms before the pause are almost silent (a 50 ms fall: no click)');
     assert.ok(peak(y, 0.5, 0.7) > 7000, 'the line itself is untouched');
     assert.ok(peak(y, 2.0, 2.003) < 4000, 'the next line rises, not jumps');
     assert.ok(peak(y, 2.1, 2.3) > 7000);
@@ -29,7 +29,8 @@ test('the tail: silence after the last word, the end faded', () => {
     const pcm = tone(1);
     const { pcm: y } = softEdges(pcm, R, { tail: TAIL });
     assert.equal(y.length, pcm.length + Math.round(R * TAIL));
-    assert.ok(peak(y, 0.99, 1.0) < 400);
+    assert.ok(peak(y, 0.997, 1.0) < 400);
+    assert.ok(peak(y, 0.9, 0.94) > 7000, 'the word is not faded: only its last 50 ms');
     assert.equal(peak(y, 1.0, 1 + TAIL - 0.01), 0);
     assert.ok(silences(pcm, R).length >= 1);
 });
