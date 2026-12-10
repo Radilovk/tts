@@ -8,7 +8,8 @@
 // (A translation shorter than the original used to leave holes of 4–6 s before the next paragraph.)
 //
 // dub.mjs uses layout() for every new dub. As a command it re-times a finished dub, for free:
-//   node scripts/video/retime.mjs <audio.m4a> <captions.srt> <plan.json> <out.m4a> <out.srt> [lang]
+//   node scripts/video/retime.mjs <audio.m4a> <captions.srt> <plan.json> <out.m4a> <out.srt> [lang] [--anchor]
+//   (--anchor: every sentence at its own picture — anchored())
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -81,6 +82,63 @@ export function layout(clips, S, total, { rate, tempo }) {
     return { pcm: out.subarray(0, Math.ceil(length * rate)), times, slowed, sped, late, length };
 }
 
+// The same, but every sentence starts at ITS OWN picture (S[i].start), not just the paragraph: the
+// words and the shot cut for them stay together. A sentence may begin up to EARLY s before its picture,
+// up to EARLY_MAX s when it would otherwise leave a hole longer than HOLE s in the voice; it starts late only when the one before is still speaking.
+// The paragraph's tempo (≤ 12 % either way) is the smallest change that keeps every sentence within
+// LATE_OK of its picture, if one does. → the same result as layout(), plus offsets: [start − picture]
+const EARLY = 0.3, EARLY_MAX = 1.0, HOLE = 0.9, LATE_OK = 0.3, MIN_GAP = 0.25;
+export function anchored(clips, S, total, { rate, tempo }) {
+    if (clips.length !== S.length) throw new Error(`изреченията не съвпадат: ${clips.length} / ${S.length}`);
+    const paras = [];
+    S.forEach((s, i) => { if (s.para || !paras.length) paras.push([]); paras.at(-1).push(i); });
+    const out = new Int16Array(Math.ceil((total + 30) * rate));
+    const times = new Array(S.length), offsets = new Array(S.length).fill(0);
+    let cursor = 0, slowed = 0, sped = 0, late = 0, end = 0;
+    const place = (idx, lens, from) => {
+        let c = from; const at = [];
+        idx.forEach((i, q) => {
+            // up to EARLY before its picture; up to EARLY_MAX when it would leave a hole longer than HOLE
+            const early = q ? Math.min(EARLY_MAX, Math.max(EARLY, S[i].start - c - HOLE)) : 0;
+            const a = Math.max(S[i].start - early, c); at.push(a); c = a + lens[q] + (S[i].pause ? S[i].pause + 0.3 : MIN_GAP);
+        });
+        return at;
+    };
+    paras.forEach((idx, k) => {
+        const T1 = k + 1 < paras.length ? S[paras[k + 1][0]].start : total;
+        const speech = idx.reduce((a, i) => a + clips[i].length / rate, 0);
+        if (!speech) return;
+        const fixed = idx.reduce((a, i, q) => a + (S[i].pause ? S[i].pause + 0.3 : q < idx.length - 1 ? MIN_GAP : 0), 0);
+        const room = T1 - Math.max(S[idx[0]].start, cursor) - fixed;
+        // the paragraph's own fit, then faster in small steps while a sentence would still start late
+        let f = room > 0 ? Math.min(FAST, Math.max(SLOW, speech / room)) : FAST;
+        if (Math.abs(f - 1) < 0.01) f = 1;
+        let at;
+        for (;;) {
+            const lens = idx.map((i) => clips[i].length / rate / f);
+            at = place(idx, lens, cursor);
+            const worst = Math.max(...idx.map((i, q) => at[q] - S[i].start));
+            if (worst <= LATE_OK || f >= FAST) break;
+            f = Math.min(FAST, f + 0.02);
+        }
+        if (f < 1) slowed++; else if (f > 1) sped++;
+        const cl = idx.map((i) => (f === 1 || !clips[i].length ? clips[i] : tempo(clips[i], f)));
+        at = place(idx, cl.map((c) => c.length / rate), cursor);
+        cl.forEach((c, q) => {
+            const i = idx[q], o = Math.round(at[q] * rate);
+            if (o < out.length) out.set(c.subarray(0, Math.min(c.length, out.length - o)), o);
+            times[i] = [at[q], at[q] + c.length / rate];
+            offsets[i] = at[q] - S[i].start;
+            if (offsets[i] > LATE_OK) late++;
+            end = Math.max(end, times[i][1]);
+        });
+        cursor = end + 0.35;
+    });
+    S.forEach((s, i) => { if (!times[i]) times[i] = [s.start, s.start]; });
+    const length = Math.max(total, end);
+    return { pcm: out.subarray(0, Math.ceil(length * rate)), times, offsets, slowed, sped, late, length };
+}
+
 export const srtTime = (t) => {
     const ms = Math.round(t * 1000), h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60;
     return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`;
@@ -89,7 +147,8 @@ export const srt = (times, texts) => times.map(([a, z], i) => `${i + 1}\n${srtTi
 
 // ---------- re-timing a finished dub (its subtitles mark where each sentence is) ----------
 if (process.argv[1] && import.meta.url === (await import('node:url')).pathToFileURL(process.argv[1]).href) {
-    const [audioIn, srtIn, planIn, audioOut, srtOut, lang = 'bg'] = process.argv.slice(2);
+    const argv = process.argv.slice(2).filter((x) => x !== '--anchor'), ANCHOR = process.argv.includes('--anchor');
+    const [audioIn, srtIn, planIn, audioOut, srtOut, lang = 'bg'] = argv;
     if (!srtOut) { console.error('retime.mjs <audio.m4a> <captions.srt> <plan.json> <out.m4a> <out.srt> [lang]'); process.exit(1); }
     const RATE = 24000;
     const ff = (args, input) => { const r = spawnSync('ffmpeg', ['-v', 'error', '-y', ...args], { input, maxBuffer: 1e9 }); if (r.status) throw new Error(String(r.stderr)); return r.stdout; };
@@ -101,8 +160,9 @@ if (process.argv[1] && import.meta.url === (await import('node:url')).pathToFile
     const S = JSON.parse(readFileSync(planIn, 'utf8')).sentences;
     const total = pcm.length / RATE;
     const clips = subs.map((s, i) => trimSentence(pcm.slice(Math.round(s.a * RATE), Math.min(pcm.length, Math.round((i + 1 < subs.length ? Math.max(s.z, subs[i + 1].a) : s.z + 1) * RATE))), RATE));
-    const r = layout(clips, S, total, { rate: RATE, tempo });
+    const r = (ANCHOR ? anchored : layout)(clips, S, total, { rate: RATE, tempo });
     ff(['-f', 's16le', '-ar', String(RATE), '-ac', '1', '-i', 'pipe:0', '-c:a', 'aac', '-b:a', '96k', '-ar', '48000', '-ac', '1', '-metadata:s:a:0', `language=${lang}`, audioOut], Buffer.from(r.pcm.buffer, r.pcm.byteOffset, r.pcm.byteLength));
     writeFileSync(srtOut, srt(r.times, subs.map((s) => s.text)));
     console.log(`абзаци забавени ${r.slowed}, ускорени ${r.sped}, закъснели ${r.late}; дължина ${r.length.toFixed(1)} с (картината ${total.toFixed(1)} с)`);
+    if (r.offsets) { const o = r.offsets.map(Math.abs).sort((x, y) => x - y); console.log(`изречение спрямо кадъра си: медиана ${o[o.length >> 1].toFixed(2)} с, над 0,7 с: ${o.filter((x) => x > 0.7).length}, най-много ${o.at(-1).toFixed(1)} с`); }
 }

@@ -267,11 +267,22 @@ export async function matchStart(file, a, d, D) {
 // it — at least 3 words read with confidence. The vision model is told to reject text, but a photo
 // that comes in as a fallback is never shown to it (a test film had an ultrasound with labels).
 // → true / false (false when Tesseract is not installed)
+// Text that READS on the screen: words at least 2.5 % of the picture's height (≈ 27 px of 1080; a
+// title, a caption, a sign, a big number), two or more — or a page of it (12+ words of 3+ letters, a
+// document). The small labels on a device's panel or the numbers on a dial do not count: they cost
+// the film two good pictures (an oscilloscope, "INPUT", "TRIG", 0.6–1.3 % high) and 7.8 s of black.
+export function readsAsText(tsv) {
+    const rows = String(tsv || '').split('\n').slice(1).map((l) => l.split('\t')).filter((c) => c.length >= 12);
+    const H = Number(rows.find((c) => c[0] === '1')?.[9]) || 0;
+    const words = rows.filter((c) => Number(c[10]) >= 75 && c[11]);
+    const big = words.filter((c) => H && Number(c[9]) >= H * 0.025 && /[A-Za-zА-Яа-я]{2,}|\d{2,}/.test(c[11])).length;
+    const many = words.filter((c) => /[A-Za-zА-Яа-я]{3,}/.test(c[11])).length;
+    return big >= 2 || many >= 12;
+}
 function hasText(file) {
     const r = spawnSync('tesseract', [file, 'stdout', '--psm', '11', 'tsv'], { encoding: 'utf8', timeout: 30000 });
     if (r.status !== 0 || !r.stdout) return false;
-    const words = r.stdout.split('\n').slice(1).map((l) => l.split('\t')).filter((c) => c.length >= 12 && Number(c[10]) >= 75 && /[A-Za-zА-Яа-я]{2,}|\d{2,}/.test(c[11] || ''));
-    return words.length >= 3;
+    return readsAsText(r.stdout);
 }
 
 async function renderCard(shot, out, a = {}) {
@@ -452,7 +463,20 @@ export async function renderShard(dir, k, n) {
                 shots[next].frames += sh.frames; files[j] = 'merged'; log(`  кадър ${sh.index + 1}: следващият започва по-рано`); continue;
             }
         } catch (e) { log(`  кадър ${sh.index + 1}: ${e.message}`); }
-        await ff(['-f', 'lavfi', '-i', `color=c=0x14171c:s=${W}x${H}:r=${FPS}`, '-frames:v', String(sh.frames), '-vf', `vignette=PI/4${sh.lead ? `,fade=t=in:st=0:d=${sh.lead}` : ''}${sh.endFade ? `,fade=t=out:st=${Math.max(0, d - sh.endFade).toFixed(3)}:d=${sh.endFade}` : ''},${NORM}`, ...ENC, out]);
+        // The last resort: a still from the nearest shot already made (60 % into it: past its rise from
+        // black, before its fade), held with a slow move — the picture rests on what was just seen. A
+        // dark screen under the voice (7.8 s of it, 10.12.2026) only when there is no shot at all.
+        let still = false;
+        for (const x of [j - 1, j + 1, j - 2, j + 2]) {
+            if (still || x < 0 || x >= shots.length || !files[x] || files[x] === 'merged' || !existsSync(files[x])) continue;
+            const img = join(work, `still-${sh.index}.jpg`);
+            try {
+                await ff(['-ss', ((shots[x].frames / FPS) * 0.6).toFixed(2), '-i', files[x], '-frames:v', '1', '-q:v', '2', img]);
+                await renderShot({ kind: 'photo', exact: false }, img, out, sh.frames, sh.index + 5, sh.dipIn, sh.dipOut, null, null, { beat: sh.beat, lead: sh.lead, end: sh.endFade });
+                still = true; log(`  кадър ${sh.index + 1}: без картина — спокоен кадър от съседния (${shots[x].index + 1})`);
+            } catch (e) { log(`  кадър ${sh.index + 1}: ${e.message}`); }
+        }
+        if (!still) await ff(['-f', 'lavfi', '-i', `color=c=0x14171c:s=${W}x${H}:r=${FPS}`, '-frames:v', String(sh.frames), '-vf', `vignette=PI/4${sh.lead ? `,fade=t=in:st=0:d=${sh.lead}` : ''}${sh.endFade ? `,fade=t=out:st=${Math.max(0, d - sh.endFade).toFixed(3)}:d=${sh.endFade}` : ''},${NORM}`, ...ENC, out]);
         files[j] = out;
     }
     files.splice(0, files.length, ...files.filter((f) => f !== 'merged'));

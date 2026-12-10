@@ -11,8 +11,8 @@
 //
 // Translation: English — the main market — with Gemini Hydrogen, the others with Flash. Each
 // sentence gets a length budget from its Bulgarian time slot, so the translation fits. The voice is
-// then laid over the picture paragraph by paragraph (retime.mjs): at most 12 % faster or slower
-// (tempo, not pitch), the spare time spread as short pauses between sentences, not one long hole.
+// then laid over the picture sentence by sentence (retime.mjs anchored): each sentence where its
+// picture begins (up to 1 s before it rather than leave a hole), a paragraph at most 12 % faster or slower.
 
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -26,7 +26,7 @@ if (!globalThis.localStorage) {
 const { narrateBlocks, geminiMaxBytes, RATE } = await import('../../js/narrate.js');
 const { GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_VOICE, geminiCost, NARRATION_STYLES } = await import('../../js/engines.js');
 import { closingStyle } from './edit.mjs';
-import { layout, trimSentence, srt } from './retime.mjs';
+import { anchored, trimSentence, srt } from './retime.mjs';
 import { softEdges, TAIL } from './soften.mjs';
 const { findPauses, alignSentences } = await import('../../js/align.js');
 const { generate, parseJson, setWriterLog, setUsageHook, SPOKEN_RULES } = await import('../../js/writer.js');
@@ -221,7 +221,10 @@ export async function dub(dir, lang) {
         clips[si] = trimSentence(g.pcm.slice(a, Math.max(a, z)), RATE);
     });
     for (let i = 0; i < S.length; i++) clips[i] ??= new Int16Array(0);
-    const laid = layout(clips, S, total, { rate: RATE, tempo });
+    // every sentence at its own picture (retime.mjs anchored): on the film of 10.12.2026 the paragraph
+    // layout left 25 Bulgarian sentences 0.7–2.4 s off the shot made for them; anchored: 5, at most 1 s
+    const laid = anchored(clips, S, total, { rate: RATE, tempo });
+    { const o = laid.offsets.map(Math.abs); log(`  изречение спрямо кадъра си: над 0,7 с ${o.filter((x) => x > 0.7).length}, най-много ${Math.max(...o).toFixed(1)} с`); }
     const { slowed, sped, late } = laid;
     // soft edges, and as long as the picture (which runs TAIL seconds past the last word, fading out)
     const pcm = softEdges(laid.pcm, RATE, { tail: Math.max(0, (plan.total + TAIL) - laid.pcm.length / RATE) }).pcm;

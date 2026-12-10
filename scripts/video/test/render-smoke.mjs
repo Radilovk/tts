@@ -125,5 +125,25 @@ if (existsSync(video)) {
     const l2 = (t) => Math.round(Number((spawnSync('ffmpeg', ['-hide_banner', '-ss', t.toFixed(2), '-i', v2, '-frames:v', '1', '-vf', 'signalstats,metadata=print', '-f', 'null', '-'], { encoding: 'utf8' }).stderr.match(/YAVG=([\d.]+)/) || [])[1]));
     expect(existsSync(v2) && l2(5) > 40 && l2(7) > 40, `две изгубени картини подред: без черно (${existsSync(v2) ? `${l2(5)}, ${l2(7)}` : 'няма видео'})`);
 }
+// No neighbour can take over (the one before ends in a pause for thought, the one after has no picture
+// either): the last resort is a still from the nearest shot, never a dark screen.
+{
+    const O3 = join(OUT, 'still');
+    mkdirSync(O3, { recursive: true });
+    const sh = [
+        { start: 0, end: 4, frames: 100, beat: { style: 'reflect', at: 3, text: '' }, assets: [A('wide.jpg', 'photo')] },
+        { start: 4, end: 6, frames: 50, lead: 0.6, assets: [A('missing-3.jpg', 'photo')] },
+        { start: 6, end: 8, frames: 50, assets: [A('missing-4.jpg', 'photo')] },
+    ];
+    writeFileSync(join(O3, 'plan.json'), JSON.stringify({ title: 'Резерв', lang: 'bg', res: 720, crf: 26, total: 8, package: null, sources: [], sentences: [{ text: 'А.', start: 0, end: 8, para: true, pause: 0 }],
+        shots: sh.map((x) => ({ dipIn: false, dipOut: false, visual: 'v', label: null, ...x })) }));
+    writeFileSync(join(O3, 'captions.srt'), '');
+    ff('-f', 'lavfi', '-i', 'anullsrc=r=24000:cl=mono', '-t', '8', join(O3, 'voice.wav'));
+    await renderShard(O3, 0, 1);
+    await finish(O3, { upload: false, key: '' }).catch((e) => console.log(`  (finish: ${e.message})`));
+    const v3 = join(O3, 'video.mp4');
+    const l3 = (t) => Math.round(Number((spawnSync('ffmpeg', ['-hide_banner', '-ss', t.toFixed(2), '-i', v3, '-frames:v', '1', '-vf', 'signalstats,metadata=print', '-f', 'null', '-'], { encoding: 'utf8' }).stderr.match(/YAVG=([\d.]+)/) || [])[1]));
+    expect(existsSync(v3) && l3(5.2) > 40 && l3(7) > 40, `последният резерв: кадър от съседния, не тъмен екран (${existsSync(v3) ? `${l3(5.2)}, ${l3(7)}` : 'няма видео'})`);
+}
 console.log(fails.length ? `\n${fails.length} проверки не минаха (${OUT})` : `\nВсичко минава (${OUT})`);
 process.exit(fails.length ? 1 : 0);

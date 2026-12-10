@@ -2,7 +2,7 @@
 // the picture's length kept, a pause for thought kept.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { layout, trimSentence, srt } from '../retime.mjs';
+import { layout, anchored, trimSentence, srt } from '../retime.mjs';
 
 const RATE = 1000;
 const tone = (sec) => Int16Array.from({ length: Math.round(sec * RATE) }, (_, i) => (i % 2 ? 4000 : -4000));
@@ -56,4 +56,15 @@ test('a pause for thought keeps its length', () => {
 test('srt: numbered, ordered, at least half a second each', () => {
     const s = srt([[0, 1.2], [1.6, 1.7]], ['Едно.', 'Две.']);
     assert.match(s, /^1\n00:00:00,000 --> 00:00:01,200\nЕдно\.\n\n2\n00:00:01,600 --> 00:00:02,100\nДве\.\n$/);
+});
+
+test('anchored: every sentence begins at its own picture (within 1 s), none over the one before', () => {
+    // one paragraph, sentences at 0, 5, 7, 15 s of picture; the voice: 3 s, 3.5 s (runs over the
+    // next picture), 1 s, 2 s
+    const S = [{ start: 0, para: true }, { start: 5 }, { start: 7 }, { start: 15 }];
+    const clips = [tone(3), tone(3.5), tone(1), tone(2)];
+    const r = anchored(clips, S, 20, { rate: RATE, tempo });
+    r.offsets.forEach((o, i) => assert.ok(Math.abs(o) <= 1.0, `sentence ${i}: ${o.toFixed(2)} s off its picture`));
+    for (let i = 1; i < S.length; i++) assert.ok(r.times[i][0] >= r.times[i - 1][1] + 0.2, `sentence ${i} starts over the one before`);
+    assert.ok(Math.abs(r.times[3][0] - 15) <= 1.0, 'the last one waits for its own picture');
 });
