@@ -34,6 +34,7 @@
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { parsePauses, pauseOf, placeBeats, noRepeat, assetKey, insertSilences, closingStyle } from './edit.mjs';
+import { softEdges, TAIL } from './soften.mjs';
 import { join, resolve, basename, extname } from 'node:path';
 
 globalThis.window ??= globalThis;
@@ -375,6 +376,9 @@ const voiceDone = FOOTAGE_ONLY ? Promise.resolve() : (async () => {
         total += shift;
         log(`Паузи за размисъл: ${holes.length} (${holes.map((i) => sentences[i].pause).join(', ')} с)`);
     }
+    // no hard stop before a silence, no hard start after one, and TAIL seconds of quiet after the last
+    // word while the picture fades to black (soften.mjs; the times do not move)
+    voice = softEdges(voice, RATE, { tail: TAIL }).pcm;
     writeFileSync(join(OUT, 'voice.wav'), Buffer.from(await pcmToWav(voice, RATE).arrayBuffer()));
     log(`Глас готов: ${(total / 60).toFixed(1)} мин, ${sentences.length} изречения (${el()})`);
 })();
@@ -881,14 +885,17 @@ if (HISTORY_FILE && opt.stage !== 'footage') {
     try { mkdirSync(resolve(HISTORY_FILE, '..'), { recursive: true }); writeFileSync(HISTORY_FILE, JSON.stringify({ videos })); log(`История на кадрите: ${keys.length} кадъра записани (${videos.length} видеа)`); } catch (e) { log(`История на кадрите: ${e.message}`); }
 }
 
-// the timeline in frames (no drift between shots and voice); the last shot a bit past the voice
+// the timeline in frames (no drift between shots and voice); the last shot runs on TAIL seconds past
+// the last word and fades to black (the film used to stop 0.3 s after it: an abrupt end)
 const fr = (t) => Math.round(t * FPS);
-shots.forEach((s, i) => { s.frames = Math.max(2, (i === shots.length - 1 ? fr(total + 0.3) : fr(shots[i + 1].start)) - fr(i === 0 ? 0 : s.start)); });
+shots.forEach((s, i) => { s.frames = Math.max(2, (i === shots.length - 1 ? fr(total + TAIL) : fr(shots[i + 1].start)) - fr(i === 0 ? 0 : s.start)); });
+if (shots.length && !shots[shots.length - 1].beat) shots[shots.length - 1].endFade = Math.min(TAIL - 0.2, shots[shots.length - 1].frames / FPS);
 // a short dip through black where a new paragraph begins
 shots.forEach((s, i) => { s.dipIn = i > 0 && s.paraStart && !s.lead && !shots[i - 1].beat; if (i > 0 && s.dipIn) shots[i - 1].dipOut = true; });
 // a shot as the plan (and the rule check, check-plan.mjs) has it
 const planShot = (s, keep) => ({ start: s.start, end: s.end, frames: s.frames, dipIn: !!s.dipIn, dipOut: !!s.dipOut, visual: s.visual, label: s.label || null,
     ...(Number.isFinite(s.critic) ? { critic: s.critic } : {}),
+    ...(s.endFade ? { endFade: Math.round(s.endFade * 100) / 100 } : {}),
     ...(s.beat ? { beat: { style: s.beat.style, at: Math.round((s.beat.stop - s.start) * 100) / 100, text: s.beat.text } } : {}), ...(s.lead ? { lead: Math.round(s.lead * 100) / 100 } : {}),
     assets: s.assets.filter((a) => a.url || a.resolve || a.kind === 'card').map(keep) });
 const planSentences = () => sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i), para: !!s.paraStart, pause: s.pause || 0 }));

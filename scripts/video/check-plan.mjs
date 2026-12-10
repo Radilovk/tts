@@ -5,6 +5,7 @@
 // Errors break a rule the owner set (a name over a picture that is not that person, a picture twice,
 // a broken timeline, a pause with no picture effect); warnings are worth a look on the review sheet.
 // Exit 1 on an error (the workflow stops before rendering).
+import { TAIL } from './soften.mjs';
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -64,7 +65,9 @@ export function checkPlan({ plan = null, scenes = null, history = null }) {
             acc += s.frames || 0;
             if (!(s.assets || []).some((a) => a.url)) err(s.start, `кадър ${i + 1} без нито една картина`);
         });
-        if (plan.total && Math.abs(acc / FPS - plan.total) > 1) err(null, `кадрите траят ${(acc / FPS).toFixed(1)} с, гласът ${plan.total.toFixed(1)} с`);
+        // (the last shot runs on after the last word and fades out: endFade, soften.mjs TAIL)
+        const after = shots.at(-1)?.endFade ? TAIL : 0;
+        if (plan.total && Math.abs(acc / FPS - plan.total - after) > 1) err(null, `кадрите траят ${(acc / FPS).toFixed(1)} с, гласът ${plan.total.toFixed(1)} с${after ? ` (+${after} с затихване)` : ''}`);
     }
 
     // 4. the pauses for thought: each one has its picture effect, where the voice stops

@@ -32,6 +32,7 @@ export const AZURE_MAX_BYTES = 9000;    // Azure: up to 10 min of audio per requ
 export const geminiMaxBytes = (passageChars = 6000) => Math.round(passageChars * 1.9);
 const SENTENCE_GAP = 0.5;               // seconds between two blocks (= a sentence pause)
 const EDGE = 0.03;                      // kept around the speech of each block
+const TAIL_KEEP = 0.25, TAIL_FADE = 0.2;  // kept after the last word, and faded out over its end
 
 // Chirp 3 HD voices (all speak Bulgarian). Charon and Kore first: calm, documentary.
 export const CHIRP_VOICES = [
@@ -262,8 +263,13 @@ async function geminiBlock(opts, text, signal, note) {
 export function tidy(pcm, rate) {
     const x = speechExtent(pcm, rate);
     const a = Math.max(0, Math.floor((x.start - EDGE) * rate));
-    const b = Math.min(pcm.length, Math.ceil((x.end + EDGE) * rate));
-    return levelLoudness(b > a ? pcm.slice(a, b) : pcm);
+    // after the last word its natural fall is kept (TAIL_KEEP), faded out: cut 30 ms after the word,
+    // the voice stopped dead before every paragraph break and pause
+    const b = Math.min(pcm.length, Math.ceil((x.end + TAIL_KEEP) * rate));
+    const out = levelLoudness(b > a ? pcm.slice(a, b) : pcm);
+    const f = Math.min(out.length, Math.round(rate * TAIL_FADE));
+    for (let i = 1; i <= f; i++) out[out.length - i] = Math.round(out[out.length - i] * Math.sin(((i - 1) / f) * Math.PI / 2) ** 2);
+    return out;
 }
 
 // Key of a block in the cache: engine|voice|text (a block is paid for once).

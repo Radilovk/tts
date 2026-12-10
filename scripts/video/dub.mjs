@@ -27,6 +27,7 @@ const { narrateBlocks, geminiMaxBytes, RATE } = await import('../../js/narrate.j
 const { GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_VOICE, geminiCost, NARRATION_STYLES } = await import('../../js/engines.js');
 import { closingStyle } from './edit.mjs';
 import { layout, trimSentence, srt } from './retime.mjs';
+import { softEdges, TAIL } from './soften.mjs';
 const { findPauses, alignSentences } = await import('../../js/align.js');
 const { generate, parseJson, setWriterLog, setUsageHook, SPOKEN_RULES } = await import('../../js/writer.js');
 
@@ -221,7 +222,9 @@ export async function dub(dir, lang) {
     });
     for (let i = 0; i < S.length; i++) clips[i] ??= new Int16Array(0);
     const laid = layout(clips, S, total, { rate: RATE, tempo });
-    const { slowed, sped, late } = laid, pcm = laid.pcm;
+    const { slowed, sped, late } = laid;
+    // soft edges, and as long as the picture (which runs TAIL seconds past the last word, fading out)
+    const pcm = softEdges(laid.pcm, RATE, { tail: Math.max(0, (plan.total + TAIL) - laid.pcm.length / RATE) }).pcm;
     const audio = join(out, `audio-${lang}.m4a`);
     ff(['-f', 's16le', '-ar', String(RATE), '-ac', '1', '-i', 'pipe:0', '-c:a', 'aac', '-b:a', '80k', '-ar', '48000', '-ac', '1', '-metadata:s:a:0', `language=${lang}`, audio],
         Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength));

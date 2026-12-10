@@ -8,6 +8,7 @@
 //   · the reflection fades to black and the next picture rises before the voice;
 //   · the review sheets are made.
 // Frames at the key moments are left in <outDir>/look-*.jpg for a human look.
+import { TAIL } from '../soften.mjs';
 import { mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
@@ -54,17 +55,18 @@ const shots = [
 placeBeats(shots, sentences);
 noRepeat(shots);
 const fr = (t) => Math.round(t * FPS);
-shots.forEach((s, i) => { s.frames = Math.max(2, (i === shots.length - 1 ? fr(total + 0.3) : fr(shots[i + 1].start)) - fr(i === 0 ? 0 : s.start)); });
+shots.forEach((s, i) => { s.frames = Math.max(2, (i === shots.length - 1 ? fr(total + TAIL) : fr(shots[i + 1].start)) - fr(i === 0 ? 0 : s.start)); });
+shots[shots.length - 1].endFade = TAIL - 0.2;
 shots.forEach((s, i) => { s.dipIn = i > 0 && s.paraStart && !s.lead && !shots[i - 1].beat; if (i > 0 && s.dipIn) shots[i - 1].dipOut = true; });
 const plan = {
-    title: 'Тест', lang: 'bg', res: 720, crf: 26, total: total + 0.3, package: null, sources: [],
+    title: 'Тест', lang: 'bg', res: 720, crf: 26, total, package: null, sources: [],
     sentences: sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentences[i + 1]?.start ?? total, para: !!s.paraStart, pause: s.pause || 0 })),
-    shots: shots.map((s) => ({ start: s.start, end: s.end, frames: s.frames, dipIn: !!s.dipIn, dipOut: !!s.dipOut, visual: s.visual, label: s.label || null,
+    shots: shots.map((s) => ({ ...(s.endFade ? { endFade: s.endFade } : {}), start: s.start, end: s.end, frames: s.frames, dipIn: !!s.dipIn, dipOut: !!s.dipOut, visual: s.visual, label: s.label || null,
         ...(s.beat ? { beat: { style: s.beat.style, at: Math.round((s.beat.stop - s.start) * 100) / 100, text: s.beat.text } } : {}), ...(s.lead ? { lead: Math.round(s.lead * 100) / 100 } : {}), assets: s.assets })),
 };
 writeFileSync(join(OUT, 'plan.json'), JSON.stringify(plan, null, 1));
 writeFileSync(join(OUT, 'captions.srt'), '');
-ff('-f', 'lavfi', '-i', 'anullsrc=r=24000:cl=mono', '-t', String(total + 0.3), join(OUT, 'voice.wav'));
+ff('-f', 'lavfi', '-i', 'anullsrc=r=24000:cl=mono', '-t', String(total + TAIL), join(OUT, 'voice.wav'));
 
 const fails = [];
 const expect = (ok, what) => { console.log(`${ok ? '✓' : '✗'} ${what}`); if (!ok) fails.push(what); };
@@ -79,7 +81,7 @@ const video = join(OUT, 'video.mp4');
 expect(existsSync(video), 'видеото е готово');
 if (existsSync(video)) {
     const dur = Number(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', video], { encoding: 'utf8' }).stdout);
-    expect(Math.abs(dur - (total + 0.3)) < 0.3, `дължина ${dur.toFixed(2)} с (гласът ${(total + 0.3).toFixed(2)} с)`);
+    expect(Math.abs(dur - (total + TAIL)) < 0.3, `дължина ${dur.toFixed(2)} с (гласът ${(total + TAIL).toFixed(2)} с)`);
     const md5 = (t) => ff('-ss', t.toFixed(2), '-i', video, '-frames:v', '1', '-f', 'md5', '-').stdout.trim();
     const luma = (t) => Math.round(Number((spawnSync('ffmpeg', ['-hide_banner', '-ss', t.toFixed(2), '-i', video, '-frames:v', '1', '-vf', 'signalstats,metadata=print', '-f', 'null', '-'], { encoding: 'utf8' }).stderr.match(/YAVG=([\d.]+)/) || [])[1]));
     const acc = plan.shots.find((s) => s.beat?.style === 'accent');
@@ -96,6 +98,7 @@ if (existsSync(video)) {
     const refEnd = lead.start - 0.15, refMid = ref.start + ref.beat.at - 0.5;
     expect(luma(refEnd) < luma(refMid) * 0.35, `размисъл: гасне до черно (${luma(refMid)} → ${luma(refEnd)})`);
     expect(luma(lead.start + 0.05) < 40 && luma(lead.start + lead.lead + 0.5) > 50, `следващият кадър изплува преди гласа (${luma(lead.start + 0.05)} → ${luma(lead.start + lead.lead + 0.5)})`);
+    expect(luma(dur - 0.08) <= 17 && luma(total - 1) > 17, `краят: гасне до черно след последната дума (${luma(total - 1)} → ${luma(dur - 0.08)})`);
     expect(existsSync(join(OUT, 'review-1.jpg')), 'лист за преглед');
     const look = [['1-akcent', acc.start + acc.beat.at + 1], ['2-portret-nadpis', 11.5], ['3-razmisal', refEnd - 0.4], ['4-izplavane', lead.start + 0.3], ['5-karta', 26]];
     for (const [n, t] of look) ff('-ss', t.toFixed(2), '-i', video, '-frames:v', '1', '-vf', 'scale=640:-1', join(OUT, `look-${n}.jpg`));

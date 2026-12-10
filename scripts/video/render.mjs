@@ -276,20 +276,23 @@ function hasText(file) {
 
 async function renderCard(shot, out, a = {}) {
     const d = shot.frames / FPS;
-    const fades = `${shot.dipIn || shot.lead ? `,fade=t=in:st=0:d=${shot.lead || DIP}` : ''}${shot.dipOut ? `,fade=t=out:st=${(d - DIP).toFixed(3)}:d=${DIP}` : ''}`;
+    const out_ = shot.endFade ? Math.min(shot.endFade, d) : shot.dipOut ? DIP : 0;
+    const fades = `${shot.dipIn || shot.lead ? `,fade=t=in:st=0:d=${shot.lead || DIP}` : ''}${out_ ? `,fade=t=out:st=${(d - out_).toFixed(3)}:d=${out_}` : ''}`;
     await ff(['-f', 'lavfi', '-i', `color=c=0x14171c:s=${W}x${H}:r=${FPS}`, '-frames:v', String(shot.frames),
         '-vf', `vignette=PI/4,setsar=1${labelFilter(shot.label || a.label, shot.beat ? shot.beat.at : d, true)}${fades}${beatFilter(shot.beat, d)},${NORM}`, ...ENC, out]);
 }
 
 // One shot → an MP4 of exactly `frames` frames (the timeline is in frames, so nothing drifts)
 // at: a start time forced by the caller (a stand-in shot takes a part of the clip not yet shown)
-// fx: { beat, lead } — the pause for thought at the end of this shot (beatFilter), and the seconds
-// this shot rises out of black before the voice comes back after one
+// fx: { beat, lead, end } — the pause for thought at the end of this shot (beatFilter), the seconds
+// this shot rises out of black before the voice comes back after one, and (the film's last shot) the
+// seconds it slowly fades to black after the last word
 async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null, label = null, fx = {}) {
     const d = frames / FPS;
     const beat = fx.beat && fx.beat.at > 0 && fx.beat.at < d - 0.3 ? fx.beat : null;
     const lab = labelFilter(label, beat ? beat.at : d);
-    const fades = `${fx.lead ? `,fade=t=in:st=0:d=${fx.lead.toFixed(3)}` : fadeIn ? `,fade=t=in:st=0:d=${DIP}` : ''}${fadeOut && !beat ? `,fade=t=out:st=${(d - DIP).toFixed(3)}:d=${DIP}` : ''}${beatFilter(beat, d)}`;
+    const end = fx.end && !beat ? Math.min(fx.end, d) : 0;
+    const fades = `${fx.lead ? `,fade=t=in:st=0:d=${fx.lead.toFixed(3)}` : fadeIn ? `,fade=t=in:st=0:d=${DIP}` : ''}${end ? `,fade=t=out:st=${(d - end).toFixed(3)}:d=${end.toFixed(3)}` : fadeOut && !beat ? `,fade=t=out:st=${(d - DIP).toFixed(3)}:d=${DIP}` : ''}${beatFilter(beat, d)}`;
     if (shot.kind === 'video') {
         const D = probeDuration(file) || shot.duration || d;
         // A long shot (a scene with no second clip) is cut from several moments of the same
@@ -396,7 +399,7 @@ export async function renderShard(dir, k, n) {
                     if (at != null) moved++;
                 } else if (!a.exact && hasText(f)) { log(`  отхвърлена снимка (надписи): ${a.page}`); continue; }
                 // (the words name what the planned picture shows: a stand-in picture gets none)
-                await renderShot(a, f, out, shot.frames, shot.index, shot.dipIn, shot.dipOut, at, a.exact ? shot.label : null, { beat: shot.beat, lead: shot.lead });
+                await renderShot(a, f, out, shot.frames, shot.index, shot.dipIn, shot.dipOut, at, a.exact ? shot.label : null, { beat: shot.beat, lead: shot.lead, end: shot.endFade });
                 files[j] = out;
                 shot.used = a;
                 shot.usedFile = f;
@@ -415,7 +418,7 @@ export async function renderShard(dir, k, n) {
     const again = async (x, frames, extra = {}) => {
         const sx = { ...shots[x], ...extra, frames };
         if (sx.used.kind === 'card') await renderCard(sx, files[x], sx.used);
-        else await renderShot(sx.used, sx.usedFile, files[x], frames, sx.index, sx.dipIn, sx.dipOut, null, sx.used.exact ? sx.label : null, { beat: sx.beat, lead: sx.lead });
+        else await renderShot(sx.used, sx.usedFile, files[x], frames, sx.index, sx.dipIn, sx.dipOut, null, sx.used.exact ? sx.label : null, { beat: sx.beat, lead: sx.lead, end: sx.endFade });
     };
     for (let j = 0; j < shots.length; j++) {
         if (files[j]) continue;
@@ -430,13 +433,13 @@ export async function renderShard(dir, k, n) {
             const shown = shots[x].shown || segment(D, shots[x].frames / FPS);
             const at = D - (shown.start + shown.len) - 0.5 >= d ? shown.start + shown.len + 0.5 : shown.start - 0.5 >= d ? shown.start - 0.5 - d : null;
             if (at == null) continue;
-            try { await renderShot(shots[x].used, shots[x].usedFile, out, sh.frames, sh.index + 3, sh.dipIn, sh.dipOut, at, null, { beat: sh.beat, lead: sh.lead }); files[j] = out; sh.used = shots[x].used; } catch {}
+            try { await renderShot(shots[x].used, shots[x].usedFile, out, sh.frames, sh.index + 3, sh.dipIn, sh.dipOut, at, null, { beat: sh.beat, lead: sh.lead, end: sh.endFade }); files[j] = out; sh.used = shots[x].used; } catch {}
         }
         if (files[j]) continue;
         const prev = j - 1, next = j + 1;
         try {
             if (prev >= 0 && files[prev] && files[prev] !== 'merged' && shots[prev].used && !shots[prev].beat && !sh.lead) {
-                await again(prev, shots[prev].frames + sh.frames, { beat: sh.beat ? { ...sh.beat, at: sh.beat.at + shots[prev].frames / FPS } : undefined, dipOut: sh.dipOut });
+                await again(prev, shots[prev].frames + sh.frames, { beat: sh.beat ? { ...sh.beat, at: sh.beat.at + shots[prev].frames / FPS } : undefined, dipOut: sh.dipOut, endFade: sh.endFade });
                 shots[prev].frames += sh.frames; files[j] = 'merged'; log(`  кадър ${sh.index + 1}: предишният продължава`); continue;
             }
             if (next < shots.length && files[next] && files[next] !== 'merged' && shots[next].used && !sh.beat) {
@@ -444,7 +447,7 @@ export async function renderShard(dir, k, n) {
                 shots[next].frames += sh.frames; files[j] = 'merged'; log(`  кадър ${sh.index + 1}: следващият започва по-рано`); continue;
             }
         } catch (e) { log(`  кадър ${sh.index + 1}: ${e.message}`); }
-        await ff(['-f', 'lavfi', '-i', `color=c=0x14171c:s=${W}x${H}:r=${FPS}`, '-frames:v', String(sh.frames), '-vf', `vignette=PI/4${sh.lead ? `,fade=t=in:st=0:d=${sh.lead}` : ''},${NORM}`, ...ENC, out]);
+        await ff(['-f', 'lavfi', '-i', `color=c=0x14171c:s=${W}x${H}:r=${FPS}`, '-frames:v', String(sh.frames), '-vf', `vignette=PI/4${sh.lead ? `,fade=t=in:st=0:d=${sh.lead}` : ''}${sh.endFade ? `,fade=t=out:st=${Math.max(0, d - sh.endFade).toFixed(3)}:d=${sh.endFade}` : ''},${NORM}`, ...ENC, out]);
         files[j] = out;
     }
     files.splice(0, files.length, ...files.filter((f) => f !== 'merged'));
