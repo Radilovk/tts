@@ -399,6 +399,16 @@ export async function channel() {
     return c;
 }
 
+// The language codes YouTube knows (for localizations) and a video's current localizations
+export async function languages(id) {
+    const l = await call('GET', `${API}/i18nLanguages?${q({ part: 'snippet', hl: 'en' })}`);
+    log(l.items.map((x) => `${x.snippet.hl}=${x.snippet.name}`).join(' | '));
+    if (id) {
+        const v = (await call('GET', `${API}/videos?${q({ part: 'localizations,snippet', id })}`)).items?.[0];
+        log(`${id}: default ${v?.snippet.defaultLanguage}/${v?.snippet.defaultAudioLanguage}, localizations: ${Object.keys(v?.localizations || {}).join(', ')}`);
+    }
+}
+
 export async function remove(id) {
     await call('DELETE', `${API}/videos?${q({ id })}`);
     log(`Изтрито: ${id}`);
@@ -419,6 +429,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         else if (cmd === 'channel') await channel();
         else if (cmd === 'channel-apply') await channelApply(rest[0]);
         else if (cmd === 'meta') await meta(rest[0], rest[1], { lang: f.lang });
+        else if (cmd === 'languages') await languages(rest[0]);
         else if (cmd === 'list') await list(Number(rest[0]) || 20);
         else if (cmd === 'upload') await upload(rest[0], { privacy: f.privacy || 'private', publishAt: f['publish-at'], lang: f.lang });
         else if (cmd === 'update') await update(rest[0], { title: f.title, descriptionFile: f['description-file'], privacy: f.privacy, publishAt: f['publish-at'] });
