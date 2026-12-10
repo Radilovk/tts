@@ -110,7 +110,7 @@ export async function list(n = 20) {
     const d = await call('GET', `${API}/videos?${q({ part: 'snippet,statistics,status,contentDetails', id: ids.join(',') })}`);
     for (const v of d.items) {
         const s = v.statistics;
-        log(`${v.id}  ${v.status.privacyStatus.padEnd(8)} ${v.snippet.publishedAt.slice(0, 10)}  👁 ${s.viewCount || 0}  👍 ${s.likeCount || 0}  💬 ${s.commentCount || 0}  ${v.snippet.title}`);
+        log(`${v.id}  ${v.status.privacyStatus.padEnd(8)} ${v.snippet.publishedAt.slice(0, 10)}  ${(v.contentDetails?.duration || '').replace(/^PT/, '').toLowerCase().padEnd(7)} 👁 ${s.viewCount || 0}  👍 ${s.likeCount || 0}  💬 ${s.commentCount || 0}  ${v.snippet.title}`);
     }
     return d.items;
 }
@@ -376,7 +376,9 @@ export async function meta(dir, id, { lang } = {}) {
     }
     if (m.thumb) await thumbnail(id, m.thumb).catch((e) => log(`Миниатюрата не се качи: ${e.message}`));
     // the playlist of its category
-    if (pl) {
+    let plan = {};
+    try { plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8')); } catch {}
+    if (pl && plan.playlist !== false) {
         const ids = await playlistsByCategory({ ...cfg, playlists: [pl] });
         const pid = ids[pl.category];
         const inList = await call('GET', `${API}/playlistItems?${q({ part: 'contentDetails', playlistId: pid, videoId: id })}`).then((d) => d.items.length > 0).catch(() => false);
