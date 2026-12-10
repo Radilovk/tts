@@ -240,7 +240,7 @@ export async function dub(dir, lang) {
     if (!own || !ownTitle) try {
         const r = await generate({
             apiKey: KEY, task: 'translate', model: LANGS[lang].model, json: true, maxTokens: 8192, what: `заглавие ${lang}`,
-            system: `Translate a YouTube title and description from ${LANGS[from]?.name || from} into ${LANGS[lang].name}. The title: natural and inviting, at most 90 characters, no clickbait beyond the content. Return only JSON {"title": "…", "description": "…"}.`,
+            system: `Translate a YouTube title and description from ${LANGS[from]?.name || from} into ${LANGS[lang].name}. The title: as gripping and provocative in ${LANGS[lang].name} as the original (keep its hook — a hidden truth, a shocking number), at most 90 characters, nothing the video does not say. Return only JSON {"title": "…", "description": "…"}.`,
             prompt: `Title: ${plan.title}\n\nDescription: ${plan.intro || ''}`,
         });
         const j = parseJson(r.text);
