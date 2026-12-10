@@ -502,14 +502,16 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     await ff(['-f', 'concat', '-safe', '0', '-i', list, '-i', join(dir, 'voice.wav'), '-map', '0:v', '-map', '1:a', ...sub,
         '-c:a', 'aac', '-b:a', plan.res === 720 ? '80k' : '128k', '-ac', '1', '-ar', '48000', '-shortest', '-movflags', '+faststart',
         '-metadata', `title=${plan.title}`, '-metadata', 'comment=Озвучено с изкуствен интелект, илюстрирано с истински кадри — Разказвач', video]);
-    // Dubbed tracks (scripts/video/dub.mjs), if any: added to the same file as more audio
-    // streams with their language, the main language first and default — one file for every platform;
-    // YouTube takes them as separate files too (dubs/audio-<lang>.m4a, in YouTube Studio)
+    // Dubbed tracks (scripts/video/dub.mjs) stay separate files (dubs/audio-<lang>.m4a) for YouTube Studio
+    // ("Languages"): the film itself carries only its main language, because a player picks an audio
+    // stream by the device's language, and YouTube keeps one stream of an upload. plan.multiAudio puts them
+    // all in one file (the main language first and default) for players that offer a choice
     const dubs = join(dir, 'dubs');
     const NAME_OF = { bg: 'Български', en: 'English', de: 'Deutsch', es: 'Español', fr: 'Français', it: 'Italiano', pl: 'Polski', ja: '日本語' };
     const main = plan.lang || 'bg';
     const tracks = existsSync(dubs) ? readdirSync(dubs).filter((f) => /^audio-[a-z]{2}\.m4a$/.test(f) && f.slice(6, 8) !== main).sort() : [];
-    if (tracks.length) {
+    if (tracks.length && !plan.multiAudio) log(`Дублаж: ${tracks.join(', ')} остават отделни файлове (YouTube Studio → Езици); видеото е само на ${main}`);
+    if (tracks.length && plan.multiAudio) {
         const ISO = { bg: 'bul', en: 'eng', de: 'ger', es: 'spa', fr: 'fre', it: 'ita', pl: 'pol', ja: 'jpn' };
         const NAME = { bg: 'Български', en: 'English', de: 'Deutsch', es: 'Español', fr: 'Français', it: 'Italiano', pl: 'Polski', ja: '日本語' };
         const multi = join(dir, 'video-multi.mp4');
@@ -557,7 +559,7 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     };
     const [mainNote, mainHead] = AI[main] || AI.en;
     // chapters right under the opening (YouTube reads the timestamps from the description)
-    const { chaptersText, packageText, fmtTime } = await import('./package.mjs');
+    const { chaptersText, packageText, fmtTime, uploadSchedule, scheduleText } = await import('./package.mjs');
     const CH = { bg: 'Глави', en: 'Chapters', de: 'Kapitel', es: 'Capítulos', fr: 'Chapitres', it: 'Capitoli', pl: 'Rozdziały', ja: 'チャプター' };
     const withChapters = (top, l) => { const c = chaptersText(plan.package, l === 'bg' && main !== 'bg' ? 'bg' : 'main'); return c ? `${top}\n\n${CH[l] || CH.en}:\n${c}` : top; };
     // the published title and the opening: the package's (attention first), else the script's
@@ -569,7 +571,9 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     // Each dubbed language: its own description (title, text, the AI disclosure, the same credits)
     // and its subtitles, plus youtube.txt — everything to paste into YouTube Studio in one place
     const LBL = { titles: 'Заглавия за A/B тест', thumbs: 'Текст за миниатюри', chapters: 'Глави', pinned: 'Закрепен коментар', poll: 'Анкета (Community)', shorts: 'Моменти за Shorts' };
-    const pkgBlock = plan.package ? `\n== ПАКЕТ ЗА ПУБЛИКУВАНЕ — ${NAME_OF[main] || main} ==\n${packageText(plan.package, 'main', LBL)}\n${main !== 'bg' ? `\n== ПАКЕТ ЗА ПУБЛИКУВАНЕ — Български ==\n${packageText(plan.package, 'bg', LBL)}\n` : ''}` : '';
+    // when to publish: film on Monday evening, its Shorts spread over the week (package.mjs uploadSchedule)
+    const when = `\n== ГРАФИК (YouTube Studio → Насрочване) ==\n${scheduleText(uploadSchedule(new Date(), P.shorts?.length || 3))}\nСлед качване: на всеки Short „Свързано видео“ → филмът; на филма краен екран и 1–2 карти.\n`;
+    const pkgBlock = (plan.package ? `\n== ПАКЕТ ЗА ПУБЛИКУВАНЕ — ${NAME_OF[main] || main} ==\n${packageText(plan.package, 'main', LBL)}\n${main !== 'bg' ? `\n== ПАКЕТ ЗА ПУБЛИКУВАНЕ — Български ==\n${packageText(plan.package, 'bg', LBL)}\n` : ''}` : '') + when;
     if (plan.package && !(existsSync(dubs) && readdirSync(dubs).some((f) => /^meta-[a-z]{2}\.json$/.test(f) && f.slice(5, 7) !== main))) writeFileSync(join(dir, 'youtube.txt'), `== ${main} ==\nTitle: ${plan.title}\n\n${bgText}${pkgBlock}`);
     const metas = existsSync(dubs) ? readdirSync(dubs).filter((f) => /^meta-[a-z]{2}\.json$/.test(f) && f.slice(5, 7) !== main).sort() : [];
     if (metas.length) {

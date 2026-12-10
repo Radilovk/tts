@@ -287,6 +287,59 @@ export async function stats(days = 28) {
 }
 
 
+// How each video holds its viewers (YouTube Analytics; free, read only): views and watch time, how much of
+// it is watched on average, how many are still there after the first 30 s and at each tenth, where the views
+// come from and from which countries. Studio alone shows impressions and click-through (not in the API).
+// The figures come 2–3 days late.
+export function retentionAt(rows, ratio) {
+    // rows: [[elapsedVideoTimeRatio, audienceWatchRatio], …] sorted; the share still watching at `ratio`
+    if (!rows?.length) return null;
+    let best = rows[0];
+    for (const r of rows) if (Math.abs(r[0] - ratio) < Math.abs(best[0] - ratio)) best = r;
+    return best[1];
+}
+export async function report(which = 'all') {
+    const end = new Date();
+    const ymd = (d) => d.toISOString().slice(0, 10);
+    const A = 'https://youtubeanalytics.googleapis.com/v2/reports';
+    let ids = [which];
+    if (!which || which === 'all') {
+        const c = await myChannel();
+        const d = await call('GET', `${API}/playlistItems?${q({ part: 'contentDetails', playlistId: c.contentDetails.relatedPlaylists.uploads, maxResults: 10 })}`);
+        ids = d.items.map((i) => i.contentDetails.videoId);
+    }
+    if (!ids.length) { log('Няма качени видеа.'); return; }
+    const vids = (await call('GET', `${API}/videos?${q({ part: 'snippet,contentDetails,statistics', id: ids.join(',') })}`)).items;
+    log(`Отчет до ${ymd(end)} (YouTube показва данните с 2–3 дни закъснение)`);
+    for (const v of vids) {
+        const len = seconds(v.contentDetails.duration);
+        const f = { ids: 'channel==MINE', startDate: ymd(new Date(v.snippet.publishedAt)), endDate: ymd(end), filters: `video==${v.id}` };
+        log(`\n${v.snippet.title}\n  https://youtu.be/${v.id} · ${Math.floor(len / 60)}:${String(len % 60).padStart(2, '0')} · качено ${v.snippet.publishedAt.slice(0, 10)} · общо 👁 ${v.statistics.viewCount || 0}`);
+        const t = await call('GET', `${A}?${q({ ...f, metrics: 'views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,subscribersGained,likes,comments,shares' })}`).catch((e) => ({ error: e.message }));
+        if (t.error) { log(`  (няма данни: ${t.error})`); continue; }
+        const row = t.rows?.[0];
+        if (!row || !row[0]) { log('  Още няма данни в отчетите.'); continue; }
+        const [views, mins, avgDur, avgPct, subs, likes, comm, shares] = row;
+        log(`  В отчета: 👁 ${views} · ⏱ ${mins} мин · средно ${avgDur} с (${Number(avgPct).toFixed(0)} % от видеото) · +${subs} абонати · 👍 ${likes} · 💬 ${comm} · ↗ ${shares}`);
+        const r = await call('GET', `${A}?${q({ ...f, dimensions: 'elapsedVideoTimeRatio', metrics: 'audienceWatchRatio,relativeRetentionPerformance', sort: 'elapsedVideoTimeRatio' })}`).catch(() => ({}));
+        if (r.rows?.length) {
+            const pct = (x) => (x == null ? '?' : `${Math.round(x * 100)} %`);
+            if (len > 30) log(`  След 30 с: ${pct(retentionAt(r.rows, 30 / len))} още гледат`);
+            log(`  По десети: ${[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].map((x) => pct(retentionAt(r.rows, x))).join(' · ')}`);
+            let drop = null;
+            for (let i = 1; i < r.rows.length; i++) { const d = r.rows[i - 1][1] - r.rows[i][1]; if (!drop || d > drop.d) drop = { d, at: r.rows[i][0] }; }
+            if (drop && drop.d > 0.03) { const s = Math.round(drop.at * len); log(`  Най-голям отлив: около ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} (−${Math.round(drop.d * 100)} %)`); }
+            const rel = r.rows.map((x) => x[2]).filter((x) => x != null);
+            if (rel.length) log(`  Спрямо видеа със същата дължина в YouTube: ${(rel.reduce((a, b) => a + b, 0) / rel.length).toFixed(2)} (0,5 = средно)`);
+        }
+        const src = await call('GET', `${A}?${q({ ...f, dimensions: 'insightTrafficSourceType', metrics: 'views', sort: '-views' })}`).catch(() => ({}));
+        if (src.rows?.length) log(`  Откъде: ${src.rows.map(([x, n]) => `${x} ${n}`).join(', ')}`);
+        const geo = await call('GET', `${A}?${q({ ...f, dimensions: 'country', metrics: 'views', sort: '-views', maxResults: 5 })}`).catch(() => ({}));
+        if (geo.rows?.length) log(`  Държави: ${geo.rows.map(([x, n]) => `${x} ${n}`).join(', ')}`);
+    }
+    log('\nПоказвания и процент кликвания (CTR) има само в Studio → Анализ → Обхват.');
+}
+
 // The newest upload (for "latest")
 async function latestId() {
     const c = await myChannel();
@@ -337,7 +390,9 @@ export async function channelApply(file) {
     if (keywords.length > 500) throw new Error(`Ключовите думи са ${keywords.length} знака (най-много 500).`);
     for (const [l, d] of Object.entries(cfg.description)) if (d.length > 1000) throw new Error(`Описанието (${l}) е ${d.length} знака (най-много 1000).`);
     const branding = {
-        channel: { ...c.brandingSettings.channel, title: cfg.title, description: cfg.description[dl], keywords, defaultLanguage: dl, country: cfg.country },
+        channel: { ...c.brandingSettings.channel, title: cfg.title, description: cfg.description[dl], keywords, defaultLanguage: dl, country: cfg.country,
+            // the film shown at the top of the channel to visitors who are not subscribed yet
+            ...(cfg.layout?.trailer ? { unsubscribedTrailer: cfg.layout.trailer } : {}) },
         ...(c.brandingSettings.image ? { image: c.brandingSettings.image } : {}),
     };
     const localizations = Object.fromEntries(Object.entries(cfg.description).filter(([l]) => l !== dl).map(([l, d]) => [l, { title: cfg.title, description: d }]));
@@ -350,7 +405,17 @@ export async function channelApply(file) {
             .then(() => log(`Канал: за деца — ${cfg.madeForKids ? 'да' : 'не'}`))
             .catch((e) => log(`Канал: „за деца“ не се зададе през API (${e.message}) — задайте го в Studio → Настройки → Канал → Разширени настройки.`));
     }
+    if (cfg.layout?.trailer) log(`Канал: представено видео за неабонирани — https://youtu.be/${cfg.layout.trailer}`);
     await playlistsByCategory(cfg);
+    // sections of the channel page that only stand empty (e.g. past live streams on a channel without them)
+    for (const type of cfg.layout?.removeSections || []) {
+        const sec = await call('GET', `${API}/channelSections?${q({ part: 'snippet', mine: 'true' })}`).catch(() => ({ items: [] }));
+        for (const x of sec.items.filter((i) => i.snippet.type === type)) {
+            await call('DELETE', `${API}/channelSections?${q({ id: x.id })}`)
+                .then(() => log(`Канал: махнат раздел ${type}`))
+                .catch((e) => log(`Канал: раздел ${type} не се махна през API (${e.message}) — Studio → Персонализиране → Оформление.`));
+        }
+    }
 }
 
 // A video uploaded by hand: its title, description, languages, captions, playlist and AI disclosure
@@ -486,7 +551,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         else if (cmd === 'reply') await reply(rest[0], rest.slice(1).join(' '));
         else if (cmd === 'comment') await comment(rest[0], f.file ? readFileSync(f.file, 'utf8').trim() : rest.slice(1).join(' '));
         else if (cmd === 'stats') await stats(Number(rest[0]) || 28);
+        else if (cmd === 'report') await report(rest[0] || 'all');
         else if (cmd === 'delete') { if (!f.yes) throw new Error('Изтриването иска --yes.'); await remove(rest[0]); }
-        else { console.error('whoami | list [N] | upload <dir> | update <id> | captions <id> <srt> <lang> | thumbnail <id> <img> | comments [id] [N] | reply <commentId> <text> | stats [days] | delete <id> --yes'); process.exit(1); }
+        else { console.error('whoami | list [N] | upload <dir> | update <id> | captions <id> <srt> <lang> | thumbnail <id> <img> | comments [id] [N] | reply <commentId> <text> | stats [days] | report [id|all] | delete <id> --yes'); process.exit(1); }
     } catch (e) { console.error(e.message); process.exit(1); }
 }

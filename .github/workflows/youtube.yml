@@ -4,7 +4,7 @@ name: YouTube
 # YT_REFRESH_TOKEN. Run it from Actions → "YouTube", or from the GitHub API
 # (POST /repos/{owner}/{repo}/actions/workflows/youtube.yml/dispatches) — the output is in the log
 # and in the run's summary.
-#   whoami · list [N] · stats [days] · comments [videoId] [N] · reply <commentId> <text>
+#   whoami · list [N] · stats [days] · report [videoId|all] (how long each video holds its viewers) · comments [videoId] [N] · reply <commentId> <text>
 #   update <videoId> --title "…" --privacy public|unlisted|private --publish-at 2026-12-24T18:00:00Z
 #   channel · channel-apply (the channel as in video/youtube-channel.json; also on every change of it)
 #   meta-run <run id of "Make video"> <videoId|latest> — a video you uploaded by hand gets its titles and
@@ -23,7 +23,7 @@ on:
       command:
         description: 'Команда'
         type: choice
-        options: [whoami, channel, channel-apply, meta-run, meta-shorts-run, meta, meta-shorts, comment, languages, list, stats, comments, reply, update, upload-run, delete]
+        options: [whoami, channel, channel-apply, meta-run, meta-shorts-run, meta, meta-shorts, comment, languages, list, stats, report, comments, reply, update, upload-run, delete]
         default: whoami
       args: { description: 'Аргументи (думи с интервал или JSON масив)', required: false, default: '' }
   # the channel settings (video/youtube-channel.json) are applied whenever they change

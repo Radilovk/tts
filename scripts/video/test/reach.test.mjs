@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { localize, describe, LOCALES, label } from '../locales.mjs';
 import { window, chunks, wrap } from '../shorts.mjs';
-import { matchShorts } from '../../youtube.mjs';
+import { matchShorts, retentionAt } from '../../youtube.mjs';
 
 test('the languages YouTube dubs English into are all there, with their Studio codes', () => {
     for (const c of ['de', 'es-US', 'fr', 'it', 'pt', 'nl', 'pl', 'ru', 'uk', 'id', 'ja', 'ko', 'hi', 'ar', 'iw', 'bn', 'pa', 'ta', 'te', 'ml']) assert.ok(LOCALES.includes(c), c);
@@ -43,4 +43,21 @@ test('Shorts are found among the uploads by their length, the film never taken',
     const uploads = [{ id: 'F', seconds: 805 }, { id: 'A', seconds: 55 }, { id: 'B', seconds: 57 }, { id: 'C', seconds: 58 }, { id: 'X', seconds: 30 }];
     const m = matchShorts([{ dir: 's1', duration: 56.28 }, { dir: 's2', duration: 54.92 }, { dir: 's3', duration: 57.4 }, { dir: 's4', duration: 120 }], uploads, 'F');
     assert.deepEqual(m, [{ folder: 's1', id: 'B' }, { folder: 's2', id: 'A' }, { folder: 's3', id: 'C' }]);
+});
+
+test('the share still watching is read at the nearest point of the curve', () => {
+    const rows = [[0.01, 1.0], [0.05, 0.62], [0.1, 0.5], [0.5, 0.3], [1, 0.1]];
+    assert.equal(retentionAt(rows, 0.04), 0.62);
+    assert.equal(retentionAt(rows, 0.12), 0.5);
+    assert.equal(retentionAt(rows, 0.95), 0.1);
+    assert.equal(retentionAt([], 0.5), null);
+});
+
+test('the schedule: the film next Monday 22:00 Sofia, its Shorts on Wednesday, Friday and Sunday 19:00', async () => {
+    const { uploadSchedule } = await import('../package.mjs');
+    const s = uploadSchedule(new Date('2026-12-10T12:00:00Z'));
+    assert.deepEqual(s.map((x) => x.at), ['2026-12-14T20:00:00Z', '2026-12-16T17:00:00Z', '2026-12-18T17:00:00Z', '2026-12-20T17:00:00Z']);
+    // a Monday already past 22:00 goes to the next week; summer time moves the UTC hour
+    assert.equal(uploadSchedule(new Date('2026-12-14T21:00:00Z'))[0].at, '2026-12-21T20:00:00Z');
+    assert.equal(uploadSchedule(new Date('2027-03-27T10:00:00Z'))[0].at, '2027-03-29T19:00:00Z');
 });

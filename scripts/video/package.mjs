@@ -73,6 +73,35 @@ export function packageText(p, k, labels) {
     if (p.shorts?.length) out.push(`${L.shorts}:\n${p.shorts.map((x, i) => `${i + 1}. ${fmt(x.start)}–${fmt(x.end)} — ${x.hook?.[k] || x.hook?.main || ''}`).join('\n')}`);
     return out.join('\n\n');
 }
+// When to publish (channel plan): the film on the next Monday at 22:00 Sofia time (15:00 in New York, when
+// the English audience is up), its Shorts one each on the following Wednesday, Friday and Sunday at 19:00 —
+// one upload a day spread over the week, not all on one day. `at` is UTC for YouTube's "Schedule"
+// (and youtube.mjs --publish-at).
+const TZ = 'Europe/Sofia';
+function sofia(y, m, d, h) {
+    // the UTC instant of a wall-clock time in Sofia (EET/EEST)
+    const guess = Date.UTC(y, m, d, h);
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit' })
+        .formatToParts(new Date(guess)).map((x) => [x.type, x.value]));
+    const off = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour) - guess;
+    return new Date(guess - off);
+}
+export function uploadSchedule(from = new Date(), shorts = 3) {
+    const local = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' })
+        .formatToParts(from).map((x) => [x.type, x.value]));
+    const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(local.weekday);
+    let y = +local.year, m = +local.month - 1, d = +local.day;
+    let ahead = (8 - dow) % 7;
+    // a Monday already past 22:00 (or today) moves to the next one
+    if (ahead === 0 && sofia(y, m, d, 22) <= from) ahead = 7;
+    const day = (plus, h) => { const t = new Date(Date.UTC(y, m, d + ahead + plus)); return sofia(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate(), h); };
+    const out = [{ what: 'film', at: day(0, 22) }];
+    [2, 4, 6, 8, 10, 12].slice(0, shorts).forEach((plus, i) => out.push({ what: `short-${i + 1}`, at: day(plus, 19) }));
+    return out.map((x) => ({ ...x, at: x.at.toISOString().replace('.000', ''),
+        local: new Intl.DateTimeFormat('bg-BG', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(x.at) }));
+}
+export const scheduleText = (s) => s.map((x) => `${x.what === 'film' ? 'Филмът' : `Short ${x.what.slice(6)}`}: ${x.local} (София) — ${x.at}`).join('\n');
+
 // the chapter list for a description (k: 'main' or 'bg')
 export const chaptersText = (p, k) => (p?.chapters?.length ? p.chapters.map((c) => `${fmt(c.t)} ${c[k] || c.main}`).join('\n') : '');
 export { fmt as fmtTime };
