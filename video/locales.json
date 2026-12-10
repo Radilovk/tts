@@ -1,0 +1,213 @@
+{
+ "labels": {
+  "de": {
+   "chapters": "Kapitel",
+   "sources": "Wissenschaftliche Quellen",
+   "ai": "Mit KI-Stimme (Gemini) erzählt, bebildert mit freiem Stockmaterial und Archivaufnahmen.",
+   "credits": "Bildnachweise (Creative Commons) im angepinnten Kommentar; der Rest stammt von Pixabay, Unsplash und Coverr unter deren Lizenzen.",
+   "film": "Die ganze Doku – was sie über IQOS verschweigen",
+   "tags": "#Gesundheit #Wissenschaft #Doku"
+  },
+  "es-US": {
+   "chapters": "Capítulos",
+   "sources": "Fuentes científicas",
+   "ai": "Narrado con voz de IA (Gemini), ilustrado con imágenes de archivo y material libre.",
+   "credits": "Créditos de las imágenes (Creative Commons) en el comentario fijado; el resto es de Pixabay, Unsplash y Coverr bajo sus licencias.",
+   "film": "El documental completo: lo que ocultan sobre IQOS",
+   "tags": "#salud #ciencia #documental"
+  },
+  "fr": {
+   "chapters": "Chapitres",
+   "sources": "Sources scientifiques",
+   "ai": "Narration par voix IA (Gemini), illustrée avec des images libres et des archives.",
+   "credits": "Crédits des images (Creative Commons) dans le commentaire épinglé ; le reste provient de Pixabay, Unsplash et Coverr selon leurs licences.",
+   "film": "Le documentaire complet – ce qu'on vous cache sur IQOS",
+   "tags": "#santé #science #documentaire"
+  },
+  "it": {
+   "chapters": "Capitoli",
+   "sources": "Fonti scientifiche",
+   "ai": "Narrato con voce IA (Gemini), illustrato con filmati liberi e materiale d'archivio.",
+   "credits": "Crediti delle immagini (Creative Commons) nel commento fissato; il resto è di Pixabay, Unsplash e Coverr secondo le loro licenze.",
+   "film": "Il documentario completo – cosa nascondono su IQOS",
+   "tags": "#salute #scienza #documentario"
+  },
+  "pt": {
+   "chapters": "Capítulos",
+   "sources": "Fontes científicas",
+   "ai": "Narrado com voz de IA (Gemini), ilustrado com imagens livres e material de arquivo.",
+   "credits": "Créditos das imagens (Creative Commons) no comentário fixado; o restante é do Pixabay, Unsplash e Coverr, sob suas licenças.",
+   "film": "O documentário completo – o que escondem sobre o IQOS",
+   "tags": "#saúde #ciência #documentário"
+  },
+  "nl": {
+   "chapters": "Hoofdstukken",
+   "sources": "Wetenschappelijke bronnen",
+   "ai": "Verteld met een AI-stem (Gemini), geïllustreerd met vrij beeldmateriaal en archiefbeelden.",
+   "credits": "Beeldvermeldingen (Creative Commons) in de vastgezette reactie; de rest komt van Pixabay, Unsplash en Coverr onder hun licenties.",
+   "film": "De volledige documentaire – wat ze verbergen over IQOS",
+   "tags": "#gezondheid #wetenschap #documentaire"
+  },
+  "pl": {
+   "chapters": "Rozdziały",
+   "sources": "Źródła naukowe",
+   "ai": "Narracja głosem AI (Gemini), ilustracje z wolnych materiałów i archiwów.",
+   "credits": "Autorzy zdjęć (Creative Commons) w przypiętym komentarzu; reszta pochodzi z Pixabay, Unsplash i Coverr na ich licencjach.",
+   "film": "Cały dokument – co ukrywają o IQOS",
+   "tags": "#zdrowie #nauka #dokument"
+  },
+  "ru": {
+   "chapters": "Главы",
+   "sources": "Научные источники",
+   "ai": "Озвучено ИИ-голосом (Gemini), иллюстрировано свободными видео и архивными материалами.",
+   "credits": "Авторы кадров (Creative Commons) — в закреплённом комментарии; остальное — Pixabay, Unsplash и Coverr по их лицензиям.",
+   "film": "Полный фильм — что скрывают об IQOS",
+   "tags": "#здоровье #наука #документальный"
+  },
+  "uk": {
+   "chapters": "Розділи",
+   "sources": "Наукові джерела",
+   "ai": "Озвучено голосом ШІ (Gemini), проілюстровано вільними відео та архівними матеріалами.",
+   "credits": "Автори кадрів (Creative Commons) — у закріпленому коментарі; решта — Pixabay, Unsplash і Coverr за їхніми ліцензіями.",
+   "film": "Повний фільм — що приховують про IQOS",
+   "tags": "#здоровя #наука #документальний"
+  },
+  "id": {
+   "chapters": "Bab",
+   "sources": "Sumber ilmiah",
+   "ai": "Dinarasikan dengan suara AI (Gemini), diilustrasikan dengan rekaman stok gratis dan materi arsip.",
+   "credits": "Kredit gambar (Creative Commons) ada di komentar yang disematkan; sisanya dari Pixabay, Unsplash, dan Coverr sesuai lisensinya.",
+   "film": "Film dokumenter lengkap – apa yang mereka sembunyikan tentang IQOS",
+   "tags": "#kesehatan #sains #dokumenter"
+  },
+  "ja": {
+   "chapters": "チャプター",
+   "sources": "科学的出典",
+   "ai": "AI音声（Gemini）によるナレーション。映像はフリー素材とアーカイブ資料。",
+   "credits": "クリエイティブ・コモンズ素材のクレジットは固定コメントに記載。その他はPixabay、Unsplash、Coverrの各ライセンスに基づく。",
+   "film": "本編ドキュメンタリー――IQOSについて隠されていること",
+   "tags": "#健康 #科学 #ドキュメンタリー"
+  },
+  "ko": {
+   "chapters": "챕터",
+   "sources": "과학적 출처",
+   "ai": "AI 음성(Gemini)으로 내레이션, 무료 스톡 영상과 기록 자료로 구성.",
+   "credits": "크리에이티브 커먼즈 자료의 출처는 고정 댓글에 있으며, 나머지는 Pixabay, Unsplash, Coverr의 라이선스를 따릅니다.",
+   "film": "전체 다큐멘터리 – IQOS에 대해 숨기는 것",
+   "tags": "#건강 #과학 #다큐멘터리"
+  },
+  "hi": {
+   "chapters": "अध्याय",
+   "sources": "वैज्ञानिक स्रोत",
+   "ai": "AI आवाज़ (Gemini) में वर्णित, मुफ़्त स्टॉक फ़ुटेज और अभिलेखीय सामग्री से चित्रित।",
+   "credits": "Creative Commons फ़ुटेज का श्रेय पिन की गई टिप्पणी में; बाक़ी Pixabay, Unsplash और Coverr से, उनके लाइसेंस के तहत।",
+   "film": "पूरी डॉक्यूमेंट्री – IQOS के बारे में वे क्या छिपा रहे हैं",
+   "tags": "#स्वास्थ्य #विज्ञान #डॉक्यूमेंट्री"
+  },
+  "ar": {
+   "chapters": "الفصول",
+   "sources": "المصادر العلمية",
+   "ai": "بصوت ذكاء اصطناعي (Gemini)، مع لقطات مجانية ومواد أرشيفية.",
+   "credits": "حقوق اللقطات (المشاع الإبداعي) في التعليق المثبّت؛ والباقي من Pixabay وUnsplash وCoverr وفق تراخيصها.",
+   "film": "الفيلم الوثائقي الكامل – ما الذي يخفونه عن IQOS",
+   "tags": "#صحة #علوم #وثائقي"
+  },
+  "iw": {
+   "chapters": "פרקים",
+   "sources": "מקורות מדעיים",
+   "ai": "קריינות בקול בינה מלאכותית (Gemini), עם צילומי מלאי חופשיים וחומרי ארכיון.",
+   "credits": "קרדיט לצילומים (Creative Commons) בתגובה המוצמדת; השאר מ־Pixabay, Unsplash ו־Coverr לפי הרישיונות שלהם.",
+   "film": "הסרט התיעודי המלא – מה מסתירים על IQOS",
+   "tags": "#בריאות #מדע #תיעודי"
+  },
+  "bn": {
+   "chapters": "অধ্যায়",
+   "sources": "বৈজ্ঞানিক উৎস",
+   "ai": "AI কণ্ঠে (Gemini) বর্ণিত, বিনামূল্যের স্টক ফুটেজ ও আর্কাইভ উপকরণে সাজানো।",
+   "credits": "Creative Commons ফুটেজের কৃতিত্ব পিন করা মন্তব্যে; বাকিগুলো Pixabay, Unsplash ও Coverr থেকে, তাদের লাইসেন্সে।",
+   "film": "পুরো ডকুমেন্টারি – IQOS নিয়ে তারা যা লুকাচ্ছে",
+   "tags": "#স্বাস্থ্য #বিজ্ঞান #ডকুমেন্টারি"
+  },
+  "pa": {
+   "chapters": "ਅਧਿਆਏ",
+   "sources": "ਵਿਗਿਆਨਕ ਸਰੋਤ",
+   "ai": "AI ਆਵਾਜ਼ (Gemini) ਵਿੱਚ ਬਿਆਨ, ਮੁਫ਼ਤ ਸਟਾਕ ਫੁਟੇਜ ਅਤੇ ਪੁਰਾਲੇਖ ਸਮੱਗਰੀ ਨਾਲ।",
+   "credits": "Creative Commons ਫੁਟੇਜ ਦਾ ਸਿਹਰਾ ਪਿੰਨ ਕੀਤੀ ਟਿੱਪਣੀ ਵਿੱਚ; ਬਾਕੀ Pixabay, Unsplash ਅਤੇ Coverr ਤੋਂ, ਉਨ੍ਹਾਂ ਦੇ ਲਾਇਸੈਂਸ ਅਧੀਨ।",
+   "film": "ਪੂਰੀ ਦਸਤਾਵੇਜ਼ੀ – IQOS ਬਾਰੇ ਉਹ ਕੀ ਲੁਕਾ ਰਹੇ ਹਨ",
+   "tags": "#ਸਿਹਤ #ਵਿਗਿਆਨ"
+  },
+  "ta": {
+   "chapters": "அத்தியாயங்கள்",
+   "sources": "அறிவியல் ஆதாரங்கள்",
+   "ai": "AI குரலில் (Gemini) விவரிக்கப்பட்டது; இலவச ஸ்டாக் காட்சிகள் மற்றும் காப்பகப் பொருட்களுடன்.",
+   "credits": "Creative Commons காட்சிகளுக்கான நன்றி பின் செய்த கருத்தில்; மற்றவை Pixabay, Unsplash, Coverr இலிருந்து, அவற்றின் உரிமங்களின் கீழ்.",
+   "film": "முழு ஆவணப்படம் – IQOS பற்றி அவர்கள் மறைப்பது",
+   "tags": "#ஆரோக்கியம் #அறிவியல்"
+  },
+  "te": {
+   "chapters": "అధ్యాయాలు",
+   "sources": "శాస్త్రీయ ఆధారాలు",
+   "ai": "AI స్వరంతో (Gemini) వివరించబడింది; ఉచిత స్టాక్ ఫుటేజ్, ఆర్కైవ్ మెటీరియల్‌తో.",
+   "credits": "Creative Commons ఫుటేజ్ క్రెడిట్స్ పిన్ చేసిన వ్యాఖ్యలో; మిగతావి Pixabay, Unsplash, Coverr నుంచి, వాటి లైసెన్సుల ప్రకారం.",
+   "film": "పూర్తి డాక్యుమెంటరీ – IQOS గురించి వాళ్లు దాచేది",
+   "tags": "#ఆరోగ్యం #సైన్స్"
+  },
+  "ml": {
+   "chapters": "അധ്യായങ്ങൾ",
+   "sources": "ശാസ്ത്രീയ സ്രോതസ്സുകൾ",
+   "ai": "AI ശബ്ദത്തിൽ (Gemini) വിവരിച്ചത്; സൗജന്യ സ്റ്റോക്ക് ദൃശ്യങ്ങളും ആർക്കൈവ് സാമഗ്രികളും ഉപയോഗിച്ച്.",
+   "credits": "Creative Commons ദൃശ്യങ്ങളുടെ ക്രെഡിറ്റ് പിൻ ചെയ്ത കമന്റിൽ; ബാക്കി Pixabay, Unsplash, Coverr എന്നിവയിൽ നിന്ന്, അവയുടെ ലൈസൻസ് പ്രകാരം.",
+   "film": "മുഴുവൻ ഡോക്യുമെന്ററി – IQOS-നെക്കുറിച്ച് അവർ മറച്ചുവെക്കുന്നത്",
+   "tags": "#ആരോഗ്യം #ശാസ്ത്രം"
+  },
+  "en": {
+   "chapters": "Chapters",
+   "sources": "Scientific sources",
+   "ai": "Narrated with AI (Gemini), illustrated with free stock footage and archive material.",
+   "credits": "Footage credits (Creative Commons) in the pinned comment; the rest is from Pixabay, Unsplash and Coverr under their licences.",
+   "film": "The full documentary",
+   "tags": "#Health #Science #Documentary"
+  },
+  "bg": {
+   "chapters": "Глави",
+   "sources": "Научни източници",
+   "ai": "Озвучено с изкуствен интелект (Gemini), илюстрирано със свободни видеокадри и архивни материали.",
+   "credits": "Авторите на кадрите с Creative Commons лиценз са в закрепения коментар; останалите са от Pixabay, Unsplash и Coverr по техните лицензи.",
+   "film": "Целият филм",
+   "tags": "#здраве #наука #документален"
+  },
+  "tr": {
+   "chapters": "Bölümler",
+   "sources": "Bilimsel kaynaklar",
+   "ai": "Yapay zekâ sesiyle (Gemini) anlatıldı; ücretsiz stok görüntüler ve arşiv malzemesiyle hazırlandı.",
+   "credits": "Creative Commons görüntülerin kaynakları sabitlenmiş yorumda; geri kalanı Pixabay, Unsplash ve Coverr'dan, kendi lisanslarıyla.",
+   "film": "Belgeselin tamamı",
+   "tags": "#sağlık #bilim #belgesel"
+  }
+ },
+ "names": {
+  "en": "English",
+  "bg": "Bulgarian",
+  "ar": "Arabic",
+  "bn": "Bengali",
+  "de": "German",
+  "es-US": "Spanish (US)",
+  "fr": "French",
+  "hi": "Hindi",
+  "id": "Indonesian",
+  "it": "Italian",
+  "iw": "Hebrew",
+  "ja": "Japanese",
+  "ko": "Korean",
+  "ml": "Malayalam",
+  "nl": "Dutch",
+  "pa": "Punjabi",
+  "pl": "Polish",
+  "pt": "Portuguese (Brazil)",
+  "ru": "Russian",
+  "ta": "Tamil",
+  "te": "Telugu",
+  "uk": "Ukrainian",
+  "tr": "Turkish"
+ }
+}

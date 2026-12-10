@@ -355,10 +355,14 @@ export async function channelApply(file) {
 
 // A video uploaded by hand: its title, description, languages, captions, playlist and AI disclosure
 // from a "Make video" output (<dir>); the visibility stays as the author set it
-export async function meta(dir, id, { lang } = {}) {
+export async function meta(dir, id, { lang, vars = {} } = {}) {
     dir = resolve(dir);
     if (!id || id === 'latest') id = await latestId();
     const m = readDir(dir, lang, { needVideo: false });
+    // {{VIDEO}} (a Short's link to its film) and other placeholders
+    const fill = (t) => String(t).replace(/\{\{(\w+)\}\}/g, (x, k) => vars[k] ?? x);
+    m.description = fill(m.description);
+    for (const l of Object.keys(m.localizations)) m.localizations[l] = { title: fill(m.localizations[l].title), description: fill(m.localizations[l].description) };
     const cfg = loadConfig();
     const v = (await call('GET', `${API}/videos?${q({ part: 'snippet,status', id })}`)).items?.[0];
     if (!v) throw new Error(`Няма видео ${id} в канала.`);
@@ -386,7 +390,47 @@ export async function meta(dir, id, { lang } = {}) {
         const inList = await call('GET', `${API}/playlistItems?${q({ part: 'contentDetails', playlistId: pid, videoId: id })}`).then((d) => d.items.length > 0).catch(() => false);
         if (!inList) { await call('POST', `${API}/playlistItems?${q({ part: 'snippet' })}`, { json: { snippet: { playlistId: pid, resourceId: { kind: 'youtube#video', videoId: id } } } }); log(`Добавено в плейлиста: ${pl.title[pl.defaultLanguage || cfg.defaultLanguage]}`); }
     }
+    // the comment (the film's pinned question and credits, a Short's link to the film) — only once
+    const cf = ['pinned.txt', 'comment.txt'].map((f) => join(dir, f)).find(existsSync);
+    if (cf) {
+        const me = (await myChannel()).id;
+        const mine = await call('GET', `${API}/commentThreads?${q({ part: 'snippet', videoId: id, maxResults: 100 })}`).then((d) => d.items.some((t) => t.snippet.topLevelComment.snippet.authorChannelId?.value === me)).catch(() => false);
+        if (mine) log('Коментар: каналът вече е писал под видеото');
+        else await comment(id, fill(readFileSync(cf, 'utf8').trim())).catch((e) => log(`Коментарът не се публикува: ${e.message}`));
+    }
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `**Метаданни приложени:** https://youtu.be/${id} · [Studio](https://studio.youtube.com/video/${id}/edit)\n`);
+}
+
+// The Shorts of a film (shorts.mjs folders short-N with plan.json {duration}) put on the uploads they
+// belong to: matched by length (±1,5 s) among the recent uploads under 3 minutes; each gets its texts
+// in every language, the link to the film ({{VIDEO}}) and its comment
+const seconds = (d) => { const m = String(d || '').match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/); return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0; };
+export function matchShorts(folders, uploads, film) {
+    const used = new Set([film]), out = [];
+    for (const f of folders) {
+        const u = uploads.filter((v) => !used.has(v.id) && v.seconds > 0 && v.seconds <= 180 && Math.abs(v.seconds - f.duration) <= 1.5)
+            .sort((x, y) => Math.abs(x.seconds - f.duration) - Math.abs(y.seconds - f.duration))[0];
+        if (u) { used.add(u.id); out.push({ folder: f.dir, id: u.id }); }
+    }
+    return out;
+}
+export async function metaShorts(dir, film) {
+    dir = resolve(dir);
+    const c = await myChannel();
+    const d = await call('GET', `${API}/playlistItems?${q({ part: 'contentDetails', playlistId: c.contentDetails.relatedPlaylists.uploads, maxResults: 25 })}`);
+    const ids = d.items.map((i) => i.contentDetails.videoId);
+    const v = ids.length ? (await call('GET', `${API}/videos?${q({ part: 'contentDetails,snippet', id: ids.join(',') })}`)).items : [];
+    const uploads = v.map((x) => ({ id: x.id, seconds: seconds(x.contentDetails.duration), title: x.snippet.title }));
+    if (!film || film === 'latest') film = uploads.find((u) => u.seconds > 180)?.id;
+    if (!film) throw new Error('Не намирам филма (качено видео над 3 минути).');
+    const folders = readdirSync(dir).filter((f) => /^short-\d+$/.test(f)).sort().map((f) => {
+        let p = {}; try { p = JSON.parse(readFileSync(join(dir, f, 'plan.json'), 'utf8')); } catch {}
+        return { dir: join(dir, f), duration: Number(p.duration) || 0 };
+    }).filter((f) => f.duration);
+    const pairs = matchShorts(folders, uploads, film);
+    log(`Филм ${film}; Shorts: ${pairs.length} от ${folders.length} разпознати`);
+    for (const f of folders) if (!pairs.some((p) => p.folder === f.dir)) log(`  ${f.dir.split('/').pop()} (${f.duration.toFixed(1)} с): няма качено видео с тази дължина`);
+    for (const p of pairs) { log(`  ${p.folder.split('/').pop()} → ${p.id}`); await meta(p.folder, p.id, { vars: { VIDEO: film } }); }
 }
 
 // Every channel setting the API shows (read-only)
@@ -430,7 +474,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         if (cmd === 'whoami') await whoami();
         else if (cmd === 'channel') await channel();
         else if (cmd === 'channel-apply') await channelApply(rest[0]);
-        else if (cmd === 'meta') await meta(rest[0], rest[1], { lang: f.lang });
+        else if (cmd === 'meta') await meta(rest[0], rest[1], { lang: f.lang, vars: f.video ? { VIDEO: f.video } : {} });
+        else if (cmd === 'meta-shorts') await metaShorts(rest[0], rest[1]);
         else if (cmd === 'languages') await languages(rest[0]);
         else if (cmd === 'list') await list(Number(rest[0]) || 20);
         else if (cmd === 'upload') await upload(rest[0], { privacy: f.privacy || 'private', publishAt: f['publish-at'], lang: f.lang });

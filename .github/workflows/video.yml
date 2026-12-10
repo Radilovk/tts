@@ -373,6 +373,19 @@ jobs:
         run: |
           up=""; grep -q '"upload": *true' out/plan/request.json && up="--upload"
           node scripts/video/render.mjs finish out/plan $up
+      # three vertical Shorts from the film, with their texts in every language (ffmpeg only, free)
+      - name: Shorts
+        if: steps.fin.outcome == 'success'
+        continue-on-error: true
+        run: node scripts/video/shorts.mjs out/plan
+      - uses: actions/upload-artifact@v4
+        if: steps.fin.outcome == 'success'
+        with:
+          name: shorts
+          path: out/plan/shorts/
+          retention-days: 30
+          if-no-files-found: ignore
+          compression-level: 0
       # To the YouTube channel through the API (scripts/youtube.mjs) — off unless the request asks
       # ("youtube": "private" | "unlisted" | "public", "publish_at": ISO time); skipped without the YT_* secrets.
       # The usual way: upload the video by hand in Studio, then Actions → YouTube → meta-run <this run> latest
@@ -440,6 +453,7 @@ jobs:
             out/plan/captions-*.srt
             out/plan/youtube.txt
             out/plan/credits.txt
+            out/plan/pinned.txt
             out/plan/review-*.jpg
             out/plan/dubs/audio-*.m4a
             out/plan/scenes.json

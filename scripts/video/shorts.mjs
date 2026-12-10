@@ -1,0 +1,78 @@
+#!/usr/bin/env node
+// Vertical Shorts from the finished film (no model, ffmpeg only): the package's three moments, each
+// 1080×1920 — the film in the middle over its own blurred picture, the hook on top, subtitles under
+// the picture — plus a folder with its title and description in every language, Bulgarian subtitles,
+// tags and a comment that leads to the whole film. youtube.mjs meta-shorts puts them on the uploads.
+//
+//   node scripts/video/shorts.mjs <dir>     <dir>: the finished film (plan.json, video.mp4, captions.srt)
+//   → <dir>/shorts/short-N.mp4, <dir>/shorts/short-N/…
+
+import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+import { label } from './locales.mjs';
+
+const sec = (t) => { const [h, m, s] = t.replace(',', '.').split(':'); return +h * 3600 + +m * 60 + +s; };
+const ts = (t) => { const ms = Math.max(0, Math.round(t * 1000)); const p = (n, w = 2) => String(n).padStart(w, '0'); return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`; };
+export const readSrt = (f) => readFileSync(f, 'utf8').trim().split(/\n\s*\n/).map((b) => { const l = b.split('\n'); const [a, z] = l[1].split(' --> ').map(sec); return { a, z, text: l.slice(2).join(' ') }; });
+export const wrap = (t, n) => { const out = []; let cur = ''; for (const w of String(t).split(/\s+/)) { if ((cur + ' ' + w).trim().length > n && cur) { out.push(cur); cur = w; } else cur = (cur + ' ' + w).trim(); } if (cur) out.push(cur); return out.join('\n'); };
+// a long subtitle in pieces of ≤ 7 words, timed by their share of the letters
+export const chunks = (s) => {
+    const w = s.text.split(/\s+/), parts = [];
+    for (let i = 0; i < w.length; i += 7) parts.push(w.slice(i, i + 7).join(' '));
+    if (parts.length > 1 && parts.at(-1).split(' ').length < 3) { const l = parts.pop(); parts[parts.length - 1] += ' ' + l; }
+    const tot = parts.reduce((a, p) => a + p.length, 0);
+    let t = s.a;
+    return parts.map((p) => { const d = ((s.z - s.a) * p.length) / tot; const r = { a: t, z: t + d, text: p }; t += d; return r; });
+};
+// the subtitles of [a, z], moved to start at 0
+export const window = (subs, a, z, split = false) => subs.filter((s) => s.z > a + 0.2 && s.a < z - 0.2).flatMap((s) => (split ? chunks(s) : [s]))
+    .map((s, i) => `${i + 1}\n${ts(Math.max(0, s.a - a))} --> ${ts(Math.min(z, s.z) - a)}\n${s.text}\n`).join('\n');
+const FONT = ['/usr/share/fonts/opentype/inter/Inter-Black.otf', '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'].find(existsSync);
+
+export async function shorts(dir, { log = console.log } = {}) {
+    const plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8'));
+    const P = plan.package || {};
+    const list = P.shorts || [];
+    if (!list.length || !existsSync(join(dir, 'video.mp4'))) { log('Shorts: няма моменти или видео'); return []; }
+    const main = plan.lang || 'en';
+    const subs = existsSync(join(dir, 'captions.srt')) ? readSrt(join(dir, 'captions.srt')) : [];
+    // the Bulgarian dub's sentences (one subtitle a sentence, as in the main captions) — on the main times
+    const bgSrt = [join(dir, 'dubs', 'captions-bg.srt'), join(dir, 'captions-bg.srt')].find(existsSync);
+    const bg = bgSrt && main !== 'bg' ? readSrt(bgSrt) : null;
+    const out = join(dir, 'shorts');
+    mkdirSync(out, { recursive: true });
+    const made = [];
+    list.forEach((sh, k) => {
+        const n = k + 1, a = Math.max(0, sh.start - 0.15), z = sh.end + 0.3;
+        const f = join(out, `short-${n}`);
+        mkdirSync(f, { recursive: true });
+        // the picture
+        const srt = join(f, 'burn.srt'); writeFileSync(srt, window(subs, a, z, true));
+        const hook = join(f, 'hook.txt'); writeFileSync(hook, wrap(sh.hook?.main || sh.title?.main || '', 24));
+        const vf = `[0:v]split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=30,eq=brightness=-0.18[bg];[b]scale=1080:-2[fg];[bg][fg]overlay=0:(H-h)/2-60,`
+            + `drawtext=fontfile=${FONT}:textfile=${hook}:expansion=none:fontsize=74:fontcolor=white:line_spacing=14:x=(w-text_w)/2:y=300:shadowcolor=black@0.6:shadowx=3:shadowy=3,`
+            + `subtitles=${srt}:force_style='FontName=${/Inter/.test(FONT) ? 'Inter' : 'DejaVu Sans'},Bold=1,FontSize=13,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=1.2,Shadow=0,Alignment=2,MarginV=62,MarginL=20,MarginR=20'`;
+        const video = join(out, `short-${n}.mp4`);
+        const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-ss', String(a), '-to', String(z), '-i', join(dir, 'video.mp4'), '-filter_complex', vf, '-map', '0:a:0', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-pix_fmt', 'yuv420p', '-r', '30', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', video]);
+        rmSync(srt, { force: true }); rmSync(hook, { force: true });
+        if (r.status) { log(`Short ${n}: ${String(r.stderr).slice(0, 300)}`); return; }
+        // the texts: {{VIDEO}} becomes the film's link when they are put on YouTube
+        const text = (l, title, line) => [`${title} #Shorts`, line, `${label(l).film}: https://youtu.be/{{VIDEO}}`, `${label(l).tags} #Shorts`].filter(Boolean).join('\n\n') + '\n';
+        writeFileSync(join(f, 'description.txt'), text(main, sh.title?.main || sh.hook?.main || plan.title, sh.line?.main || ''));
+        if (main !== 'bg' && (sh.title?.bg || sh.hook?.bg)) writeFileSync(join(f, 'description-bg.txt'), text('bg', sh.title?.bg || sh.hook?.bg, sh.line?.bg || ''));
+        for (const [l, x] of Object.entries(P.i18n || {})) if (x.shorts?.[k]) writeFileSync(join(f, `description-${l}.txt`), text(l, x.shorts[k].title, x.shorts[k].line));
+        if (bg && bg.length === subs.length) writeFileSync(join(f, 'captions-bg.srt'), window(subs.map((s, i) => ({ ...s, text: bg[i].text })), a, z));
+        writeFileSync(join(f, 'comment.txt'), `${label(main).film} 👉 https://youtu.be/{{VIDEO}}\n`);
+        writeFileSync(join(f, 'plan.json'), JSON.stringify({ lang: main, category: plan.category, playlist: false, duration: +(z - a).toFixed(2) }));
+        made.push(video);
+    });
+    log(`Shorts: ${made.length} (${made.map((m) => m.split('/').pop()).join(', ')})`);
+    return made;
+}
+
+if (process.argv[1] && import.meta.url === (await import('node:url')).pathToFileURL(process.argv[1]).href) {
+    const dir = process.argv[2];
+    if (!dir) { console.error('shorts.mjs <dir>'); process.exit(1); }
+    await shorts(dir);
+}

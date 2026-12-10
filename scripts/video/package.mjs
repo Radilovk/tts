@@ -17,13 +17,14 @@ const NAMES = { en: 'English', bg: 'Bulgarian', de: 'German', es: 'Spanish', fr:
 
 const SYSTEM = (lang) => `You are the YouTube producer of a documentary science channel whose signature is taking oversimplified beliefs apart (a common belief is built up, collapses, and is rebuilt on a deeper mechanism; the episode ends with a sharp question, a share prompt and a vote on the next topic). From the narration with its sentence numbers and start times, prepare the publishing package. Write every text in ${NAMES[lang] || lang} ("main") and in Bulgarian ("bg"). The goal is to GRAB attention, not to inform evenly: shocking, provocative, a strong curiosity gap ("what they don't want you to know", "what they hide", the most alarming real number of the film). Every claim must stand on a fact the video itself says — loud, never invented. No medical advice, no emojis.
 - chapters: 5–8, following the episode's turns (the trap of the obvious, the breaking point, the collapse, the deeper mechanism, the provocation, the finale). Each starts at a sentence: give its number. The first chapter starts at sentence 0. Titles 2–6 words, intriguing but honest.
-- titles: 3 genuinely different, attention-grabbing video titles for an A/B test (≤ 70 characters): a hidden-truth title ("The Truth About X: What They Don't Want You to Know"), a shock-number title (the film's most alarming figure), a dare/paradox title. The searchable name of the subject in each.
+- titles: 3 genuinely different, attention-grabbing video titles for an A/B test (≤ 55 characters — a phone shows ~45; the first is the one published): a hidden-truth title ("The Truth About X: What They Don't Want You to Know"), a shock-number title (the film's most alarming figure), a dare/paradox title. The searchable name of the subject in each.
 - thumbs: 3 thumbnail texts, 2–4 words each, shocking and readable at a glance (a big alarming number or a blunt accusation the film supports).
 - pinned: the pinned comment — the sharp question of the finale in one or two sentences, then "Next:" and three concrete candidate topics (beliefs to take apart) as a short list.
 - poll: a Community poll — a question and 4 options (≤ 60 characters each), next beliefs to take apart.
-- shorts: 3 moments for Shorts, each 20–58 seconds of consecutive sentences that stand alone (a peak of realisation, the collapse, or the shareable formula): first and last sentence numbers, and a hook line for the first second on screen.
+- hook: the opening of the description, what a viewer reads before "more": 2–3 very short punchy paragraphs (≤ 420 characters in all) — the betrayed promise, the most alarming real numbers of the film, a blunt last line.
+- shorts: 3 moments for Shorts, each 20–58 seconds of consecutive sentences that stand alone (a peak of realisation, the collapse, or the shareable formula): first and last sentence numbers, a hook line for the first second on screen, a scroll-stopping title (≤ 60 characters, the subject's name or the alarming number in it) and one line for its description.
 Return only JSON:
-{"chapters":[{"s":0,"main":"…","bg":"…"}],"titles":[{"main":"…","bg":"…"}],"thumbs":[{"main":"…","bg":"…"}],"pinned":{"main":"…","bg":"…"},"poll":{"main":{"q":"…","options":["…"]},"bg":{"q":"…","options":["…"]}},"shorts":[{"from":0,"to":0,"hook":{"main":"…","bg":"…"}}]}`;
+{"chapters":[{"s":0,"main":"…","bg":"…"}],"titles":[{"main":"…","bg":"…"}],"thumbs":[{"main":"…","bg":"…"}],"pinned":{"main":"…","bg":"…"},"poll":{"main":{"q":"…","options":["…"]},"bg":{"q":"…","options":["…"]}},"hook":{"main":"…","bg":"…"},"shorts":[{"from":0,"to":0,"hook":{"main":"…","bg":"…"},"title":{"main":"…","bg":"…"},"line":{"main":"…","bg":"…"}}]}`;
 
 export async function makePackage({ sentences, total, title, lang = 'en', generate, parseJson, apiKey, log = () => {}, model = 'gemini-3.8-flash' }) {
     const lines = sentences.map((s, i) => `${i} [${fmt(s.start)}] ${s.text}`).join('\n');
@@ -47,12 +48,12 @@ export async function makePackage({ sentences, total, title, lang = 'en', genera
         let b = Math.max(a, Math.min(sentences.length - 1, Number(x.to) || a));
         const end = (k) => (k + 1 < sentences.length ? sentences[k + 1].start : total);
         while (b > a && end(b) - sentences[a].start > 58) b--;
-        return { start: sentences[a].start, end: end(b), hook: x.hook || {}, text: sentences.slice(a, b + 1).map((s) => s.text).join(' ') };
+        return { start: sentences[a].start, end: end(b), from: a, to: b, hook: x.hook || {}, title: x.title || {}, line: x.line || {}, text: sentences.slice(a, b + 1).map((s) => s.text).join(' ') };
     }).filter((x) => x.end - x.start >= 15).slice(0, 3);
     const pack = {
         chapters, shorts,
         titles: (j.titles || []).slice(0, 3), thumbs: (j.thumbs || []).slice(0, 3),
-        pinned: j.pinned || {}, poll: j.poll || {},
+        pinned: j.pinned || {}, poll: j.poll || {}, hook: j.hook || {},
     };
     log(`Пакет за YouTube: ${chapters.length} глави, ${pack.titles.length} заглавия, ${shorts.length} момента за Shorts`);
     return pack;

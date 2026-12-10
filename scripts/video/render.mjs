@@ -525,10 +525,13 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     };
     const [mainNote, mainHead] = AI[main] || AI.en;
     // chapters right under the opening (YouTube reads the timestamps from the description)
-    const { chaptersText, packageText } = await import('./package.mjs');
+    const { chaptersText, packageText, fmtTime } = await import('./package.mjs');
     const CH = { bg: 'Глави', en: 'Chapters', de: 'Kapitel', es: 'Capítulos', fr: 'Chapitres', it: 'Capitoli', pl: 'Rozdziały', ja: 'チャプター' };
     const withChapters = (top, l) => { const c = chaptersText(plan.package, l === 'bg' && main !== 'bg' ? 'bg' : 'main'); return c ? `${top}\n\n${CH[l] || CH.en}:\n${c}` : top; };
-    const bgText = describe(main, withChapters(`${plan.title}\n\n${plan.intro}`, main), mainNote, mainHead);
+    // the published title and the opening: the package's (attention first), else the script's
+    const P = plan.package || {};
+    const mainTitle = P.titles?.[0]?.main || plan.title;
+    const bgText = describe(main, withChapters(`${mainTitle}\n\n${P.hook?.main || plan.intro}`, main), mainNote, mainHead);
     writeFileSync(join(dir, 'description.txt'), bgText);
     if (!bgText.includes(creditLines.slice(0, 200))) writeFileSync(join(dir, 'credits.txt'), `${creditLines}\n`);
     // Each dubbed language: its own description (title, text, the AI disclosure, the same credits)
@@ -545,7 +548,8 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
             let m = {};
             try { m = JSON.parse(readFileSync(join(dubs, f), 'utf8')); } catch {}
             const [note, head] = AI[l] || AI.en;
-            const text = describe(l, withChapters(`${m.title || plan.title}\n\n${m.description || ''}`, l), note, head);
+            const bgPack = l === 'bg' && main !== 'bg';
+            const text = describe(l, withChapters(`${(bgPack && P.titles?.[0]?.bg) || m.title || plan.title}\n\n${(bgPack && P.hook?.bg) || m.description || ''}`, l), note, head);
             writeFileSync(join(dir, `description-${l}.txt`), text);
             const srt = join(dubs, `captions-${l}.srt`);
             if (existsSync(srt)) writeFileSync(join(dir, `captions-${l}.srt`), readFileSync(srt));
@@ -553,6 +557,21 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
         }
         writeFileSync(join(dir, 'youtube.txt'), all.join('\n\n') + '\n' + pkgBlock);
         log(`Заглавия, описания и субтитри: ${main} + ${metas.map((f) => f.slice(5, 7)).join(', ')} (youtube.txt)`);
+    }
+    // every other language (locales.mjs): title, hook, chapters — so each viewer reads it in theirs
+    {
+        const L10N = await import('./locales.mjs');
+        const have = new Set([main, ...metas.map((f) => f.slice(5, 7))]);
+        const times = (P.chapters || []).map((c) => fmtTime(c.t));
+        const sourcesText = srcLinesOf(110);
+        const write = (l, x) => writeFileSync(join(dir, `description-${l}.txt`), L10N.describe(l, { ...x, times, sources: sourcesText }));
+        if (main !== 'bg' && !have.has('bg') && P.titles?.[0]?.bg) write('bg', { title: P.titles[0].bg, hook: P.hook?.bg || '', chapters: (P.chapters || []).map((c) => c.bg || c.main) });
+        const done = Object.entries(P.i18n || {}).filter(([l]) => !have.has(l));
+        for (const [l, x] of done) write(l, x);
+        if (done.length) log(`Описания на ${done.length} езика: ${done.map(([l]) => l).join(', ')}`);
+        // the pinned comment: the finale's question, then the footage credits (CC licences need them)
+        const pin = [P.pinned?.main, creditLines ? `${mainHead}:\n${creditLines}` : ''].filter(Boolean).join('\n\n');
+        if (pin) writeFileSync(join(dir, 'pinned.txt'), pin.slice(0, 9500) + '\n');
     }
     const clips = used.filter((u) => u.used?.kind === 'video').length;
     log(`Готово: ${video} (${(statSync(video).size / 1048576).toFixed(1)} MB, ${(plan.total / 60).toFixed(1)} мин, ${used.length} кадъра: ${clips} клипа, ${used.length - clips} снимки)`);
