@@ -561,7 +561,7 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     // chapters right under the opening (YouTube reads the timestamps from the description)
     const { chaptersText, packageText, fmtTime, uploadSchedule, scheduleText } = await import('./package.mjs');
     const CH = { bg: 'Глави', en: 'Chapters', de: 'Kapitel', es: 'Capítulos', fr: 'Chapitres', it: 'Capitoli', pl: 'Rozdziały', ja: 'チャプター' };
-    const withChapters = (top, l) => { const c = chaptersText(plan.package, l === 'bg' && main !== 'bg' ? 'bg' : 'main'); return c ? `${top}\n\n${CH[l] || CH.en}:\n${c}` : top; };
+    const withChapters = (top, l) => { if (plan.format === 'short') return top; const c = chaptersText(plan.package, l === 'bg' && main !== 'bg' ? 'bg' : 'main'); return c ? `${top}\n\n${CH[l] || CH.en}:\n${c}` : top; };
     // the published title and the opening: the package's (attention first), else the script's
     const P = plan.package || {};
     const mainTitle = P.titles?.[0]?.main || plan.title;
@@ -572,7 +572,7 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     // and its subtitles, plus youtube.txt — everything to paste into YouTube Studio in one place
     const LBL = { titles: 'Заглавия за A/B тест', thumbs: 'Текст за миниатюри', chapters: 'Глави', pinned: 'Закрепен коментар', poll: 'Анкета (Community)', shorts: 'Моменти за Shorts' };
     // when to publish: film on Monday evening, its Shorts spread over the week (package.mjs uploadSchedule)
-    const when = `\n== ГРАФИК (YouTube Studio → Насрочване) ==\n${scheduleText(uploadSchedule(new Date(), P.shorts?.length || 3))}\nСлед качване: на всеки Short „Свързано видео“ → филмът; на филма краен екран и 1–2 карти.\n`;
+    const when = plan.format === 'short' ? '\n== ГРАФИК ==\nShort: в ден без друго качване, в 19:00 (София); в Studio „Свързано видео“ → филм по същата тема.\n' : `\n== ГРАФИК (YouTube Studio → Насрочване) ==\n${scheduleText(uploadSchedule(new Date(), P.shorts?.length || 3))}\nСлед качване: на всеки Short „Свързано видео“ → филмът; на филма краен екран и 1–2 карти.\n`;
     const pkgBlock = (plan.package ? `\n== ПАКЕТ ЗА ПУБЛИКУВАНЕ — ${NAME_OF[main] || main} ==\n${packageText(plan.package, 'main', LBL)}\n${main !== 'bg' ? `\n== ПАКЕТ ЗА ПУБЛИКУВАНЕ — Български ==\n${packageText(plan.package, 'bg', LBL)}\n` : ''}` : '') + when;
     if (plan.package && !(existsSync(dubs) && readdirSync(dubs).some((f) => /^meta-[a-z]{2}\.json$/.test(f) && f.slice(5, 7) !== main))) writeFileSync(join(dir, 'youtube.txt'), `== ${main} ==\nTitle: ${plan.title}\n\n${bgText}${pkgBlock}`);
     const metas = existsSync(dubs) ? readdirSync(dubs).filter((f) => /^meta-[a-z]{2}\.json$/.test(f) && f.slice(5, 7) !== main).sort() : [];
@@ -611,9 +611,16 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     }
     const clips = used.filter((u) => u.used?.kind === 'video').length;
     log(`Готово: ${video} (${(statSync(video).size / 1048576).toFixed(1)} MB, ${(plan.total / 60).toFixed(1)} мин, ${used.length} кадъра: ${clips} клипа, ${used.length - clips} снимки)`);
+    // a Short of its own: the app gets the vertical video (shorts.mjs makes it from video.mp4)
+    let toApp = video;
+    if (plan.format === 'short') {
+        const { shorts } = await import('./shorts.mjs');
+        const [v] = await shorts(dir, { log });
+        if (v) toApp = v;
+    }
     if (upload) {
         const API = (process.env.LIBRARY_API || readFileSync(new URL('../../js/config.js', import.meta.url), 'utf8').match(/LIBRARY_API\s*=\s*'([^']+)'/)?.[1] || '').replace(/\/$/, '');
-        const body = readFileSync(video);
+        const body = readFileSync(toApp);
         const name = `${String(plan.title).replace(/[\\/:*?"<>|\n\r]+/g, ' ').trim().slice(0, 60) || 'видео'}.mp4`;
         const H = { 'X-Rz-Key': key };
         let r, d;

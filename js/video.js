@@ -13,7 +13,9 @@ const LENGTHS = [
     { n: 10000, label: 'Средно', note: '~10 мин' },
     { n: 0, label: 'Пълно', note: '~25 мин' },
 ];
-const DEFAULT_DRAFT = { source: 'topic', topic: '', myth: '', text: '', title: '', maxChars: 4000, category: 'science', media: '' };
+const DEFAULT_DRAFT = { source: 'topic', topic: '', myth: '', text: '', title: '', maxChars: 4000, category: 'science', media: '', format: 'film' };
+// a Short: a vertical video of under a minute from its own script (one striking, sourced fact)
+const SHORT_CHARS = 1100;
 // The topic decides the rules for writing and the languages of the dubbed tracks (see README)
 const CATEGORIES = [
     { id: 'health', label: 'Здраве, красота, хранене, anti-aging', langs: ['en', 'de', 'es'] },
@@ -178,7 +180,7 @@ const when = (t) => new Date(t).toLocaleString('bg-BG', { day: 'numeric', month:
 function itemHtml(v) {
     const meta = [when(v.created), v.minutes ? `${v.minutes} мин` : '', v.shots ? `${v.shots} кадъра` : ''].filter(Boolean).join(' · ');
     return `<div class="usage-item vd-item" data-id="${v.id}">
-        <div class="top"><span>${ui.esc(v.title || 'Видео')}</span><span class="vd-st vd-${v.status}">${STATUS[v.status] || v.status}</span></div>
+        <div class="top"><span>${v.format === 'short' ? '▮ Short · ' : ''}${ui.esc(v.title || 'Видео')}</span><span class="vd-st vd-${v.status}">${STATUS[v.status] || v.status}</span></div>
         <div class="sub">${ui.esc(meta)}${v.progress && v.status === 'running' ? ` · ${ui.esc(v.progress)}` : ''}${v.error ? ` · ${ui.esc(v.error)}` : ''}</div>
         ${v.status === 'done' && v.url ? `
             <div class="vd-player" hidden></div>
@@ -208,6 +210,11 @@ export function openVideo() {
         const cat = CATEGORIES.find((c) => c.id === draft.category) || CATEGORIES[1];
         body.innerHTML = `
             <p class="hint">Разказ с гласа на Gemini и истински видеокадри — архивни филми, научни и стокови клипове, подбрани по смисъла на всяко изречение. Прави се на сървъра на няколко машини наведнъж: около 10–15 минути за 30-минутно видео (1080p). Приложението може да е затворено.</p>
+            <div class="seg" id="vdFormat">
+                <button data-f="film" class="${draft.format !== 'short' ? 'on' : ''}">Филм</button>
+                <button data-f="short" class="${draft.format === 'short' ? 'on' : ''}">Short · до 1 мин</button>
+            </div>
+            ${draft.format === 'short' ? '<p class="hint">Вертикално видео 1080×1920, около 50 секунди: един шокиращ, проверен факт — кука в първото изречение, доказателство, обрат, въпрос накрая. По тема се пише сценарий за одобрение; „Мой текст“ се озвучава такъв, какъвто е (до ~1100 знака).</p>' : ''}
             <div class="seg" id="vdSource">
                 <button data-s="topic" class="${draft.source === 'topic' ? 'on' : ''}">По тема</button>
                 <button data-s="text" class="${draft.source === 'text' ? 'on' : ''}">Мой текст</button>
@@ -224,12 +231,12 @@ export function openVideo() {
                 <p class="hint">${cat.id === 'politics-bg' ? 'Език: само български.' : 'Видеото е на английски (пишете и одобрявате на български), с българска писта; на немски, испански, френски и др. го дублира YouTube безплатно.'}${draft.source === 'topic' ? ' Първо идва сценарият — четете го, поправяте и одобрявате; видеото се прави след това.' : ''}</p>
             </div>
             <div class="group">
-                <div class="group-title">Дължина</div>
-                <div class="seg" id="vdLen">${LENGTHS.map((l) => `<button data-n="${l.n}" class="${draft.maxChars === l.n ? 'on' : ''}">${l.label} · ${l.note}</button>`).join('')}</div>
+                ${draft.format === 'short' ? '' : `<div class="group-title">Дължина</div>
+                <div class="seg" id="vdLen">${LENGTHS.map((l) => `<button data-n="${l.n}" class="${draft.maxChars === l.n ? 'on' : ''}">${l.label} · ${l.note}</button>`).join('')}</div>`}
                 <p class="hint">Глас: ${ui.esc(ui.geminiLabel(st))} — <a href="#" id="vdSetup">смени</a></p>
             </div>
             ${mediaHtml()}
-            <div class="catalog-actions"><button class="btn btn-primary" id="vdGo">Направи видео</button></div>
+            <div class="catalog-actions"><button class="btn btn-primary" id="vdGo">${draft.format === 'short' ? 'Направи Short' : 'Направи видео'}</button></div>
             ${st.apiKey ? '' : '<p class="hint">Нужен е Google API ключ — <a href="#" id="vdSetup">Настройки</a>.</p>'}
             <div class="group">
                 <div class="group-title">Моите видеа ${list === null ? '' : `<button class="btn btn-ghost btn-sm" id="vdRefresh" style="float:right">Обнови</button>`}</div>
@@ -244,6 +251,8 @@ export function openVideo() {
         if (myth) myth.oninput = (e) => { draft.myth = e.target.value; saveDraft(); };
         wireMedia(body);
         body.onclick = async (e) => {
+            const fmt = e.target.closest('#vdFormat [data-f]');
+            if (fmt && fmt.dataset.f !== draft.format) { draft.format = fmt.dataset.f; saveDraft(); return ui.rerenderSheet(render); }
             const src = e.target.closest('#vdSource [data-s]');
             if (src && src.dataset.s !== draft.source) { draft.source = src.dataset.s; saveDraft(); return ui.rerenderSheet(render); }
             const c = e.target.closest('#vdCat [data-c]');
@@ -349,8 +358,8 @@ async function submit(render, btn) {
             method: 'POST',
             body: JSON.stringify({
                 ...(draft.source === 'topic' ? { topic: `${draft.topic.trim().slice(0, 7600)}${(draft.myth || '').trim() ? `\n\nОпростената представа, която разбиваме: ${draft.myth.trim().slice(0, 250)}` : ''}` } : { text: draft.text.trim() }),
-                title: draft.title.trim(), maxChars: draft.maxChars, voice: st.geminiVoice, style: st.style, category: draft.category,
-                media: parseMedia(draft.media),
+                title: draft.title.trim(), maxChars: draft.format === 'short' ? SHORT_CHARS : draft.maxChars, voice: st.geminiVoice, style: st.style, category: draft.category,
+                media: parseMedia(draft.media), format: draft.format === 'short' ? 'short' : 'film',
             }),
         });
         ui.toast('Заявката е приета — видеото ще е готово след около 10–15 минути. Приложението може да е затворено.', { duration: 8000 });

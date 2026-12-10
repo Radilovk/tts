@@ -6,6 +6,7 @@
 // a broken timeline, a pause with no picture effect); warnings are worth a look on the review sheet.
 // Exit 1 on an error (the workflow stops before rendering).
 import { TAIL } from './soften.mjs';
+import { SHORT_END } from './short-script.mjs';
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -66,7 +67,8 @@ export function checkPlan({ plan = null, scenes = null, history = null }) {
             if (!(s.assets || []).some((a) => a.url)) err(s.start, `кадър ${i + 1} без нито една картина`);
         });
         // (the last shot runs on after the last word and fades out: endFade, soften.mjs TAIL)
-        const after = shots.at(-1)?.endFade ? TAIL : 0;
+        // (a Short ends sooner: short-script.mjs SHORT_END)
+        const after = shots.at(-1)?.endFade ? (plan.format === 'short' ? SHORT_END : TAIL) : 0;
         if (plan.total && Math.abs(acc / FPS - plan.total - after) > 1) err(null, `кадрите траят ${(acc / FPS).toFixed(1)} с, гласът ${plan.total.toFixed(1)} с${after ? ` (+${after} с затихване)` : ''}`);
     }
 

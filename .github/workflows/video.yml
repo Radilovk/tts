@@ -195,6 +195,8 @@ jobs:
             if (r.burn_subtitles) a.push("--burn-subtitles");
             if ((r.mode || "fast") === "fast") a.push("--fast");
             if (r.category) a.push("--category", r.category);
+            // a Short: its own script of under a minute, made vertical at the end (shorts.mjs)
+            if (r.format === "short") a.push("--format", "short");
             // the main language: English, except Bulgarian politics (and a request that says bg)
             const main = r.lang || (r.category === "politics-bg" ? "bg" : "en");
             a.push("--lang", main);
@@ -279,7 +281,8 @@ jobs:
             const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
             const main = r.lang || (r.category === "politics-bg" ? "bg" : "en");
             const asked = r._job ? [] : (r.languages || []);
-            const l = main === "en" ? ["bg", ...asked] : (r.languages || []);
+            // (a Short is not dubbed: YouTube keeps one audio stream of a Short)
+            const l = r.format === "short" ? [] : main === "en" ? ["bg", ...asked] : (r.languages || []);
             console.log(JSON.stringify([...new Set(l)].filter((x) => /^[a-z]{2}$/.test(x) && x !== main)))' "$(head -1 req/list.txt)")" >> "$GITHUB_OUTPUT"
           if [ "$st" = script ]; then node scripts/video/queue.mjs report "$(head -1 req/list.txt)" out/plan 0; fi
 
@@ -451,7 +454,8 @@ jobs:
         run: |
           up=""; grep -q '"upload": *true' out/plan/request.json && up="--upload"
           node scripts/video/render.mjs finish out/plan $up
-      # three vertical Shorts from the film, with their texts in every language (ffmpeg only, free)
+      # three vertical Shorts from the film (a Short request: the whole video made vertical), with their
+      # texts in every language (ffmpeg only, free)
       - name: Shorts
         if: steps.fin.outcome == 'success'
         continue-on-error: true

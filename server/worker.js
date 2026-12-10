@@ -34,7 +34,7 @@
 // as above) takes queued requests, makes the video, uploads it to /files and reports the link.
 // The workflow looks every 10 minutes; with a GH_TOKEN secret (a GitHub token allowed to run
 // workflows of Radilovk/tts) the worker starts it at once.
-//   POST   /videos                       → { topic | text, title, maxChars, voice, style }
+//   POST   /videos                       → { topic | text, title, maxChars, voice, style, format: film|short }
 //                                           (+ media: [{ url, note }] — the owner's own clips and photos,
 //                                            links or files put through PUT /files; also on /approve)
 //   GET    /videos                       → the key's videos (the runner: everyone's)
@@ -684,12 +684,14 @@ async function videos(req, env, ctx, id, sub) {
         const request = {
             topic, text, title: cleanStr(d.title, 200), maxChars: Math.max(0, Math.min(60000, Number(d.maxChars) || 0)),
             voice: cleanStr(d.voice, 40), style: cleanStr(d.style, 40), category, languages, media: cleanMedia(d.media),
+            // 'short': a vertical Short of under a minute from its own script (make-video.mjs --format short)
+            format: d.format === 'short' ? 'short' : 'film',
         };
         // a topic is written first and waits for the owner's approval; a given text goes straight to video
         const phase = topic && !text ? 'script' : 'video';
         const state = {
             id: vid, created: now, updated: now, status: 'queued', phase, category, languages, title: request.title || topic.split('\n').map((l) => l.replace(/[*#_>`]+/g, '').trim()).find(Boolean)?.slice(0, 120) || text.slice(0, 80),
-            topic: topic.slice(0, 200), chars: text.length, maxChars: request.maxChars, progress: '', url: '', error: '',
+            topic: topic.slice(0, 200), chars: text.length, maxChars: request.maxChars, format: request.format, progress: '', url: '', error: '',
         };
         await env.AUDIO.put(`v/b/${owner}/${vid}`, JSON.stringify(request), { httpMetadata: { contentType: 'application/json' } });
         await env.AUDIO.put(`v/s/${owner}/${vid}`, JSON.stringify(state), { httpMetadata: { contentType: 'application/json' } });

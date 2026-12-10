@@ -62,6 +62,7 @@ if (cmd === 'take') {
             script_only: v.phase === 'script', approved: !!r.approved, category: r.category || '', languages: r.languages || [],
             sources: Array.isArray(r.sources) ? r.sources : [],
             media: Array.isArray(r.media) ? r.media : [],
+            format: r.format === 'short' ? 'short' : 'film',
         }));
         appendFileSync(join('req', 'list.txt'), `${file}\n`);
         await put(v, { status: 'running', progress: v.phase === 'script' ? 'Пише се сценарият…' : 'Прави се видеото…' });

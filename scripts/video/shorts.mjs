@@ -7,7 +7,7 @@
 //   node scripts/video/shorts.mjs <dir>     <dir>: the finished film (plan.json, video.mp4, captions.srt)
 //   → <dir>/shorts/short-N.mp4, <dir>/shorts/short-N/…
 
-import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { label } from './locales.mjs';
@@ -33,7 +33,14 @@ const FONT = ['/usr/share/fonts/opentype/inter/Inter-Black.otf', '/usr/share/fon
 export async function shorts(dir, { log = console.log } = {}) {
     const plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8'));
     const P = plan.package || {};
-    const list = P.shorts || [];
+    // a Short of its own (make-video.mjs --format short): the whole video, the package's first title on top
+    const standalone = plan.format === 'short';
+    // (already made when the video was finished: render.mjs finish)
+    if (standalone && existsSync(join(dir, 'shorts', 'short-1.mp4')) && existsSync(join(dir, 'shorts', 'short-1', 'plan.json'))) { log('Short: вече е готов'); return [join(dir, 'shorts', 'short-1.mp4')]; }
+    const length = () => Number(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', join(dir, 'video.mp4')]).stdout?.toString()) || 0;
+    const list = standalone && existsSync(join(dir, 'video.mp4'))
+        ? [{ start: 0.15, end: length() - 0.3, hook: P.thumbs?.[0] || P.titles?.[0] || { main: plan.title }, title: P.titles?.[0] || { main: plan.title }, line: P.hook }]
+        : P.shorts || [];
     if (!list.length || !existsSync(join(dir, 'video.mp4'))) { log('Shorts: няма моменти или видео'); return []; }
     const main = plan.lang || 'en';
     const subs = existsSync(join(dir, 'captions.srt')) ? readSrt(join(dir, 'captions.srt')) : [];
@@ -57,6 +64,19 @@ export async function shorts(dir, { log = console.log } = {}) {
         const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-ss', String(a), '-to', String(z), '-i', join(dir, 'video.mp4'), '-filter_complex', vf, '-map', '0:a:0', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-pix_fmt', 'yuv420p', '-r', '30', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', video]);
         rmSync(srt, { force: true }); rmSync(hook, { force: true });
         if (r.status) { log(`Short ${n}: ${String(r.stderr).slice(0, 300)}`); return; }
+        if (standalone) {
+            // its own texts: the video's descriptions (sources, the AI note) in every language, "#Shorts" in the title
+            for (const d of readdirSync(dir).filter((x) => /^description(-[a-zA-Z-]+)?\.txt$/.test(x))) {
+                const t = readFileSync(join(dir, d), 'utf8').split('\n');
+                if (!/#Shorts/i.test(t[0])) t[0] = `${t[0]} #Shorts`;
+                writeFileSync(join(f, d), t.join('\n'));
+            }
+            for (const c of readdirSync(dir).filter((x) => /^captions-[a-z]{2}\.srt$/.test(x))) writeFileSync(join(f, c), window(readSrt(join(dir, c)), a, z));
+            for (const x of ['tags.txt', 'credits.txt']) if (existsSync(join(dir, x))) writeFileSync(join(f, x === 'credits.txt' ? 'comment.txt' : x), readFileSync(join(dir, x)));
+            writeFileSync(join(f, 'plan.json'), JSON.stringify({ lang: main, category: plan.category, duration: +(z - a).toFixed(2) }));
+            made.push(video);
+            return;
+        }
         // the texts: {{VIDEO}} becomes the film's link when they are put on YouTube
         const text = (l, title, line) => [`${title} #Shorts`, line, `${label(l).film}: https://youtu.be/{{VIDEO}}`, `${label(l).tags} #Shorts`].filter(Boolean).join('\n\n') + '\n';
         writeFileSync(join(f, 'description.txt'), text(main, sh.title?.main || sh.hook?.main || plan.title, sh.line?.main || ''));

@@ -125,7 +125,8 @@ const CHARS_PER_SEC = 15; // the narrator's pace (measured: 3528 characters in 3
 
 // ---------- 1. the text ----------
 let text = opt._[0] ? readFileSync(resolve(opt._[0]), 'utf8') : '';
-let title = opt.title || (opt._[0] ? basename(opt._[0], extname(opt._[0])) : '');
+// (the workflow's file is req/text.txt: that name is no title — the first words are, below)
+let title = opt.title || (opt._[0] && basename(opt._[0], extname(opt._[0])) !== 'text' ? basename(opt._[0], extname(opt._[0])) : '');
 // The paid key's credit may be spent (Google answers 402 "prepayment credits are depleted"):
 // a one-token request finds out before anything starts, and the free key does the work instead
 // (its daily quota is small: enough for a short video)
@@ -160,6 +161,11 @@ const CHANNEL = CATEGORY !== 'politics-bg' && existsSync(new URL('../../video/ch
 const MANIFESTO = CATEGORY !== 'politics-bg' && existsSync(new URL('../../video/manifesto.md', import.meta.url))
     ? `\n\nМАНИФЕСТ НА АВТОРА (неговите възгледи — разказът ги следва):\n${readFileSync(new URL('../../video/manifesto.md', import.meta.url), 'utf8').trim()}` : '';
 const scenarioFor = (CATEGORY === 'health' ? SCENARIO + HEALTH_RULES : SCENARIO) + CHANNEL + MANIFESTO;
+// --format short: a Short of under a minute from its own script (short-script.mjs); made vertical at the
+// end (shorts.mjs). No pauses for thought, no 2.5-second ending: a Short loops, it does not fade out.
+const SHORT = opt.format === 'short';
+const { writeShort, cutShort, SHORT_MAX, SHORT_END } = await import('./short-script.mjs');
+const END = SHORT ? SHORT_END : TAIL;
 // The science first: for a biomedical topic (health, nutrition, biology, neuroscience, aging,
 // skin and beauty) real reviews and trials are found and the text is written FROM them; the
 // description lists them. An approved script brings its sources along (--sources).
@@ -174,7 +180,9 @@ if (opt.topic && CATEGORY !== 'politics' && CATEGORY !== 'politics-bg') {
 const saveSources = (dir) => { if (sources.length) writeFileSync(join(dir, 'sources.json'), JSON.stringify(sources, null, 1)); };
 if (opt.topic) {
     log(`Пиша по сценария: ${opt.topic}`);
-    const w = await writeNarration({ apiKey: KEY, mode: 'topic', input: evidence ? `${opt.topic}\n\n${evidence.material}` : opt.topic, scenario: scenarioFor, minChars: Number(opt['max-chars']) || 25000, onProgress: (f, l) => l && process.stdout.write(`\r  ${l.slice(0, 90).padEnd(90)}`) });
+    const w = SHORT
+        ? await writeShort({ topic: opt.topic, material: evidence?.material || '', generate, parseJson, apiKey: KEY, spokenRules: SPOKEN_RULES, channel: (CATEGORY === 'health' ? HEALTH_RULES : '') + CHANNEL })
+        : await writeNarration({ apiKey: KEY, mode: 'topic', input: evidence ? `${opt.topic}\n\n${evidence.material}` : opt.topic, scenario: scenarioFor, minChars: Number(opt['max-chars']) || 25000, onProgress: (f, l) => l && process.stdout.write(`\r  ${l.slice(0, 90).padEnd(90)}`) });
     process.stdout.write('\n');
     text = w.text;
     title ||= w.title;
@@ -212,11 +220,16 @@ if (opt.topic) {
 // "…!" is the accent: a short question or thesis that stops the picture and stands on the screen
 // (render.mjs beatFilter); "…" the reflection: the picture comes to rest and fades out.
 let { paras, pauseAfter, accentAfter } = parsePauses(text, prepareLongText);
+if (SHORT) {
+    pauseAfter.clear(); accentAfter.clear();
+    // a given text: whole paragraphs up to about a minute (an approved script is made as approved)
+    if (!opt.topic && !opt['no-review']) { const n = paras.length; paras = cutShort(paras, Number(opt['max-chars']) || SHORT_MAX); if (paras.length < n) log(`Short: първите ${paras.length} от ${n} абзаца (~${Math.round(paras.join('').length / CHARS_PER_SEC)} с)`); }
+}
 // The length asked for. A text written from a topic was written FOR it (introduction, body,
 // finale — about 10% over): it is never cut, or the finale would be what is lost (it was: the
 // last paragraphs fell off and the film stopped mid-thought). A given text longer than asked is
 // cut at a paragraph, and Gemini writes one or two sentences that close it.
-const maxChars = Number(opt['max-chars']) || 0;
+const maxChars = SHORT ? 0 : Number(opt['max-chars']) || 0;
 if (maxChars && !opt.topic) {
     const keep = [];
     let n = 0;
@@ -378,7 +391,7 @@ const voiceDone = FOOTAGE_ONLY ? Promise.resolve() : (async () => {
     }
     // no hard stop before a silence, no hard start after one, and TAIL seconds of quiet after the last
     // word while the picture fades to black (soften.mjs; the times do not move)
-    voice = softEdges(voice, RATE, { tail: TAIL }).pcm;
+    voice = softEdges(voice, RATE, { tail: END }).pcm;
     writeFileSync(join(OUT, 'voice.wav'), Buffer.from(await pcmToWav(voice, RATE).arrayBuffer()));
     log(`Глас готов: ${(total / 60).toFixed(1)} мин, ${sentences.length} изречения (${el()})`);
 })();
@@ -888,8 +901,8 @@ if (HISTORY_FILE && opt.stage !== 'footage') {
 // the timeline in frames (no drift between shots and voice); the last shot runs on TAIL seconds past
 // the last word and fades to black (the film used to stop 0.3 s after it: an abrupt end)
 const fr = (t) => Math.round(t * FPS);
-shots.forEach((s, i) => { s.frames = Math.max(2, (i === shots.length - 1 ? fr(total + TAIL) : fr(shots[i + 1].start)) - fr(i === 0 ? 0 : s.start)); });
-if (shots.length && !shots[shots.length - 1].beat) shots[shots.length - 1].endFade = Math.min(TAIL - 0.2, shots[shots.length - 1].frames / FPS);
+shots.forEach((s, i) => { s.frames = Math.max(2, (i === shots.length - 1 ? fr(total + END) : fr(shots[i + 1].start)) - fr(i === 0 ? 0 : s.start)); });
+if (shots.length && !shots[shots.length - 1].beat) shots[shots.length - 1].endFade = Math.min(END - 0.2, shots[shots.length - 1].frames / FPS);
 // a short dip through black where a new paragraph begins
 shots.forEach((s, i) => { s.dipIn = i > 0 && s.paraStart && !s.lead && !shots[i - 1].beat; if (i > 0 && s.dipIn) shots[i - 1].dipOut = true; });
 // a shot as the plan (and the rule check, check-plan.mjs) has it
@@ -971,7 +984,7 @@ if (pack) {
 // (thumb: the picture the Eye approved — the render takes the part of a clip that looks like it)
 const keep = (a) => ({ kind: a.kind, url: a.url, ...(a.kind === 'video' && /^https?:/.test(a.thumb || '') ? { thumb: a.thumb } : {}), duration: a.duration || 0, source: a.source, page: a.page, author: a.author, license: a.license, score: a.score, why: a.why, ok: !!a.ok, exact: !!a.exact, ...(a.label ? { label: a.label } : {}) });
 const plan = {
-    category: CATEGORY, lang: LANG, source, voice: gemini.voice, style: gemini.style, sources, package: pack,
+    category: CATEGORY, lang: LANG, source, ...(SHORT ? { format: 'short' } : {}), voice: gemini.voice, style: gemini.style, sources, package: pack,
     sentences: planSentences(),
     res: 1080, crf: 22, quality,
     title, total, intro: `${intro.slice(0, 400)}${intro.length > 400 ? '…' : ''}`, burnSubtitles: !!opt['burn-subtitles'],
