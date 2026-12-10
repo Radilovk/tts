@@ -1,0 +1,38 @@
+name: Voice lines
+
+# A few sentences voiced again to mend a finished film (scripts/video/voice-lines.mjs). Paid (the
+# voice model, cents): by hand only, never on a push or a timer.
+
+on:
+  workflow_dispatch:
+    inputs:
+      lines: { description: 'JSON: [{"id":"en-10","lang":"en","text":"…"}] (1–40)', required: true }
+      voice: { description: 'Гласът на филма', required: false, default: 'Enceladus' }
+      style: { description: 'Стилът на филма', required: false, default: 'clear' }
+
+permissions:
+  contents: read
+
+jobs:
+  voice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Voice
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LINES: ${{ inputs.lines }}
+          VOICE: ${{ inputs.voice }}
+          STYLE: ${{ inputs.style }}
+        run: |
+          printf '%s' "$LINES" > lines.json
+          node scripts/video/voice-lines.mjs lines.json out --voice "$VOICE" --style "$STYLE" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lines
+          path: out/
+          retention-days: 7
