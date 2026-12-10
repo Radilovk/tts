@@ -103,5 +103,27 @@ if (existsSync(video)) {
     const look = [['1-akcent', acc.start + acc.beat.at + 1], ['2-portret-nadpis', 11.5], ['3-razmisal', refEnd - 0.4], ['4-izplavane', lead.start + 0.3], ['5-karta', 26]];
     for (const [n, t] of look) ff('-ss', t.toFixed(2), '-i', video, '-frames:v', '1', '-vf', 'scale=640:-1', join(OUT, `look-${n}.jpg`));
 }
+
+// Two lost pictures in a row after a clip (the film of 10.12.2026: 7.8 s of black). The first takes an
+// unshown part of the clip; the second must run on from it, which needs that clip's file.
+{
+    const O2 = join(OUT, 'chain');
+    mkdirSync(O2, { recursive: true });
+    const sh = [
+        { start: 0, end: 4, visual: 'a', assets: [A('clip1.mp4', 'video', { duration: 14 })] },
+        { start: 4, end: 6, visual: 'b', assets: [A('missing-1.jpg', 'photo')] },
+        { start: 6, end: 8, visual: 'c', assets: [A('missing-2.jpg', 'photo')] },
+    ];
+    sh.forEach((x, i) => { x.frames = (i === sh.length - 1 ? 8 * FPS : sh[i + 1].start * FPS) - x.start * FPS; });
+    writeFileSync(join(O2, 'plan.json'), JSON.stringify({ title: 'Верига', lang: 'bg', res: 720, crf: 26, total: 8, package: null, sources: [], sentences: [{ text: 'А.', start: 0, end: 8, para: true, pause: 0 }],
+        shots: sh.map((x) => ({ start: x.start, end: x.end, frames: x.frames, dipIn: false, dipOut: false, visual: x.visual, label: null, assets: x.assets })) }));
+    writeFileSync(join(O2, 'captions.srt'), '');
+    ff('-f', 'lavfi', '-i', 'anullsrc=r=24000:cl=mono', '-t', '8', join(O2, 'voice.wav'));
+    await renderShard(O2, 0, 1);
+    await finish(O2, { upload: false, key: '' }).catch((e) => console.log(`  (finish: ${e.message})`));
+    const v2 = join(O2, 'video.mp4');
+    const l2 = (t) => Math.round(Number((spawnSync('ffmpeg', ['-hide_banner', '-ss', t.toFixed(2), '-i', v2, '-frames:v', '1', '-vf', 'signalstats,metadata=print', '-f', 'null', '-'], { encoding: 'utf8' }).stderr.match(/YAVG=([\d.]+)/) || [])[1]));
+    expect(existsSync(v2) && l2(5) > 40 && l2(7) > 40, `две изгубени картини подред: без черно (${existsSync(v2) ? `${l2(5)}, ${l2(7)}` : 'няма видео'})`);
+}
 console.log(fails.length ? `\n${fails.length} проверки не минаха (${OUT})` : `\nВсичко минава (${OUT})`);
 process.exit(fails.length ? 1 : 0);

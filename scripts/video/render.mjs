@@ -433,16 +433,21 @@ export async function renderShard(dir, k, n) {
             const shown = shots[x].shown || segment(D, shots[x].frames / FPS);
             const at = D - (shown.start + shown.len) - 0.5 >= d ? shown.start + shown.len + 0.5 : shown.start - 0.5 >= d ? shown.start - 0.5 - d : null;
             if (at == null) continue;
-            try { await renderShot(shots[x].used, shots[x].usedFile, out, sh.frames, sh.index + 3, sh.dipIn, sh.dipOut, at, null, { beat: sh.beat, lead: sh.lead, end: sh.endFade }); files[j] = out; sh.used = shots[x].used; } catch {}
+            try {
+                await renderShot(shots[x].used, shots[x].usedFile, out, sh.frames, sh.index + 3, sh.dipIn, sh.dipOut, at, null, { beat: sh.beat, lead: sh.lead, end: sh.endFade });
+                // (its file too: a shot after it may have to run on from it — without the file that
+                // failed and left 7.8 s of black)
+                files[j] = out; sh.used = shots[x].used; sh.usedFile = shots[x].usedFile; sh.shown = { start: at, len: d };
+            } catch {}
         }
         if (files[j]) continue;
         const prev = j - 1, next = j + 1;
         try {
-            if (prev >= 0 && files[prev] && files[prev] !== 'merged' && shots[prev].used && !shots[prev].beat && !sh.lead) {
+            if (prev >= 0 && files[prev] && files[prev] !== 'merged' && shots[prev].used && (shots[prev].usedFile || shots[prev].used.kind === 'card') && !shots[prev].beat && !sh.lead) {
                 await again(prev, shots[prev].frames + sh.frames, { beat: sh.beat ? { ...sh.beat, at: sh.beat.at + shots[prev].frames / FPS } : undefined, dipOut: sh.dipOut, endFade: sh.endFade });
                 shots[prev].frames += sh.frames; files[j] = 'merged'; log(`  кадър ${sh.index + 1}: предишният продължава`); continue;
             }
-            if (next < shots.length && files[next] && files[next] !== 'merged' && shots[next].used && !sh.beat) {
+            if (next < shots.length && files[next] && files[next] !== 'merged' && shots[next].used && (shots[next].usedFile || shots[next].used.kind === 'card') && !sh.beat) {
                 await again(next, shots[next].frames + sh.frames, { lead: sh.lead, dipIn: sh.dipIn, beat: shots[next].beat ? { ...shots[next].beat, at: shots[next].beat.at + d } : undefined, label: null });
                 shots[next].frames += sh.frames; files[j] = 'merged'; log(`  кадър ${sh.index + 1}: следващият започва по-рано`); continue;
             }
