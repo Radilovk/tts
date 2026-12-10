@@ -25,7 +25,7 @@
 // Note: videos uploaded through an API project that Google has not audited stay private
 // (Google's rule since 2020) — publish them in YouTube Studio, or apply for the audit.
 
-import { readFileSync, existsSync, writeFileSync, statSync, openSync, readSync, closeSync, appendFileSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, writeFileSync, statSync, openSync, readSync, closeSync, appendFileSync } from 'node:fs';
 import { join, resolve, extname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -131,7 +131,9 @@ export function readDir(dir, lang, { needVideo = true } = {}) {
     const title = titleOf(plan.title || desc || 'Видео');
     const localizations = {};
     const captions = existsSync(join(dir, 'captions.srt')) ? [{ file: join(dir, 'captions.srt'), lang: main }] : [];
-    for (const l of ['bg', 'en', 'de', 'es', 'fr', 'it', 'pl', 'ja']) {
+    // every description-<lang>.txt in the folder (YouTube's codes: de, es-US, iw, pt …)
+    const langs = readdirSync(dir).map((f) => f.match(/^description-([a-zA-Z]{2,3}(?:-[a-zA-Z0-9]+)?)\.txt$/)?.[1]).filter(Boolean);
+    for (const l of langs) {
         if (l === main) continue;
         const d = read(`description-${l}.txt`);
         if (d) localizations[l] = { title: titleOf(d), description: bodyOf(d) };
