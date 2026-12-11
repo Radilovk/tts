@@ -29,6 +29,9 @@ let ENC = [];
 function setOutput(plan) {
     W = plan.res === 720 ? 1280 : 1920;
     H = plan.res === 720 ? 720 : 1080;
+    // a Short (make-video.mjs --format short) is made upright from the start: every clip and photo
+    // fills a 1080×1920 frame (the middle of a wide picture), not a wide film in a vertical frame
+    if (plan.format === 'short') [W, H] = [H, W];
     ENC = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(plan.crf || 21), '-pix_fmt', 'yuv420p', '-r', String(FPS),
         '-g', String(FPS * 2), '-profile:v', 'high', '-video_track_timescale', '12800', '-an',
         '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
@@ -75,11 +78,13 @@ export function labelFilter(label, d, card = false) {
     if (label.role) writeFileSync(f2, String(label.role).trim());
     const esc = (p) => p.replace(/[\\:',;\[\]]/g, '\\$&');
     const a = `if(lt(t,${t0}),0,if(lt(t,${t0 + 0.4}),(t-${t0})/0.4,if(lt(t,${(t1 - 0.4).toFixed(2)}),1,if(lt(t,${t1.toFixed(2)}),(${t1.toFixed(2)}-t)/0.4,0))))`;
-    const fs1 = Math.round(H * (card ? 0.07 : 0.05)), fs2 = Math.round(H * (card ? 0.04 : 0.031));
-    const x = card ? '(w-text_w)/2' : Math.round(W * 0.06), y = card ? Math.round(H * 0.42) : Math.round(H * (label.role ? 0.76 : 0.8));
+    // (sizes by the frame's short side: the same letters in a wide film and in an upright Short)
+    const U = Math.min(W, H);
+    const fs1 = Math.round(U * (card ? 0.07 : 0.05)), fs2 = Math.round(U * (card ? 0.04 : 0.031));
+    const x = card ? '(w-text_w)/2' : Math.round(W * 0.06), y = card ? Math.round(H * 0.42) : Math.round(H * (W < H ? (label.role ? 0.6 : 0.62) : label.role ? 0.76 : 0.8));     // (a Short: above its subtitles)
     const common = `fontcolor=white:alpha='${a}':shadowcolor=black@0.6:shadowx=2:shadowy=2:enable='between(t,${t0},${t1.toFixed(2)})'`;
     // a soft dark band under the words, so they read over any picture
-    const band = `drawbox=x=0:y=${y - Math.round(fs1 * 0.6)}:w=${Math.round(W * 0.55)}:h=${Math.round(fs1 * (label.role ? 2.9 : 2.1))}:color=black@0.35:t=fill:enable='between(t,${(t0 + 0.2).toFixed(2)},${(t1 - 0.2).toFixed(2)})'`;
+    const band = `drawbox=x=0:y=${y - Math.round(fs1 * 0.6)}:w=${Math.round(W * (W < H ? 0.88 : 0.55))}:h=${Math.round(fs1 * (label.role ? 2.9 : 2.1))}:color=black@0.35:t=fill:enable='between(t,${(t0 + 0.2).toFixed(2)},${(t1 - 0.2).toFixed(2)})'`;
     return `${card ? '' : `,${band}`},drawtext=fontfile=${esc(FONT_B)}:textfile=${esc(f1)}:fontsize=${fs1}:x=${x}:y=${y}:${common}`
         + (label.role ? `,drawtext=fontfile=${esc(FONT)}:textfile=${esc(f2)}:fontsize=${fs2}:x=${x}:y=${y + Math.round(fs1 * 1.35)}:${common}` : '');
 }
@@ -114,7 +119,7 @@ export function beatFilter(beat, d) {
     const want = Math.ceil(String(beat.text).length / 30), target = String(beat.text).length / want;
     for (const w of words) { const cur = lines[lines.length - 1]; if (cur && (cur.length + 1 + w.length <= target + 4 || lines.length >= want) && cur.length + 1 + w.length <= 34) lines[lines.length - 1] += ' ' + w; else lines.push(w); }
     if (lines.length > 3) return beatFilter({ ...beat, style: 'reflect' }, d);
-    const fs = Math.round(H * (lines.length > 2 ? 0.058 : 0.066)), gap = Math.round(fs * 1.3);
+    const fs = Math.round(Math.min(W, H) * (lines.length > 2 ? 0.058 : 0.066)), gap = Math.round(fs * 1.3);
     const y0 = Math.round(H / 2 - (lines.length * gap) / 2);
     const a = `if(lt(t,${(at + 0.05).toFixed(2)}),0,min(1,(t-${(at + 0.05).toFixed(2)})/0.18))`;
     const on = `enable='gte(t,${at.toFixed(3)})'`;
@@ -352,7 +357,8 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null
         const stopAt = beat ? Math.round(beat.at * FPS) : 0;
         const [z, x, y] = (shot.exact ? MOVES[0] : MOVES[i % MOVES.length]).map((e) => e.replace(/on\/FR/g, stopAt ? `min(on,${stopAt})/${stopAt}` : 'on/FR').replace(/FR/g, String(frames)).replace(/ZA/g, za));
         const [w0, h0] = imageSize(file);
-        const fit = shot.exact && w0 && h0 && w0 / h0 < 1.6;
+        // (shown whole when its shape is far from the frame's: upright in a wide film, wide in a Short)
+        const fit = shot.exact && w0 && h0 && (W > H ? w0 / h0 < 1.6 : w0 / h0 > 0.75);
         const W2 = W * 2, H2 = H * 2;
         const base = fit
             ? `split[a][b];[a]scale=${W2}:${H2}:force_original_aspect_ratio=increase,crop=${W2}:${H2},boxblur=40:3,eq=brightness=-0.18:saturation=0.7[bg];[b]scale=${W2}:${Math.round(H2 * 0.92)}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2`

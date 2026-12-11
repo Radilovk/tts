@@ -49,7 +49,7 @@ const { findPauses, alignSentences } = await import('../../js/align.js');
 const { setWriterLog, writeNarration, editForVoice, leftovers, generate, parseJson, SPOKEN_RULES, setUsageHook } = await import('../../js/writer.js');
 const { geminiCost } = await import('../../js/engines.js');
 const { SCENARIO } = await import('../../js/scenario.js');
-const { searchAll, webPicture, coverr, entityMedia, entityErrors, entityFallbacks, loadEntityStore, saveEntityStore } = await import('./sources.mjs');
+const { searchAll, webPicture, coverr, entityMedia, entityErrors, entityFallbacks, loadEntityStore, saveEntityStore, setUpright } = await import('./sources.mjs');
 // what earlier runs found about named things (a backup when Wikidata does not answer)
 loadEntityStore(process.env.ENTITY_STORE || '');
 const { ask, setLlmLog, llmStats } = await import('./llm.mjs');
@@ -166,6 +166,8 @@ const scenarioFor = (CATEGORY === 'health' ? SCENARIO + HEALTH_RULES : SCENARIO)
 const SHORT = opt.format === 'short';
 const { writeShort, cutShort, SHORT_MAX, SHORT_END } = await import('./short-script.mjs');
 const END = SHORT ? SHORT_END : TAIL;
+// (a Short is upright from the start: upright stock first, render.mjs makes it 1080×1920)
+setUpright(SHORT);
 // The science first: for a biomedical topic (health, nutrition, biology, neuroscience, aging,
 // skin and beauty) real reviews and trials are found and the text is written FROM them; the
 // description lists them. An approved script brings its sources along (--sources).

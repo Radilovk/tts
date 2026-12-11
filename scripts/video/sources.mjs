@@ -20,6 +20,12 @@ import { dirname } from 'node:path';
 
 const UA = 'Razkazvach-video/1.0 (https://github.com/Radilovk/tts)';
 const W = 1920, H = 1080;
+// A Short (make-video.mjs --format short) is upright, 1080×1920: the stock search asks for upright
+// photos and clips, and a clip fills the frame when it is at least that tall (an upright one, or a 4K
+// wide one whose middle is cut out) — a 1080p wide clip would be blown up almost twice
+let UPRIGHT = false;
+export function setUpright(on) { UPRIGHT = !!on; }
+const fills = (x) => (UPRIGHT ? x.height >= W && x.width >= H : x.width >= W && x.height >= H && x.width >= x.height);
 
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 // Wikimedia answers 429 to bursts: its requests go one at a time, ~0.4 s apart; a 429 slows
@@ -72,7 +78,7 @@ export async function pixabay(query, kind, key, perPage = 20) {
         const d = await getJson(`https://pixabay.com/api/videos/?${new URLSearchParams({ key, q: query, video_type: 'film', per_page: String(perPage), safesearch: 'true' })}`);
         return (d.hits || []).filter(real).flatMap((v) => {
             // smallest rendition that fills 1920×1080 (large is usually 4K)
-            const r = Object.values(v.videos || {}).filter((x) => x?.url && x.width >= W && x.height >= H && x.width >= x.height)
+            const r = Object.values(v.videos || {}).filter((x) => x?.url && fills(x))
                 .sort((a, b) => a.width * a.height - b.width * b.height)[0];
             if (!r) return [];
             return [{
@@ -82,7 +88,7 @@ export async function pixabay(query, kind, key, perPage = 20) {
             }];
         }).filter((c) => c.thumb);
     }
-    const d = await getJson(`https://pixabay.com/api/?${new URLSearchParams({ key, q: query, image_type: 'photo', orientation: 'horizontal', min_width: String(W), per_page: '20', safesearch: 'true' })}`);
+    const d = await getJson(`https://pixabay.com/api/?${new URLSearchParams({ key, q: query, image_type: 'photo', orientation: UPRIGHT ? 'vertical' : 'horizontal', ...(UPRIGHT ? { min_height: String(W) } : { min_width: String(W) }), per_page: '20', safesearch: 'true' })}`);
     return (d.hits || []).filter(real).map((h) => ({
         id: `pixabay-p-${h.id}`, source: 'Pixabay', kind: 'photo', url: h.largeImageURL, thumb: h.webformatURL || h.previewURL,
         width: h.imageWidth, height: h.imageHeight, author: h.user || '', page: h.pageURL || '', license: 'Pixabay Content License',
@@ -99,8 +105,8 @@ let unsplashCalls = 0;
 export async function unsplash(query, key) {
     if (!key || unsplashCalls >= UNSPLASH_MAX) return [];
     unsplashCalls++;
-    const d = await getJson(`https://api.unsplash.com/search/photos?${new URLSearchParams({ query, per_page: '20', orientation: 'landscape', content_filter: 'high' })}`, { Authorization: `Client-ID ${key}`, 'Accept-Version': 'v1' });
-    return (d.results || []).filter((p) => p.width >= W && p.urls?.raw).map((p) => ({
+    const d = await getJson(`https://api.unsplash.com/search/photos?${new URLSearchParams({ query, per_page: '20', orientation: UPRIGHT ? 'portrait' : 'landscape', content_filter: 'high' })}`, { Authorization: `Client-ID ${key}`, 'Accept-Version': 'v1' });
+    return (d.results || []).filter((p) => (UPRIGHT ? p.height >= W : p.width >= W) && p.urls?.raw).map((p) => ({
         id: `unsplash-${p.id}`, source: 'Unsplash', kind: 'photo', url: `${p.urls.raw}&w=2560&q=85&fm=jpg`, thumb: p.urls.small || p.urls.thumb,
         width: p.width, height: p.height, author: p.user?.name || '', page: p.links?.html || '', license: 'Unsplash License',
         track: p.links?.download_location || '', tags: String(p.alt_description || p.description || ''),
@@ -156,9 +162,9 @@ export async function pexels(query, kind, key) {
     if (!key) return [];
     const auth = { Authorization: key };
     if (kind === 'video') {
-        const d = await getJson(`https://api.pexels.com/videos/search?${new URLSearchParams({ query, orientation: 'landscape', per_page: '15', size: 'medium' })}`, auth);
+        const d = await getJson(`https://api.pexels.com/videos/search?${new URLSearchParams({ query, orientation: UPRIGHT ? 'portrait' : 'landscape', per_page: '15', size: 'medium' })}`, auth);
         return (d.videos || []).flatMap((v) => {
-            const f = (v.video_files || []).filter((x) => x.width >= W && x.height >= H && x.width >= x.height && /mp4/.test(x.file_type || ''))
+            const f = (v.video_files || []).filter((x) => fills(x) && /mp4/.test(x.file_type || ''))
                 .sort((a, b) => a.width * a.height - b.width * b.height)[0];
             if (!f) return [];
             return [{
@@ -167,8 +173,8 @@ export async function pexels(query, kind, key) {
             }];
         });
     }
-    const d = await getJson(`https://api.pexels.com/v1/search?${new URLSearchParams({ query, orientation: 'landscape', per_page: '15' })}`, auth);
-    return (d.photos || []).filter((p) => p.width >= W).map((p) => ({
+    const d = await getJson(`https://api.pexels.com/v1/search?${new URLSearchParams({ query, orientation: UPRIGHT ? 'portrait' : 'landscape', per_page: '15' })}`, auth);
+    return (d.photos || []).filter((p) => (UPRIGHT ? p.height >= W : p.width >= W)).map((p) => ({
         id: `pexels-p-${p.id}`, source: 'Pexels', kind: 'photo', url: p.src?.original, thumb: p.src?.medium,
         width: p.width, height: p.height, author: p.photographer || '', page: p.url || '', license: 'Pexels License',
     }));
@@ -437,8 +443,8 @@ export async function nasa(query) {
 
 // ---- Openverse (no key): free-licensed images from many collections ----
 export async function openverse(query) {
-    const d = await getJson(`https://api.openverse.org/v1/images/?${new URLSearchParams({ q: query, license_type: 'commercial', aspect_ratio: 'wide', size: 'large', page_size: '15' })}`);
-    return (d.results || []).filter((r) => !r.width || r.width >= W * 0.8).map((r) => ({
+    const d = await getJson(`https://api.openverse.org/v1/images/?${new URLSearchParams({ q: query, license_type: 'commercial', aspect_ratio: UPRIGHT ? 'tall' : 'wide', size: 'large', page_size: '15' })}`);
+    return (d.results || []).filter((r) => !r.width || (UPRIGHT ? r.height >= W * 0.8 : r.width >= W * 0.8)).map((r) => ({
         id: `openverse-${r.id}`, source: `Openverse/${r.source || r.provider || ''}`, kind: 'photo', url: r.url, thumb: r.thumbnail || r.url,
         width: r.width || 0, height: r.height || 0, author: r.creator || '', page: r.foreign_landing_url || '', license: `${(r.license || '').toUpperCase()} ${r.license_version || ''}`.trim(),
     }));

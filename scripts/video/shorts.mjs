@@ -57,7 +57,11 @@ export async function shorts(dir, { log = console.log } = {}) {
         // the picture
         const srt = join(f, 'burn.srt'); writeFileSync(srt, window(subs, a, z, true));
         const hook = join(f, 'hook.txt'); writeFileSync(hook, wrap(sh.hook?.main || sh.title?.main || '', 24));
-        const vf = `[0:v]split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=30,eq=brightness=-0.18[bg];[b]scale=1080:-2[fg];[bg][fg]overlay=0:(H-h)/2-60,`
+        // an upright video (a Short of its own) keeps its full frame: only the title on top and the subtitles
+        const upright = standalone && /^1080,1920/.test(String(spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', join(dir, 'video.mp4')]).stdout));
+        const vf = upright ? `[0:v]drawtext=fontfile=${FONT}:textfile=${hook}:expansion=none:fontsize=74:fontcolor=white:line_spacing=14:x=(w-text_w)/2:y=300:box=1:boxcolor=black@0.35:boxborderw=24:shadowcolor=black@0.6:shadowx=3:shadowy=3,`
+            + `subtitles=${srt}:force_style='FontName=${/Inter/.test(FONT) ? 'Inter' : 'DejaVu Sans'},Bold=1,FontSize=13,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=1.6,Shadow=0,Alignment=2,MarginV=62,MarginL=20,MarginR=20'`
+            : `[0:v]split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=30,eq=brightness=-0.18[bg];[b]scale=1080:-2[fg];[bg][fg]overlay=0:(H-h)/2-60,`
             + `drawtext=fontfile=${FONT}:textfile=${hook}:expansion=none:fontsize=74:fontcolor=white:line_spacing=14:x=(w-text_w)/2:y=300:shadowcolor=black@0.6:shadowx=3:shadowy=3,`
             + `subtitles=${srt}:force_style='FontName=${/Inter/.test(FONT) ? 'Inter' : 'DejaVu Sans'},Bold=1,FontSize=13,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=1.2,Shadow=0,Alignment=2,MarginV=62,MarginL=20,MarginR=20'`;
         const video = join(out, `short-${n}.mp4`);

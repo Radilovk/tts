@@ -62,7 +62,8 @@ if (cmd === 'take') {
             script_only: v.phase === 'script', approved: !!r.approved, category: r.category || '', languages: r.languages || [],
             sources: Array.isArray(r.sources) ? r.sources : [],
             media: Array.isArray(r.media) ? r.media : [],
-            format: r.format === 'short' ? 'short' : 'film',
+            // (a worker deployed before "format" keeps only maxChars: the app asks a Short for exactly 1100)
+            format: r.format === 'short' || (r.format == null && Number(r.maxChars) === 1100) ? 'short' : 'film',
         }));
         appendFileSync(join('req', 'list.txt'), `${file}\n`);
         await put(v, { status: 'running', progress: v.phase === 'script' ? 'Пише се сценарият…' : 'Прави се видеото…' });
