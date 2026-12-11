@@ -116,9 +116,11 @@ export function beatFilter(beat, d) {
     const words = String(beat.text).replace(/\s+/g, ' ').trim().split(' ');
     const lines = [];
     // (balanced: as many lines as needed, each about as long — no word left alone on the last line)
-    const want = Math.ceil(String(beat.text).length / 30), target = String(beat.text).length / want;
-    for (const w of words) { const cur = lines[lines.length - 1]; if (cur && (cur.length + 1 + w.length <= target + 4 || lines.length >= want) && cur.length + 1 + w.length <= 34) lines[lines.length - 1] += ' ' + w; else lines.push(w); }
-    if (lines.length > 3) return beatFilter({ ...beat, style: 'reflect' }, d);
+    // (an upright Short: narrower lines, up to five)
+    const per = W < H ? 18 : 30, most = W < H ? 22 : 34, maxLines = W < H ? 5 : 3;
+    const want = Math.ceil(String(beat.text).length / per), target = String(beat.text).length / want;
+    for (const w of words) { const cur = lines[lines.length - 1]; if (cur && (cur.length + 1 + w.length <= target + 4 || lines.length >= want) && cur.length + 1 + w.length <= most) lines[lines.length - 1] += ' ' + w; else lines.push(w); }
+    if (lines.length > maxLines) return beatFilter({ ...beat, style: 'reflect' }, d);
     const fs = Math.round(Math.min(W, H) * (lines.length > 2 ? 0.058 : 0.066)), gap = Math.round(fs * 1.3);
     const y0 = Math.round(H / 2 - (lines.length * gap) / 2);
     const a = `if(lt(t,${(at + 0.05).toFixed(2)}),0,min(1,(t-${(at + 0.05).toFixed(2)})/0.18))`;

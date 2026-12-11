@@ -19,3 +19,17 @@ test('the writer returns the title and the paragraphs; an empty answer is an err
     assert.equal(r.text.split('\n\n').length, 2);
     await assert.rejects(writeShort({ topic: 'IQOS', generate: async () => ({ text: '{"title":"x","text":""}' }), parseJson: JSON.parse, apiKey: 'x' }));
 });
+
+test('a Short cut from a film: its shots from the window, moved to 0, the last one running on SHORT_END', async () => {
+    const { cutPlan } = await import('../short-cut.mjs');
+    const { SHORT_END } = await import('../short-script.mjs');
+    const shots = [0, 4, 9, 15, 20].map((start) => ({ start, frames: 100, assets: [{ kind: 'video', url: 'https://cdn.pixabay.com/video/x/1_small.mp4' }] }));
+    const { a, z, plan } = cutPlan({ shots, total: 30, sentences: [{ start: 4 }, { start: 9 }, { start: 21 }] }, 4, 14);
+    assert.equal(a, 4); assert.equal(z, 14);
+    assert.deepEqual(plan.shots.map((s) => s.start), [0, 5]);
+    assert.equal(plan.shots.at(-1).frames, Math.round((14 - 4 + SHORT_END) * 25) - Math.round(5 * 25));
+    assert.ok(plan.shots.at(-1).endFade > 0);
+    assert.equal(plan.format, 'short');
+    assert.equal(plan.sentences.length, 2);
+    assert.match(plan.shots[0].assets[0].url, /_large\.mp4$/);
+});
