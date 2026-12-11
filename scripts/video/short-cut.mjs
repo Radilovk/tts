@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // An upright Short from a finished film, free (no model, no paid search): the film's own shots and voice
 // for [start, end], made again at 1080×1920 (each picture fills the upright frame) — not the wide film in
-// a vertical frame. The window snaps to the shots that start inside it.
+// a vertical frame. The window starts at its first word, inside the shot on screen then.
 //
 //   node scripts/video/short-cut.mjs <film dir> <start s> <end s> <out dir> [--hook "the title on top"]
 //   then: node scripts/video/render.mjs shard <out dir> 0 1 && node scripts/video/render.mjs finish <out dir>
@@ -10,7 +10,6 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, copyFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { readSrt } from './shorts.mjs';
 import { SHORT_END } from './short-script.mjs';
 
 const FPS = 25;
@@ -19,15 +18,16 @@ const ts = (t) => { const ms = Math.max(0, Math.round(t * 1000)); const p = (n, 
 
 export function cutPlan(plan, from, to) {
     const shots = plan.shots;
-    let i0 = shots.findIndex((s) => s.start >= from - 0.05);
-    if (i0 < 0) i0 = shots.length - 1;
-    const a = shots[i0].start;
+    // the window starts exactly at `from` (a moment's first word), inside the shot that is on screen then
+    let i0 = 0;
+    while (i0 + 1 < shots.length && shots[i0 + 1].start <= from + 0.05) i0++;
+    const a = Math.max(shots[i0].start, from);
     // the last shot that starts before the end; the voice ends at `to`
     let i1 = i0;
     while (i1 + 1 < shots.length && shots[i1 + 1].start < to - 0.5) i1++;
     const z = to;
     const out = shots.slice(i0, i1 + 1).map((s, k, l) => {
-        const start = s.start - a;
+        const start = Math.max(0, s.start - a);
         const next = k + 1 < l.length ? l[k + 1].start - a : z - a + SHORT_END;
         // (the film's pause for thought stays with its picture effect: its silence is in the voice)
         const { endFade, ...rest } = s;
@@ -46,6 +46,8 @@ if (process.argv[1] && import.meta.url === (await import('node:url')).pathToFile
     const hook = hi >= 0 ? args.splice(hi, 2)[1] : '';
     const [src, from, to, dst] = args;
     if (!dst) { console.error('short-cut.mjs <film dir> <start s> <end s> <out dir> [--hook "…"]'); process.exit(1); }
+    // (shorts.mjs imports this module: its subtitle reader is loaded here, not at the top — no import cycle)
+    const { readSrt } = await import('./shorts.mjs');
     const film = JSON.parse(readFileSync(join(src, 'plan.json'), 'utf8'));
     const { a, z, plan } = cutPlan(film, Number(from), Number(to));
     const P = film.package || {};

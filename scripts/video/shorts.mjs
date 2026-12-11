@@ -30,6 +30,33 @@ export const window = (subs, a, z, split = false) => subs.filter((s) => s.z > a 
     .map((s, i) => `${i + 1}\n${ts(Math.max(0, s.a - a))} --> ${ts(Math.min(z, s.z) - a)}\n${s.text}\n`).join('\n');
 const FONT = ['/usr/share/fonts/opentype/inter/Inter-Black.otf', '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'].find(existsSync);
 
+// A film's moment made again upright: the shots that start in [from, to] and the voice, at 1080×1920
+// (short-cut.mjs cutPlan; render.mjs renderShard). → { file, a, z, work } or null
+async function upright(dir, plan, from, to, n, log) {
+    const work = join(dir, 'shorts', `work-${n}`);
+    try {
+        const { cutPlan } = await import('./short-cut.mjs');
+        const { renderShard } = await import('./render.mjs');
+        const { SHORT_END } = await import('./short-script.mjs');
+        const { a, z, plan: p } = cutPlan(plan, from, to + 0.3);
+        mkdirSync(work, { recursive: true });
+        writeFileSync(join(work, 'plan.json'), JSON.stringify(p));
+        await renderShard(work, 0, 1);
+        const part = readdirSync(work).find((f) => /^part-\d+\.mp4$/.test(f));
+        if (!part) throw new Error('няма рендирана част');
+        const file = join(work, 'piece.mp4');
+        const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', join(work, part), '-ss', String(a), '-to', String(z), '-i', join(dir, 'voice.wav'),
+            '-filter_complex', `[1:a]afade=t=out:st=${(z - a - 0.05).toFixed(3)}:d=0.05,apad=pad_dur=${SHORT_END}[v]`, '-map', '0:v', '-map', '[v]', '-c:v', 'copy', '-c:a', 'pcm_s16le', '-shortest', file]);
+        if (r.status) throw new Error(String(r.stderr).slice(0, 200));
+        log(`Short ${n}: изправен, ${(z - a).toFixed(1)} с, ${p.shots.length} кадъра`);
+        return { file, a, z, work };
+    } catch (e) {
+        log(`Short ${n}: изправеното рендиране не стана (${e.message}) — широкият кадър в изправена рамка`);
+        rmSync(work, { recursive: true, force: true });
+        return null;
+    }
+}
+
 export async function shorts(dir, { log = console.log } = {}) {
     const plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8'));
     const P = plan.package || {};
@@ -50,24 +77,30 @@ export async function shorts(dir, { log = console.log } = {}) {
     const out = join(dir, 'shorts');
     mkdirSync(out, { recursive: true });
     const made = [];
-    list.forEach((sh, k) => {
-        const n = k + 1, a = Math.max(0, sh.start - 0.15), z = sh.end + 0.3;
+    for (const [k, sh] of list.entries()) {
+        const n = k + 1;
+        let a = Math.max(0, sh.start - 0.15), z = sh.end + 0.3;
+        // a film's moment is made again upright (its shots fill 1080×1920), not the wide film in a
+        // vertical frame; if that fails, the wide one over its blurred copy as before
+        const piece = !standalone && plan.shots?.length && existsSync(join(dir, 'voice.wav')) ? await upright(dir, plan, sh.start, sh.end, n, log) : null;
+        if (piece) ({ a, z } = piece);
         const f = join(out, `short-${n}`);
         mkdirSync(f, { recursive: true });
         // the picture
         const srt = join(f, 'burn.srt'); writeFileSync(srt, window(subs, a, z, true));
         const hook = join(f, 'hook.txt'); writeFileSync(hook, wrap(sh.hook?.main || sh.title?.main || '', 24));
         // an upright video (a Short of its own) keeps its full frame: only the title on top and the subtitles
-        const upright = standalone && /^1080,1920/.test(String(spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', join(dir, 'video.mp4')]).stdout));
-        const vf = upright ? `[0:v]drawtext=fontfile=${FONT}:textfile=${hook}:expansion=none:fontsize=74:fontcolor=white:line_spacing=14:x=(w-text_w)/2:y=300:box=1:boxcolor=black@0.35:boxborderw=24:shadowcolor=black@0.6:shadowx=3:shadowy=3,`
+        const isUpright = !!piece || standalone && /^1080,1920/.test(String(spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', join(dir, 'video.mp4')]).stdout));
+        const vf = isUpright ? `[0:v]drawtext=fontfile=${FONT}:textfile=${hook}:expansion=none:fontsize=74:fontcolor=white:line_spacing=14:x=(w-text_w)/2:y=300:box=1:boxcolor=black@0.35:boxborderw=24:shadowcolor=black@0.6:shadowx=3:shadowy=3,`
             + `subtitles=${srt}:force_style='FontName=${/Inter/.test(FONT) ? 'Inter' : 'DejaVu Sans'},Bold=1,FontSize=13,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=1.6,Shadow=0,Alignment=2,MarginV=62,MarginL=20,MarginR=20'`
             : `[0:v]split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=30,eq=brightness=-0.18[bg];[b]scale=1080:-2[fg];[bg][fg]overlay=0:(H-h)/2-60,`
             + `drawtext=fontfile=${FONT}:textfile=${hook}:expansion=none:fontsize=74:fontcolor=white:line_spacing=14:x=(w-text_w)/2:y=300:shadowcolor=black@0.6:shadowx=3:shadowy=3,`
             + `subtitles=${srt}:force_style='FontName=${/Inter/.test(FONT) ? 'Inter' : 'DejaVu Sans'},Bold=1,FontSize=13,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=1.2,Shadow=0,Alignment=2,MarginV=62,MarginL=20,MarginR=20'`;
         const video = join(out, `short-${n}.mp4`);
-        const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-ss', String(a), '-to', String(z), '-i', join(dir, 'video.mp4'), '-filter_complex', vf, '-map', '0:a:0', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-pix_fmt', 'yuv420p', '-r', '30', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', video]);
+        const r = spawnSync('ffmpeg', ['-v', 'error', '-y', ...(piece ? ['-i', piece.file] : ['-ss', String(a), '-to', String(z), '-i', join(dir, 'video.mp4')]), '-filter_complex', vf, '-map', '0:a:0', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-pix_fmt', 'yuv420p', '-r', '30', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', video]);
         rmSync(srt, { force: true }); rmSync(hook, { force: true });
-        if (r.status) { log(`Short ${n}: ${String(r.stderr).slice(0, 300)}`); return; }
+        if (piece) rmSync(piece.work, { recursive: true, force: true });
+        if (r.status) { log(`Short ${n}: ${String(r.stderr).slice(0, 300)}`); continue; }
         if (standalone) {
             // its own texts: the video's descriptions (sources, the AI note) in every language, "#Shorts" in the title
             for (const d of readdirSync(dir).filter((x) => /^description(-[a-zA-Z-]+)?\.txt$/.test(x))) {
@@ -79,7 +112,7 @@ export async function shorts(dir, { log = console.log } = {}) {
             for (const x of ['tags.txt', 'credits.txt']) if (existsSync(join(dir, x))) writeFileSync(join(f, x === 'credits.txt' ? 'comment.txt' : x), readFileSync(join(dir, x)));
             writeFileSync(join(f, 'plan.json'), JSON.stringify({ lang: main, category: plan.category, duration: +(z - a).toFixed(2) }));
             made.push(video);
-            return;
+            continue;
         }
         // the texts: {{VIDEO}} becomes the film's link when they are put on YouTube
         const text = (l, title, line) => [`${title} #Shorts`, line, `${label(l).film}: https://youtu.be/{{VIDEO}}`, `${label(l).tags} #Shorts`].filter(Boolean).join('\n\n') + '\n';
@@ -90,7 +123,7 @@ export async function shorts(dir, { log = console.log } = {}) {
         writeFileSync(join(f, 'comment.txt'), `${label(main).film} 👉 https://youtu.be/{{VIDEO}}\n`);
         writeFileSync(join(f, 'plan.json'), JSON.stringify({ lang: main, category: plan.category, playlist: false, duration: +(z - a).toFixed(2) }));
         made.push(video);
-    });
+    }
     log(`Shorts: ${made.length} (${made.map((m) => m.split('/').pop()).join(', ')})`);
     return made;
 }
