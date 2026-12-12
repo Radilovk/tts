@@ -164,7 +164,7 @@ const scenarioFor = (CATEGORY === 'health' ? SCENARIO + HEALTH_RULES : SCENARIO)
 // --format short: a Short of under a minute from its own script (short-script.mjs); made vertical at the
 // end (shorts.mjs). No pauses for thought, no 2.5-second ending: a Short loops, it does not fade out.
 const SHORT = opt.format === 'short';
-const { writeShort, cutShort, SHORT_MAX, SHORT_END } = await import('./short-script.mjs');
+const { writeShort, cutShort, SHORT_MAX, SHORT_END, SHORT_DIRECTION, SHORT_RULES_CUT, SHORT_VOICE } = await import('./short-script.mjs');
 const END = SHORT ? SHORT_END : TAIL;
 // (a Short is upright from the start: upright stock first, render.mjs makes it 1080×1920)
 setUpright(SHORT);
@@ -315,7 +315,7 @@ let total = sentences.length ? sentences[sentences.length - 1].start + sentences
 const sentEnd = (i) => (i + 1 < sentences.length ? sentences[i + 1].start : total);
 
 // ---------- 2a. the voice (runs while the footage is chosen) ----------
-const gemini = { model: opt.model || GEMINI_DEFAULT_MODEL, voice: opt.voice || GEMINI_DEFAULT_VOICE, style: 'custom', customStyle: closingStyle((NARRATION_STYLES[opt.style || 'clear'] || NARRATION_STYLES.clear).short[LANG === 'bg' ? 'bg' : 'en'], LANG), lang: LANG };
+const gemini = { model: opt.model || GEMINI_DEFAULT_MODEL, voice: opt.voice || GEMINI_DEFAULT_VOICE, style: 'custom', customStyle: closingStyle(SHORT && (opt.style || 'clear') === 'clear' ? SHORT_VOICE[LANG === 'bg' ? 'bg' : 'en'] : (NARRATION_STYLES[opt.style || 'clear'] || NARRATION_STYLES.clear).short[LANG === 'bg' ? 'bg' : 'en'], LANG), lang: LANG };
 const cacheDir = join(OUT, '.cache');
 mkdirSync(cacheDir, { recursive: true });
 const cache = {
@@ -445,7 +445,7 @@ async function planScenes(first, last, depth = 0) {
     // (the whole script: the director knows the arc — where the story turns, what comes back — before
     // deciding any one picture)
     const prompt = `Title: ${title}\nThe WHOLE script (read it first: the story's arc, its turns, what returns):\n${paras.join('\n').slice(0, 24000)}\n\nSentences ${first}–${last} (index, duration, text):\n${lines.join('\n')}\n\nCut sentences ${first}–${last} into scenes.`;
-    const r = await ask({ task: 'scenes', system: SCENE_SYSTEM, prompt, json: true, maxTokens: 32768, what: `сцени ${first}–${last}` });
+    const r = await ask({ task: 'scenes', system: SHORT ? SCENE_SYSTEM + SHORT_DIRECTION : SCENE_SYSTEM, prompt, json: true, maxTokens: 32768, what: `сцени ${first}–${last}` });
     for (const q of (r.json.broad || []).map(cleanQuery)) if (q.length > 1 && !broad.includes(q)) broad.push(q);
     if (r.json.genre) genres.push(String(r.json.genre).toLowerCase());
     let sc = (r.json.scenes || []).filter((s) => Number.isInteger(s.from) && Number.isInteger(s.to) && s.to >= s.from).sort((a, b) => a.from - b.from);
@@ -808,7 +808,8 @@ const forAssembly = scenes.map((s) => ({
 // what the Eye scored, for a look at any choice (and the assembly, tried again on it)
 writeFileSync(join(OUT, 'eye.json'), JSON.stringify(forAssembly.map((s, i) => ({ ...s, text: scenes[i].text, visual: scenes[i].visual,
     cands: s.cands.map((c) => ({ id: c.id, kind: c.kind, score: c.score, exact: !!c.exact, person: c.person || null, thumb: c.thumb, page: c.page, source: c.source, author: c.author || '', duration: c.duration || 0, past: c.past })) }))));
-const built = assemble(forAssembly, { sim: (a, b) => imageSim(a.thumb, b.thumb) });
+// (a Short cuts every ~3 s: short-script.mjs SHORT_RULES_CUT)
+const built = assemble(forAssembly, { sim: (a, b) => imageSim(a.thumb, b.thumb), ...(SHORT ? { rules: SHORT_RULES_CUT } : {}) });
 if (!built.shots.length) throw new Error('Не намерих нито един кадър — проверете ключовете и мрежата.');
 const shots = built.shots.map((p) => {
     const s = scenes[p.scene];

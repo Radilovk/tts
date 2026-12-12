@@ -16,17 +16,18 @@ const sec = (t) => { const [h, m, s] = t.replace(',', '.').split(':'); return +h
 const ts = (t) => { const ms = Math.max(0, Math.round(t * 1000)); const p = (n, w = 2) => String(n).padStart(w, '0'); return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`; };
 export const readSrt = (f) => readFileSync(f, 'utf8').trim().split(/\n\s*\n/).map((b) => { const l = b.split('\n'); const [a, z] = l[1].split(' --> ').map(sec); return { a, z, text: l.slice(2).join(' ') }; });
 export const wrap = (t, n) => { const out = []; let cur = ''; for (const w of String(t).split(/\s+/)) { if ((cur + ' ' + w).trim().length > n && cur) { out.push(cur); cur = w; } else cur = (cur + ' ' + w).trim(); } if (cur) out.push(cur); return out.join('\n'); };
-// a long subtitle in pieces of ≤ 7 words, timed by their share of the letters
-export const chunks = (s) => {
+// a long subtitle in pieces of ≤ n words (7; an upright Short 3, big, in the middle of the screen), timed by
+// their share of the letters
+export const chunks = (s, n = 7) => {
     const w = s.text.split(/\s+/), parts = [];
-    for (let i = 0; i < w.length; i += 7) parts.push(w.slice(i, i + 7).join(' '));
-    if (parts.length > 1 && parts.at(-1).split(' ').length < 3) { const l = parts.pop(); parts[parts.length - 1] += ' ' + l; }
+    for (let i = 0; i < w.length; i += n) parts.push(w.slice(i, i + n).join(' '));
+    if (parts.length > 1 && parts.at(-1).split(' ').length < Math.min(3, n)) { const l = parts.pop(); parts[parts.length - 1] += ' ' + l; }
     const tot = parts.reduce((a, p) => a + p.length, 0);
     let t = s.a;
     return parts.map((p) => { const d = ((s.z - s.a) * p.length) / tot; const r = { a: t, z: t + d, text: p }; t += d; return r; });
 };
 // the subtitles of [a, z], moved to start at 0
-export const window = (subs, a, z, split = false) => subs.filter((s) => s.z > a + 0.2 && s.a < z - 0.2).flatMap((s) => (split ? chunks(s) : [s]))
+export const window = (subs, a, z, split = false, n = 7) => subs.filter((s) => s.z > a + 0.2 && s.a < z - 0.2).flatMap((s) => (split ? chunks(s, n) : [s]))
     .map((s, i) => `${i + 1}\n${ts(Math.max(0, s.a - a))} --> ${ts(Math.min(z, s.z) - a)}\n${s.text}\n`).join('\n');
 const FONT = ['/usr/share/fonts/opentype/inter/Inter-Black.otf', '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'].find(existsSync);
 
@@ -87,12 +88,14 @@ export async function shorts(dir, { log = console.log } = {}) {
         const f = join(out, `short-${n}`);
         mkdirSync(f, { recursive: true });
         // the picture
-        const srt = join(f, 'burn.srt'); writeFileSync(srt, window(subs, a, z, true));
-        const hook = join(f, 'hook.txt'); writeFileSync(hook, wrap(sh.hook?.main || sh.title?.main || '', 24));
         // an upright video (a Short of its own) keeps its full frame: only the title on top and the subtitles
         const isUpright = !!piece || standalone && /^1080,1920/.test(String(spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', join(dir, 'video.mp4')]).stdout));
-        const vf = isUpright ? `[0:v]drawtext=fontfile=${FONT}:textfile=${hook}:expansion=none:fontsize=74:fontcolor=white:line_spacing=14:x=(w-text_w)/2:y=300:box=1:boxcolor=black@0.35:boxborderw=24:shadowcolor=black@0.6:shadowx=3:shadowy=3,`
-            + `subtitles=${srt}:force_style='FontName=${/Inter/.test(FONT) ? 'Inter' : 'DejaVu Sans'},Bold=1,FontSize=13,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=1.6,Shadow=0,Alignment=2,MarginV=62,MarginL=20,MarginR=20'`
+        const hook = join(f, 'hook.txt'); writeFileSync(hook, wrap(sh.hook?.main || sh.title?.main || '', isUpright ? 19 : 24));
+        // (upright: the words in threes, big, thick outline, above YouTube's buttons — the Shorts way of reading)
+        const srt = join(f, 'burn.srt'); writeFileSync(srt, window(subs, a, z, true, isUpright ? 3 : 7));
+        // (upright: the hook only for the first 3.5 s — it grabs, then the frame and the spoken words carry it)
+        const vf = isUpright ? `[0:v]drawtext=fontfile=${FONT}:textfile=${hook}:expansion=none:fontsize=80:fontcolor=white:line_spacing=14:x=(w-text_w)/2:y=300:box=1:boxcolor=black@0.55:boxborderw=26:shadowcolor=black@0.6:shadowx=3:shadowy=3:enable='lt(t,3.5)',`
+            + `subtitles=${srt}:force_style='FontName=${/Inter/.test(FONT) ? 'Inter' : 'DejaVu Sans'},Bold=1,FontSize=17,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2.6,Shadow=1,Alignment=2,MarginV=105,MarginL=18,MarginR=18'`
             : `[0:v]split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=30,eq=brightness=-0.18[bg];[b]scale=1080:-2[fg];[bg][fg]overlay=0:(H-h)/2-60,`
             + `drawtext=fontfile=${FONT}:textfile=${hook}:expansion=none:fontsize=74:fontcolor=white:line_spacing=14:x=(w-text_w)/2:y=300:shadowcolor=black@0.6:shadowx=3:shadowy=3,`
             + `subtitles=${srt}:force_style='FontName=${/Inter/.test(FONT) ? 'Inter' : 'DejaVu Sans'},Bold=1,FontSize=13,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=1.2,Shadow=0,Alignment=2,MarginV=62,MarginL=20,MarginR=20'`;

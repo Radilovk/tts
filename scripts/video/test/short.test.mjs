@@ -33,3 +33,13 @@ test('a Short cut from a film: its shots from the window, moved to 0, the last o
     assert.equal(plan.sentences.length, 2);
     assert.match(plan.shots[0].assets[0].url, /_large\.mp4$/);
 });
+
+test('an upright Short reads its words in threes; its voice line fits the style limit', async () => {
+    const { chunks } = await import('../shorts.mjs');
+    const c = chunks({ a: 0, z: 4, text: 'едно две три четири пет шест седем' }, 3);
+    assert.deepEqual(c.map((x) => x.text), ['едно две три', 'четири пет шест седем']);
+    assert.ok(Math.abs(c.at(-1).z - 4) < 1e-9);
+    const { SHORT_VOICE, SHORT_RULES_CUT } = await import('../short-script.mjs');
+    for (const l of Object.values(SHORT_VOICE)) assert.ok(l.length <= 110);
+    assert.ok(SHORT_RULES_CUT.maxClip < 5 && SHORT_RULES_CUT.maxPhoto <= 3);
+});
