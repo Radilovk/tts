@@ -25,6 +25,7 @@ on:
       max_chars: { description: 'Само първите N знака (0 = целия текст)', required: false, default: '4000' }
       burn_subtitles: { description: 'Субтитри в картината', type: boolean, default: false }
       mode: { description: 'fast — бързо, 1080p, кадри по смисъл (моделът гледа само несигурните); quality — бавно, всеки кадър проверен', required: false, default: 'fast' }
+      format: { description: 'film — филм; short — Short под минута, вертикален', type: choice, options: [film, short], default: film }
       lang: { description: 'Основен език на видеото: en (сценарият се пише на български и се превежда) или bg', required: false, default: 'en' }
       languages: { description: 'Наш дублаж: езици през запетая — празно = само български писта при en (другите езици ги прави YouTube)', required: false, default: '' }
       queue: { description: 'Само заявките от приложението', type: boolean, default: false }
@@ -72,6 +73,7 @@ jobs:
           IN_MODE: ${{ inputs.mode }}
           IN_LANGS: ${{ inputs.languages }}
           IN_LANG: ${{ inputs.lang }}
+          IN_FORMAT: ${{ inputs.format }}
           IN_QUEUE: ${{ inputs.queue }}
           IN_YOUTUBE: ${{ inputs.youtube }}
           EVENT: ${{ github.event_name }}
@@ -90,7 +92,7 @@ jobs:
               const e = process.env;
               require("fs").writeFileSync("req/manual.json", JSON.stringify({ topic: e.IN_TOPIC, text: e.IN_TEXT, title: e.IN_TITLE,
                 voice: e.IN_VOICE, style: e.IN_STYLE, max_chars: Number(e.IN_MAX) || 0, burn_subtitles: e.IN_SUBS === "true", mode: e.IN_MODE || "fast",
-                languages: String(e.IN_LANGS || "").split(",").map((x) => x.trim()).filter((x) => /^[a-z]{2}$/.test(x)), lang: e.IN_LANG || "en", youtube: e.IN_YOUTUBE || "off" }));'
+                languages: String(e.IN_LANGS || "").split(",").map((x) => x.trim()).filter((x) => /^[a-z]{2}$/.test(x)), lang: e.IN_LANG || "en", youtube: e.IN_YOUTUBE || "off", format: e.IN_FORMAT === "short" ? "short" : "film" }));'
             echo req/manual.json > req/list.txt
           fi
           cat req/list.txt
