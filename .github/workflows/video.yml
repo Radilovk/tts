@@ -254,6 +254,22 @@ jobs:
         with:
           path: entity-store
           key: entity-store-${{ github.run_id }}
+      # (kept BEFORE the rules: a paid plan is never lost — after a fix, "Try again" checks it
+      # again with the new code and pays nothing)
+      - name: Finished plan (keep for a retry)
+        if: steps.resume.outputs.key != '' && steps.oldplan.outputs.cache-hit != 'true' && hashFiles('out/plan/plan.json') != ''
+        run: |
+          mkdir -p resume-plan
+          for x in plan.json voice.wav captions.srt scenes.json cost.json shards.txt own; do [ -e "out/plan/$x" ] && cp -r "out/plan/$x" resume-plan/; done
+          ls resume-plan
+      - name: Finished plan (save)
+        if: steps.resume.outputs.key != '' && steps.oldplan.outputs.cache-hit != 'true' && hashFiles('out/plan/plan.json') != ''
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: resume-plan
+          key: video-plan-${{ steps.resume.outputs.key }}
+
       # The owner's rules on the plan (a name only over that person's picture, no picture twice, ≤15 %
       # from earlier films, every pause with its picture effect): an error stops the film here, before
       # any rendering (scripts/video/check-plan.mjs)
@@ -294,20 +310,6 @@ jobs:
           echo "n=$n" >> "$GITHUB_OUTPUT"
           echo "list=$(node -e "console.log(JSON.stringify([...Array(Number(process.argv[1])).keys()]))" "$n")" >> "$GITHUB_OUTPUT"
           echo "Рендиране на $n машини"
-
-      - name: Finished plan (keep for a retry)
-        if: steps.resume.outputs.key != '' && steps.stage.outputs.video == 'true' && steps.oldplan.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p resume-plan
-          for x in plan.json voice.wav captions.srt scenes.json cost.json shards.txt own; do [ -e "out/plan/$x" ] && cp -r "out/plan/$x" resume-plan/; done
-          ls resume-plan
-      - name: Finished plan (save)
-        if: steps.resume.outputs.key != '' && steps.stage.outputs.video == 'true' && steps.oldplan.outputs.cache-hit != 'true'
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: resume-plan
-          key: video-plan-${{ steps.resume.outputs.key }}
 
       - uses: actions/upload-artifact@v4
         if: steps.req.outputs.count != '0' && steps.stage.outputs.video == 'true'
