@@ -26,7 +26,8 @@ export function fakeAnswer({ task, system = '', prompt = '', parts = null }) {
     if (/must not show ANY person/.test(system)) return { free: [1, 2] };
     if (/critic of a documentary/.test(system)) {
         const ns = [...all.matchAll(/\n(\d+)(?: \(KEY\))? —/g)].map((x) => Number(x[1]));
-        return { scores: ns.map((n) => ({ n, score: n % 9 === 0 ? 4 : 7, why: n % 9 === 0 ? 'fake: weak' : '' })) };
+        const k = Number(process.env.FAKE_WEAK_EVERY) || 9;   // (a smaller k: more weak shots, to try the mending)
+        return { scores: ns.map((n) => ({ n, score: n % k === 0 ? 4 : 7, why: n % k === 0 ? 'fake: weak' : '' })) };
     }
     // the Eye: every candidate of every scene scored; every third scene finds nothing at first
     const letters = [...new Set([...all.matchAll(/\nScene ([A-H]) —/g)].map((x) => x[1]))];

@@ -14,8 +14,8 @@ import { assetKey } from './edit.mjs';
 
 const FPS = 25;
 // the bar a film must pass (the critic's scores 0–10): its average, and the share of weak shots (≤ 4)
-// (avg, low: a warning; stopAvg, stopLow: the film stops — clearly bad)
-export const QUALITY = { avg: 6, low: 0.1, stopAvg: 5.5, stopLow: 0.25 };
+// (a warning only: the critic mends its weak shots itself, make-video.mjs mend)
+export const QUALITY = { avg: 6, low: 0.1 };
 const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 export function checkPlan({ plan = null, scenes = null, history = null }) {
@@ -119,8 +119,10 @@ export function checkPlan({ plan = null, scenes = null, history = null }) {
         const q = plan.quality;
         // (a measure, not a stop: the critic agrees little with the Eye, and a stop came after the film
         // was paid for — every recent film had 15–18 % weak shots. It stops only a clearly bad film.)
-        const bad = (q.avg != null && q.avg < QUALITY.stopAvg) || (q.judged && q.low / q.judged > QUALITY.stopLow);
-        const say = bad ? err : warn;
+        // Never a stop any more: it came after the film was paid for, and "Try again" could not change
+        // the verdict (the same plan, or a new paid one as weak). The critic now mends its weak shots
+        // itself (make-video.mjs mend); what is left is reported.
+        const say = warn;
         if (q.avg != null && q.avg < QUALITY.avg) say(null, `критикът: средно ${q.avg} от 10 (прагът е ${QUALITY.avg})`);
         if (q.judged && q.low / q.judged > QUALITY.low) say(null, `критикът: ${q.low} слаби кадъра от ${q.judged} (над ${Math.round(QUALITY.low * 100)} %)`);
         if (q.avg == null) warn(null, 'критикът не даде оценка');

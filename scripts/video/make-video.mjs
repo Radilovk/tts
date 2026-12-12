@@ -856,9 +856,9 @@ const shots = built.shots.map((p) => {
 }
 // ---------- THE CRITIC: the whole film, shot by shot in its order, judged as a viewer sees it ----------
 // The Eye judged each picture for its own line; the critic sees them one after another with the story:
-// a picture that repeats the one before, breaks the mood, or says nothing at a strong moment. It only
-// measures (it changes nothing): the film's quality (plan.quality; check-plan.mjs stops a film below
-// the bar, video/CONCEPT.md).
+// a picture that repeats the one before, breaks the mood, or says nothing at a strong moment. Its
+// scores are the film's quality (plan.quality); its weak shots are then mended (mend, below) and what
+// is left is reported by check-plan.mjs — never a stop.
 const CRITIC = `You are the critic of a documentary before it is released. You see its shots in order, each with the line the narrator says over it. Score every shot 0–10 for how well the picture serves the film AT THAT MOMENT: it shows the meaning of the line (not a keyword in it), it fits the story's mood, it is not a near repeat of the shot before, and a strong moment (marked KEY: the opening, a line before a pause, the end) has a strong, telling image. 8+ a viewer feels it is exactly right; 6–7 good; 5 weak but acceptable; 4 or less a viewer would find it random, wrong or repetitive. Be strict and honest — the film is not released below the bar. Return only JSON: {"scores": [{"n": <shot number>, "score": <0-10>, "why": "<short, only when ≤ 5>"}]}`;
 async function critic() {
     const t = Date.now();
@@ -886,11 +886,56 @@ async function critic() {
     const avg = sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : null;
     const low = sc.filter((x) => x <= 4).length;
     quality = { avg: avg == null ? null : Math.round(avg * 10) / 10, low, judged: sc.length, shots: shots.length };
-    log(`Критик (само мярка): средно ${quality.avg ?? '—'} от 10, слаби (≤ 4) ${low} от ${sc.length} (${Math.round((Date.now() - t) / 1000)} с)`);
+    log(`Критик: средно ${quality.avg ?? '—'} от 10, слаби (≤ 4) ${low} от ${sc.length} (${Math.round((Date.now() - t) / 1000)} с)`);
     for (const sh of shots) if (sh.critic <= 4) log(`  слаб ${Math.floor(sh.start / 60)}:${String(Math.floor(sh.start % 60)).padStart(2, '0')} (${sh.critic}): ${sh.criticWhy}`);
+}
+// The critic's weak shots (≤ 4) are mended, not just counted: each has up to two stand-ins the Eye
+// approved for the same scene (assemble.mjs); the critic scores them in one more request, and a
+// stand-in that scores higher takes the shot's place.
+async function mend() {
+    const usedNow = new Set(shots.map((sh) => sh.assets[0]).map(assetKey).filter(Boolean));
+    const lineOf = (sh) => sentences.filter((x) => x.start < sh.end - 0.05 && sentEnd(sentences.indexOf(x)) > sh.start + 0.05).map((x) => x.text).join(' ').slice(0, 260);
+    const tries = [];
+    for (const sh of shots) {
+        if (!(sh.critic <= 4) || sh.assets[0].exact || sh.label) continue;
+        sh.assets.slice(1).filter((a) => a.thumb && a.kind !== 'card' && !usedNow.has(assetKey(a))).slice(0, 2)
+            .forEach((a) => tries.push({ sh, a }));
+    }
+    if (!tries.length) return 0;
+    const t = Date.now();
+    const parts = [{ text: `Film: "${title}" (${LANG_NAME}, ${GENRE}). These are candidate pictures for single shots of the film; each is numbered and shown with the line the narrator says over it. Score each candidate exactly as you would that shot.` }];
+    const shown = [];
+    for (const x of tries) {
+        const th = await thumbOf(x.a.thumb);
+        if (!th) continue;
+        shown.push(x);
+        parts.push({ text: `\n${shown.length} — ${(x.sh.end - x.sh.start).toFixed(0)} s, ${x.a.kind}: "${lineOf(x.sh)}"` }, { inline_data: { mime_type: th.mime, data: th.data } });
+    }
+    if (!shown.length) return 0;
+    let j = null;
+    try { j = (await ask({ task: 'look', system: CRITIC, parts, json: true, maxTokens: 2048, what: `критик: заместници (${shown.length})` })).json; }
+    catch (e) { log(`  критик (заместници): ${e.message}`); return 0; }
+    for (const s of Array.isArray(j?.scores) ? j.scores : []) { const x = shown[Number(s.n) - 1]; if (x && Number.isFinite(Number(s.score))) x.score = Number(s.score); }
+    let n = 0;
+    for (const sh of new Set(shown.map((x) => x.sh))) {
+        const best = shown.filter((x) => x.sh === sh && x.score > sh.critic && !usedNow.has(assetKey(x.a))).sort((a, b) => b.score - a.score)[0];
+        if (!best) continue;
+        const was = sh.critic;
+        usedNow.delete(assetKey(sh.assets[0])); usedNow.add(assetKey(best.a));
+        sh.assets = [best.a, ...sh.assets.filter((a) => a !== best.a)];
+        sh.critic = best.score; sh.criticWhy = '';
+        log(`  сменен ${Math.floor(sh.start / 60)}:${String(Math.floor(sh.start % 60)).padStart(2, '0')}: ${was} → ${best.score}`);
+        n++;
+    }
+    const sc = shots.map((sh) => sh.critic).filter((x) => Number.isFinite(x));
+    const avg = sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : null;
+    quality = { ...quality, avg: avg == null ? null : Math.round(avg * 10) / 10, low: sc.filter((x) => x <= 4).length, mended: n };
+    log(`Критик: сменени ${n} от ${new Set(shown.map((x) => x.sh)).size} слаби кадъра → средно ${quality.avg ?? '—'}, слаби ${quality.low} (${Math.round((Date.now() - t) / 1000)} с)`);
+    return n;
 }
 let quality = null;
 await critic();
+await mend();
 
 // this film's stock pictures join the history (not for a footage check: nothing is published)
 if (HISTORY_FILE && opt.stage !== 'footage') {

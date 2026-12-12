@@ -187,7 +187,8 @@ test('the quality bar: only approved pictures, and the critic\'s verdict', () =>
     const unseen = structuredClone(base);
     unseen.shots[1].assets[0].ok = false;
     assert.ok(checkPlan({ plan: { ...unseen, quality: { avg: 7, low: 0, judged: 3 } } }).errors.some((e) => /не е одобрил/.test(e)));
-    // below the bar: the film is not made
-    assert.ok(checkPlan({ plan: { ...base, quality: { avg: 5.2, low: 0, judged: 3 } } }).errors.some((e) => /средно 5.2/.test(e)));
-    assert.ok(checkPlan({ plan: { ...base, quality: { avg: 6.5, low: 1, judged: 3 } } }).errors.some((e) => /слаби/.test(e)));
+    // below the bar: reported, never a stop (the critic mends its weak shots before this)
+    const low = checkPlan({ plan: { ...base, quality: { avg: 5.2, low: 2, judged: 3 } } });
+    assert.deepEqual(low.errors, []);
+    assert.ok(low.warnings.some((e) => /средно 5.2/.test(e)) && low.warnings.some((e) => /слаби/.test(e)));
 });
