@@ -416,7 +416,9 @@ export async function renderShard(dir, k, n) {
                     if (await junk(f, seg, shot.visual || '')) { log(`  отхвърлен (лого/надпис): ${a.page}`); continue; }
                     shot.shown = seg;
                     if (at != null) moved++;
-                } else if (!a.exact && hasText(f)) { log(`  отхвърлена снимка (надписи): ${a.page}`); continue; }
+                // (text in a photo is refused — unless the Eye scored it strong for its own line: a food label
+                // for "the calories on the label" IS the picture; refusing it held the shot before for 5 s)
+                } else if (!a.exact && (a.score ?? 0) < 7 && hasText(f)) { log(`  отхвърлена снимка (надписи): ${a.page}`); continue; }
                 // (the words name what the planned picture shows: a stand-in picture gets none)
                 await renderShot(a, f, out, shot.frames, shot.index, shot.dipIn, shot.dipOut, at, a.exact ? shot.label : null, { beat: shot.beat, lead: shot.lead, end: shot.endFade });
                 files[j] = out;
