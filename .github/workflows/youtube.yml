@@ -14,6 +14,7 @@ name: YouTube
 #   meta <folder in the repo> <videoId|latest> — the same from a folder in the repository (video/published/…)
 #   comment <videoId|latest> --file <folder>/pinned.txt — a comment from the channel (pin it by hand)
 #   upload-run <run id of "Make video"> [--privacy …] [--publish-at …] [--lang en]
+#   upload <folder in the repo> [--privacy …] [--publish-at …] — a folder with video.mp4, description*.txt, plan.json
 #   delete <videoId> --yes
 # args: plain words separated by spaces, or a JSON array for text with spaces: ["Ux…", "--title", "A title"]
 
