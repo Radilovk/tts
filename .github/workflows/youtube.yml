@@ -23,7 +23,7 @@ on:
       command:
         description: 'Команда'
         type: choice
-        options: [whoami, channel, channel-apply, meta-run, meta-shorts-run, meta, meta-shorts, comment, languages, list, stats, report, comments, reply, update, upload-run, delete]
+        options: [whoami, upload, channel, channel-apply, meta-run, meta-shorts-run, meta, meta-shorts, comment, languages, list, stats, report, comments, reply, update, upload-run, delete]
         default: whoami
       args: { description: 'Аргументи (думи с интервал или JSON масив)', required: false, default: '' }
   # the channel settings (video/youtube-channel.json) are applied whenever they change
