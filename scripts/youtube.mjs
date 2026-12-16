@@ -117,7 +117,15 @@ export async function list(n = 20) {
 
 // ---------- upload ----------
 const titleOf = (s) => String(s).split('\n')[0].replace(/[<>]/g, '').trim().slice(0, 100);
-const descOf = (s) => String(s).replace(/[<>]/g, '').slice(0, 5000);
+// No links: the channel may not post them yet (Studio marks the description red and it does not save) —
+// a source is named by its author, title and licence, which the licences accept; a DOI stays as text
+// ("doi 10.3390/…"), so it can still be found. (Set YT_LINKS=1 once the channel may post links.)
+const unlink = (s) => (process.env.YT_LINKS === '1' ? s : s
+    .replace(/https?:\/\/(?:dx\.)?doi\.org\/(\S+)/g, 'doi $1')
+    .replace(/\s*[:—–-]?\s*https?:\/\/\S+/g, '')
+    .replace(/\bwww\.\S+/g, '')
+    .replace(/[ \t]+$/gm, ''));
+const descOf = (s) => unlink(String(s).replace(/[<>]/g, '')).slice(0, 5000);
 // a description file: the first line is the title, the rest (after a blank line) the description
 const bodyOf = (s) => { const t = String(s); const m = t.match(/^[^\n]*\n\s*\n([\s\S]*)$/); return descOf((m ? m[1] : t).trim()); };
 
@@ -259,12 +267,12 @@ export async function comments(videoId, n = 20) {
 // A top-level comment from the channel (to pin it by hand: YouTube has no API for pinning)
 export async function comment(videoId, text) {
     if (!videoId || videoId === 'latest') videoId = await latestId();
-    const r = await call('POST', `${API}/commentThreads?${q({ part: 'snippet' })}`, { json: { snippet: { videoId, topLevelComment: { snippet: { textOriginal: text } } } } });
+    const r = await call('POST', `${API}/commentThreads?${q({ part: 'snippet' })}`, { json: { snippet: { videoId, topLevelComment: { snippet: { textOriginal: unlink(String(text)) } } } } });
     log(`Коментар ${r.id} под ${videoId} — закрепете го от приложението (⋮ → Закрепване).`);
 }
 
 export async function reply(parentId, text) {
-    const r = await call('POST', `${API}/comments?${q({ part: 'snippet' })}`, { json: { snippet: { parentId, textOriginal: text } } });
+    const r = await call('POST', `${API}/comments?${q({ part: 'snippet' })}`, { json: { snippet: { parentId, textOriginal: unlink(String(text)) } } });
     log(`Отговор: ${r.id}`);
 }
 

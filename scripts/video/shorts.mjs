@@ -90,11 +90,19 @@ export async function shorts(dir, { log = console.log } = {}) {
         // the picture
         // an upright video (a Short of its own) keeps its full frame: only the title on top and the subtitles
         const isUpright = !!piece || standalone && /^1080,1920/.test(String(spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', join(dir, 'video.mp4')]).stdout));
-        const hook = join(f, 'hook.txt'); writeFileSync(hook, wrap(sh.hook?.main || sh.title?.main || '', isUpright ? 19 : 24));
+        const hookText = sh.hook?.main || sh.title?.main || '';
+        const hook = join(f, 'hook.txt'); writeFileSync(hook, isUpright ? wrap(hookText.toUpperCase(), 13) : wrap(hookText, 24));
         // (upright: the words in threes, big, thick outline, above YouTube's buttons — the Shorts way of reading)
         const srt = join(f, 'burn.srt'); writeFileSync(srt, window(subs, a, z, true, isUpright ? 3 : 7));
-        // (upright: the hook only for the first 3.5 s — it grabs, then the frame and the spoken words carry it)
-        const vf = isUpright ? `[0:v]drawtext=fontfile=${FONT}:textfile=${hook}:expansion=none:fontsize=80:fontcolor=white:line_spacing=14:x=(w-text_w)/2:y=300:box=1:boxcolor=black@0.55:boxborderw=26:shadowcolor=black@0.6:shadowx=3:shadowy=3:enable='lt(t,3.5)',`
+        // (upright: the hook is the poster of the first 2.8 s — huge, in capitals, in the middle of a darkened
+        // first picture: the frame a viewer sees in the feed before deciding to stay; then the picture and
+        // the spoken words carry it)
+        // (each line its own drawtext, so every line is centred)
+        const poster = isUpright ? wrap(hookText.toUpperCase(), 12).split('\n').map((l, k, all) => {
+            const lf = join(f, `hook-${k}.txt`); writeFileSync(lf, l);
+            return `drawtext=fontfile=${FONT}:textfile=${lf}:expansion=none:fontsize=118:fontcolor=0xFFE600:borderw=10:bordercolor=black:x=(w-text_w)/2:y=${Math.round(1920 / 2 - 330 - (all.length * 135) / 2 + k * 135)}:enable='lt(t,2.8)'`;
+        }).join(',') : '';
+        const vf = isUpright ? `[0:v]drawbox=x=0:y=0:w=iw:h=ih:color=black@0.55:t=fill:enable='lt(t,2.8)',${poster},`
             + `subtitles=${srt}:force_style='FontName=${/Inter/.test(FONT) ? 'Inter' : 'DejaVu Sans'},Bold=1,FontSize=17,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2.6,Shadow=1,Alignment=2,MarginV=105,MarginL=18,MarginR=18'`
             : `[0:v]split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=30,eq=brightness=-0.18[bg];[b]scale=1080:-2[fg];[bg][fg]overlay=0:(H-h)/2-60,`
             + `drawtext=fontfile=${FONT}:textfile=${hook}:expansion=none:fontsize=74:fontcolor=white:line_spacing=14:x=(w-text_w)/2:y=300:shadowcolor=black@0.6:shadowx=3:shadowy=3,`
@@ -102,6 +110,7 @@ export async function shorts(dir, { log = console.log } = {}) {
         const video = join(out, `short-${n}.mp4`);
         const r = spawnSync('ffmpeg', ['-v', 'error', '-y', ...(piece ? ['-i', piece.file] : ['-ss', String(a), '-to', String(z), '-i', join(dir, 'video.mp4')]), '-filter_complex', vf, '-map', '0:a:0', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-pix_fmt', 'yuv420p', '-r', '30', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', video]);
         rmSync(srt, { force: true }); rmSync(hook, { force: true });
+        for (const x of readdirSync(f).filter((x) => /^hook-\d+\.txt$/.test(x))) rmSync(join(f, x), { force: true });
         if (piece) rmSync(piece.work, { recursive: true, force: true });
         if (r.status) { log(`Short ${n}: ${String(r.stderr).slice(0, 300)}`); continue; }
         if (standalone) {
