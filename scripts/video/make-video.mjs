@@ -460,7 +460,10 @@ async function planScenes(first, last, depth = 0) {
         const queries = [...new Set((s.queries || []).map(cleanQuery).filter((q) => q.length > 1))].slice(0, 3);
         const subject = s.subject && typeof s.subject === 'object' && String(s.subject.name || '').trim() && SUBJECT_TYPES.test(String(s.subject.type || '').toLowerCase())
             ? { name: String(s.subject.name).trim().slice(0, 100), hint: String(s.subject.hint || '').slice(0, 100), type: String(s.subject.type || 'other').toLowerCase(), label: String(s.subject.label || '').trim().slice(0, 60), role: String(s.subject.role || '').trim().slice(0, 60) } : null;
-        out.push({ ...s, from, to, queries, subject, kind: s.kind === 'photo' ? 'photo' : 'video' });
+        // (a Short shows what the line is about, not where it happened: a university, a city or a
+        // journal behind a study is no picture for "they tested seven trackers" — SHORT_DIRECTION)
+        const shortOff = SHORT && subject && /^(place|building|organisation|organization|event)$/.test(subject.type);
+        out.push({ ...s, from, to, queries, subject: shortOff ? null : subject, kind: s.kind === 'photo' ? 'photo' : 'video' });
         next = to + 1;
         if (next > last) break;
     }
@@ -544,7 +547,8 @@ async function rank(s, list) {
     }).filter((c) => c.clip == null || c.clip >= CLIP_OK).sort((a, b) => (b.clip ?? 0) - (a.clip ?? 0)).map(({ data, thumbUrl, ...c }) => c);
 }
 // a scene's own search (stock clips; for a still subject also the archives' photos): 4, clips first
-const OWN = 6;
+// (a Short cuts every ~3 s: more pictures a scene, so each cut has its own and the critic has stand-ins)
+const OWN = SHORT ? 9 : 6;
 async function ownCandidates(s) {
     const fk = { ...keys, stockOnly: true };
     const q = s.queries[0] || s.visual;

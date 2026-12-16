@@ -30,8 +30,10 @@ THIS IS A VERTICAL SHORT (under a minute, phone screen), not a calm documentary.
 - The FIRST scene is the most striking, physical image of the whole Short (a face, a body, a hand doing the thing, the substance itself) — never a landscape or an establishing shot.
 - Prefer close, intense, moving pictures: faces with emotion, hands, bodies, the object itself filling the frame, motion and contrast. Avoid wide calm views, generic offices, people smiling at laptops, abstract graphics.
 - Each scene's visual must hit the CONCRETE thing the line says (the cigarette, the artery, the scale, the plate), so the eye understands without the sound.
+- Show WHAT the line is about, never WHERE it happened: for "Stanford tested seven fitness trackers" the picture is fitness trackers on wrists, not the campus; for "scientists measured almonds" it is almonds. No "subject" for a university, city, journal, company or event behind a study; a subject only for the thing itself (a product, a substance, an organ, a person).
+- Never the same object in two scenes in a row (not three bathroom scales): every scene a different concrete image and different queries — this overrides "reuse the same terms".
 - Scenes may be short (one sentence each, even 2–4 s); the film will cut inside a scene every ~3 s, so ask for subjects that have several different clips in a library.`;
-export const SHORT_RULES_CUT = { maxPhoto: 3, maxClip: 3.5, minShot: 1.6 };
+export const SHORT_RULES_CUT = { maxPhoto: 3, maxClip: 3.5, minShot: 1.6, alike: 0.72 };   // (alike: two pictures closer than this are a repeat)
 // (a style line goes into the voice prompt cut at 160 characters with the closing rule: edit.mjs closingStyle)
 export const SHORT_VOICE = {
     bg: 'напрегнат документален глас на кратко видео: бързо темпо, твърд удар върху числата и контрастите',

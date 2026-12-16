@@ -25,7 +25,9 @@ const W = 1920, H = 1080;
 // wide one whose middle is cut out) — a 1080p wide clip would be blown up almost twice
 let UPRIGHT = false;
 export function setUpright(on) { UPRIGHT = !!on; }
-const fills = (x) => (UPRIGHT ? x.height >= W && x.width >= H : x.width >= W && x.height >= H && x.width >= x.height);
+// (upright: a clip at least 1440 tall — a 1440p or 4K wide clip cropped to the middle is still sharp enough
+// in motion; asking for full 1920 left a Short with 4 clips of 24 shots)
+const fills = (x) => (UPRIGHT ? x.height >= 1440 && x.width >= x.height * 9 / 16 : x.width >= W && x.height >= H && x.width >= x.height);
 
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 // Wikimedia answers 429 to bursts: its requests go one at a time, ~0.4 s apart; a 429 slows
