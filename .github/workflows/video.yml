@@ -313,8 +313,9 @@ jobs:
           echo "list=$(node -e "console.log(JSON.stringify([...Array(Number(process.argv[1])).keys()]))" "$n")" >> "$GITHUB_OUTPUT"
           echo "Рендиране на $n машини"
 
+      # (kept even when the rules stop the film: a paid plan is never lost — it can be rendered after a fix)
       - uses: actions/upload-artifact@v4
-        if: steps.req.outputs.count != '0' && steps.stage.outputs.video == 'true'
+        if: always() && steps.req.outputs.count != '0' && hashFiles('out/plan/plan.json') != ''
         with:
           name: plan
           path: |

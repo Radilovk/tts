@@ -98,7 +98,10 @@ export function checkPlan({ plan = null, scenes = null, history = null }) {
         const stock = shots.filter((s) => first(s) && !first(s).exact && first(s).kind !== 'card');
         const n = stock.filter((s) => past.has(assetKey(first(s)))).length;
         const share = n / Math.max(1, stock.length);
-        (share > 0.2 ? err : share > 0.15 ? warn : () => {})(null, `${n} от ${stock.length} стокови кадъра (${Math.round(share * 100)} %) са от предишни видеа`);
+        // (a warning, never a stop: the assembly already keeps to ~15 % where a new picture exists
+        // (edit.mjs noRepeat), and a stop here came after the film was paid for — a remake of a topic
+        // met its own first version's pictures and lost a paid plan)
+        if (share > 0.15) warn(null, `${n} от ${stock.length} стокови кадъра (${Math.round(share * 100)} %) са от предишни видеа`);
     }
 
     // 6. the rhythm: never three stills in a row; dark cards are rare
