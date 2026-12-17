@@ -15,6 +15,7 @@ name: YouTube
 #   comment <videoId|latest> --file <folder>/pinned.txt — a comment from the channel (pin it by hand)
 #   upload-run <run id of "Make video"> [--privacy …] [--publish-at …] [--lang en]
 #   upload <folder in the repo> [--privacy …] [--publish-at …] — a folder with video.mp4, description*.txt, plan.json
+#   thumbnail <videoId> <image in the repo> — a custom thumbnail (needs the phone-verified channel)
 #   delete <videoId> --yes
 # args: plain words separated by spaces, or a JSON array for text with spaces: ["Ux…", "--title", "A title"]
 
@@ -24,7 +25,7 @@ on:
       command:
         description: 'Команда'
         type: choice
-        options: [whoami, upload, channel, channel-apply, meta-run, meta-shorts-run, meta, meta-shorts, comment, languages, list, stats, report, comments, reply, update, upload-run, delete]
+        options: [whoami, upload, thumbnail, channel, channel-apply, meta-run, meta-shorts-run, meta, meta-shorts, comment, languages, list, stats, report, comments, reply, update, upload-run, delete]
         default: whoami
       args: { description: 'Аргументи (думи с интервал или JSON масив)', required: false, default: '' }
   # the channel settings (video/youtube-channel.json) are applied whenever they change
