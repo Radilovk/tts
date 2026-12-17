@@ -1,5 +1,6 @@
 // The publishing package of a video — what makes it interactive on YouTube, made from the final
-// narration with its real times (one cheap Flash request):
+// narration with its real times (one Hydrogen request: the titles are the most read text of a video,
+// and Flash wrote generic ones twice — about 0.04 $ a film):
 //   chapters      — timed by the episode's dramaturgy (YouTube reads them from the description:
 //                   the first at 0:00, at least three, each at least 10 s)
 //   titles        — three, for YouTube's A/B test of titles; thumbs — three short thumbnail texts
@@ -17,16 +18,20 @@ const NAMES = { en: 'English', bg: 'Bulgarian', de: 'German', es: 'Spanish', fr:
 
 const SYSTEM = (lang) => `You are the YouTube producer of a documentary science channel whose signature is taking oversimplified beliefs apart (a common belief is built up, collapses, and is rebuilt on a deeper mechanism; the episode ends with a sharp question, a share prompt and a vote on the next topic). From the narration with its sentence numbers and start times, prepare the publishing package. Write every text in ${NAMES[lang] || lang} ("main") and in Bulgarian ("bg"). The goal is to GRAB attention, not to inform evenly: shocking, provocative, a strong curiosity gap ("what they don't want you to know", "what they hide", the most alarming real number of the film). Every claim must stand on a fact the video itself says — loud, never invented. No medical advice, no emojis.
 - chapters: 5–8, following the episode's turns (the trap of the obvious, the breaking point, the collapse, the deeper mechanism, the provocation, the finale). Each starts at a sentence: give its number. The first chapter starts at sentence 0. Titles 2–6 words, intriguing but honest.
-- titles: 3 genuinely different, attention-grabbing video titles for an A/B test (≤ 55 characters — a phone shows ~45; the first is the one published): a hidden-truth title ("The Truth About X: What They Don't Want You to Know"), a shock-number title (the film's most alarming figure), a dare/paradox title. The searchable name of the subject in each. Loud and high-stakes (a lie, a danger, a hidden cost, what it does to your body) but specific to THIS film — never a generic template ("The Truth About X: What They Hide" with nothing of the film in it); a strong example: "The Calorie Lie That Wrecks Your Metabolism". Every number keeps exactly the meaning it has in the script (a 500-calorie slower metabolism is not "counting fails by 500 calories"), and no title claims what the film does not show.
-- thumbs: 3 thumbnail texts, 2–4 words each, shocking and readable at a glance (a big alarming number or a blunt accusation the film supports).
-- pinned: the pinned comment — the sharp question of the finale in one or two sentences, then "Next:" and three concrete candidate topics (beliefs to take apart) as a short list.
+- titles: 3 genuinely different titles for YouTube's A/B test (≤ 55 characters — a phone shows ~45; the first is the one published), one of each form, all about what the VIEWER does, eats, drinks or believes:
+  1. the "you do it" title — the viewer's own action and its hidden effect: "What [X] Does to Your Body in 5 Minutes", "Why [product] Does the Opposite of Its Label", "The [X] Lie That Wrecks Your [Y]";
+  2. the shock-number title — the film's most alarming real figure, with its exact meaning ("Venous Oxygen Drops From 71% to 46%", never "Oxygen Crashes to 46%");
+  3. the myth-against-evidence title — "Everyone Says [X]. The Data Say Otherwise" (only if the film shows that evidence).
+  The searchable name of the product, habit or subject in each (that is what people type). Loud and high-stakes (a lie, a danger, a hidden cost, what it does to your body) but specific to THIS film — never a generic template with nothing of the film in it ("The Truth About X: What They Hide", "The Hidden Truth of X"). Every number keeps exactly the meaning it has in the script, and no title claims what the film does not show.
+- thumbs: 3 thumbnail texts, 1–4 words each, readable at a glance on a phone: best a contrast of two numbers ("71% → 46%", "0 KCAL → +20%"), or a blunt two-word verdict ("IT LIES", "NOT SAFE") the film supports. No sentences.
+- pinned: the pinned comment — the sharp question of the finale in one sentence, then a vote with exactly two choices for the next episode: "Next: A — [a concrete product or belief] or B — [another]? Reply A or B." Concrete everyday things the same audience uses, never abstract fields.
 - poll: a Community poll — a question and 4 options (≤ 60 characters each), next beliefs to take apart.
 - hook: the opening of the description, what a viewer reads before "more": 2–3 very short punchy paragraphs (≤ 420 characters in all) — the betrayed promise, the most alarming real numbers of the film, a blunt last line.
 - shorts: 3 moments for Shorts, each 20–58 seconds of consecutive sentences that stand alone (a peak of realisation, the collapse, or the shareable formula). A stranger who never saw the film must follow it: the first sentence is a question or a striking fact — never a link to what came before ("Let's return to…", "Except…", "That is why…", a person or study named earlier and not introduced again); the last sentence closes the thought (a number, a verdict), not a lead-in to the next part. Prefer the moments with the film's most alarming real numbers: first and last sentence numbers, a hook line for the first second on screen, a scroll-stopping title (≤ 60 characters, the subject's name or the alarming number in it) and one line for its description.
 Return only JSON:
 {"chapters":[{"s":0,"main":"…","bg":"…"}],"titles":[{"main":"…","bg":"…"}],"thumbs":[{"main":"…","bg":"…"}],"pinned":{"main":"…","bg":"…"},"poll":{"main":{"q":"…","options":["…"]},"bg":{"q":"…","options":["…"]}},"hook":{"main":"…","bg":"…"},"shorts":[{"from":0,"to":0,"hook":{"main":"…","bg":"…"},"title":{"main":"…","bg":"…"},"line":{"main":"…","bg":"…"}}]}`;
 
-export async function makePackage({ sentences, total, title, lang = 'en', generate, parseJson, apiKey, log = () => {}, model = 'gemini-3.8-flash' }) {
+export async function makePackage({ sentences, total, title, lang = 'en', generate, parseJson, apiKey, log = () => {}, model = 'gemini-4-hydrogen' }) {
     const lines = sentences.map((s, i) => `${i} [${fmt(s.start)}] ${s.text}`).join('\n');
     let j;
     try {

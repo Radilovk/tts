@@ -61,3 +61,18 @@ test('the schedule: the film next Monday 22:00 Sofia, its Shorts on Wednesday, F
     assert.equal(uploadSchedule(new Date('2026-12-14T21:00:00Z'))[0].at, '2026-12-21T20:00:00Z');
     assert.equal(uploadSchedule(new Date('2027-03-27T10:00:00Z'))[0].at, '2027-03-29T19:00:00Z');
 });
+
+test('the thumbnail shows the critic\'s best shot, never a card or the very start or end', async () => {
+    const { bestShot } = await import('../thumbnail.mjs');
+    const a = (kind, score, exact) => [{ kind, score, exact }];
+    const plan = { total: 100, shots: [
+        { start: 0, end: 4, critic: 10, assets: a('video', 9) },          // the opening: not on the thumbnail
+        { start: 10, end: 15, critic: 7, assets: a('photo', 7) },
+        { start: 20, end: 25, critic: 9, assets: a('card', 9) },          // a dark card: never
+        { start: 40, end: 45, critic: 8, assets: a('video', 8) },
+        { start: 50, end: 55, critic: 8, assets: a('photo', 8, true) },   // the exact thing wins the tie
+        { start: 97, end: 100, critic: 10, assets: a('video', 9) },       // the end: not on the thumbnail
+    ] };
+    assert.equal(bestShot(plan).start, 50);
+    assert.equal(bestShot({ total: 10, shots: [] }), null);
+});

@@ -621,6 +621,8 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     }
     const clips = used.filter((u) => u.used?.kind === 'video').length;
     log(`Готово: ${video} (${(statSync(video).size / 1048576).toFixed(1)} MB, ${(plan.total / 60).toFixed(1)} мин, ${used.length} кадъра: ${clips} клипа, ${used.length - clips} снимки)`);
+    // a film's thumbnail: its strongest frame and the package's first thumbnail text (thumbnail.mjs)
+    if (plan.format !== 'short') { const { makeThumbnail } = await import('./thumbnail.mjs'); try { makeThumbnail(dir, plan, log); } catch (e) { log(`Миниатюра: ${e.message}`); } }
     // a Short of its own: the app gets the vertical video (shorts.mjs makes it from video.mp4)
     let toApp = video;
     if (plan.format === 'short') {
