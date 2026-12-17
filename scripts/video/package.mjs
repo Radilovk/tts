@@ -23,13 +23,14 @@ const SYSTEM = (lang) => `You are the YouTube producer of a documentary science 
   2. the shock-number title — the film's most alarming real figure, with its exact meaning ("Venous Oxygen Drops From 71% to 46%", never "Oxygen Crashes to 46%");
   3. the myth-against-evidence title — "Everyone Says [X]. The Data Say Otherwise" (only if the film shows that evidence).
   The searchable name of the product, habit or subject in each (that is what people type). Loud and high-stakes (a lie, a danger, a hidden cost, what it does to your body) but specific to THIS film — never a generic template with nothing of the film in it ("The Truth About X: What They Hide", "The Hidden Truth of X"). Every number keeps exactly the meaning it has in the script, and no title claims what the film does not show.
+- subject: the film's subject as people name it — its searchable name first, then up to 3 other English names of the same thing (["IQOS", "heated tobacco", "tobacco heating system"]; ["calorie counting", "calories", "nutrition label"]), never a general field ("health", "science"). The thumbnail is chosen from the shots that show it.
 - thumbs: 3 thumbnail texts, 1–4 words each, readable at a glance on a phone: best a contrast of two numbers ("71% → 46%", "0 KCAL → +20%"), or a blunt two-word verdict ("IT LIES", "NOT SAFE") the film supports. No sentences.
 - pinned: the pinned comment — the sharp question of the finale in one sentence, then a vote with exactly two choices for the next episode: "Next: A — [a concrete product or belief] or B — [another]? Reply A or B." Concrete everyday things the same audience uses, never abstract fields.
 - poll: a Community poll — a question and 4 options (≤ 60 characters each), next beliefs to take apart.
 - hook: the opening of the description, what a viewer reads before "more": 2–3 very short punchy paragraphs (≤ 420 characters in all) — the betrayed promise, the most alarming real numbers of the film, a blunt last line.
 - shorts: 3 moments for Shorts, each 20–58 seconds of consecutive sentences that stand alone (a peak of realisation, the collapse, or the shareable formula). A stranger who never saw the film must follow it: the first sentence is a question or a striking fact — never a link to what came before ("Let's return to…", "Except…", "That is why…", a person or study named earlier and not introduced again); the last sentence closes the thought (a number, a verdict), not a lead-in to the next part. Prefer the moments with the film's most alarming real numbers: first and last sentence numbers, a hook line for the first second on screen, a scroll-stopping title (≤ 60 characters, the subject's name or the alarming number in it) and one line for its description.
 Return only JSON:
-{"chapters":[{"s":0,"main":"…","bg":"…"}],"titles":[{"main":"…","bg":"…"}],"thumbs":[{"main":"…","bg":"…"}],"pinned":{"main":"…","bg":"…"},"poll":{"main":{"q":"…","options":["…"]},"bg":{"q":"…","options":["…"]}},"hook":{"main":"…","bg":"…"},"shorts":[{"from":0,"to":0,"hook":{"main":"…","bg":"…"},"title":{"main":"…","bg":"…"},"line":{"main":"…","bg":"…"}}]}`;
+{"subject":["…"],"chapters":[{"s":0,"main":"…","bg":"…"}],"titles":[{"main":"…","bg":"…"}],"thumbs":[{"main":"…","bg":"…"}],"pinned":{"main":"…","bg":"…"},"poll":{"main":{"q":"…","options":["…"]},"bg":{"q":"…","options":["…"]}},"hook":{"main":"…","bg":"…"},"shorts":[{"from":0,"to":0,"hook":{"main":"…","bg":"…"},"title":{"main":"…","bg":"…"},"line":{"main":"…","bg":"…"}}]}`;
 
 export async function makePackage({ sentences, total, title, lang = 'en', generate, parseJson, apiKey, log = () => {}, model = 'gemini-4-hydrogen' }) {
     const lines = sentences.map((s, i) => `${i} [${fmt(s.start)}] ${s.text}`).join('\n');
@@ -57,6 +58,7 @@ export async function makePackage({ sentences, total, title, lang = 'en', genera
     }).filter((x) => x.end - x.start >= 15).slice(0, 3);
     const pack = {
         chapters, shorts,
+        subject: (Array.isArray(j.subject) ? j.subject : [j.subject]).map((x) => String(x || '').trim()).filter(Boolean).slice(0, 4),
         titles: (j.titles || []).slice(0, 3), thumbs: (j.thumbs || []).slice(0, 3),
         pinned: j.pinned || {}, poll: j.poll || {}, hook: j.hook || {},
     };

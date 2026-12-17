@@ -76,3 +76,21 @@ test('the thumbnail shows the critic\'s best shot, never a card or the very star
     assert.equal(bestShot(plan).start, 50);
     assert.equal(bestShot({ total: 10, shots: [] }), null);
 });
+
+test('the thumbnail shows the film\'s subject by the picture\'s own page, not the scene\'s wish', async () => {
+    const { bestShot, subjectWords } = await import('../thumbnail.mjs');
+    const shot = (start, critic, page, visual = '') => ({ start, end: start + 5, critic, visual, assets: [{ kind: 'photo', score: critic, page }] });
+    const plan = { total: 100, title: 'The Truth About IQOS', package: { titles: [{ main: 'How Heated Tobacco Shuts Down Arteries' }, { main: 'Why Heated Tobacco Is Still Toxic' }] }, shots: [
+        shot(10, 9, 'https://pixabay.com/photos/cigarette-smoke-embers-ash-666935/'),                   // the best score, but another product
+        shot(20, 9, 'https://www.pexels.com/photo/vape-pens-123/', 'A tobacco heating pen on a table'), // only the wish names it
+        shot(30, 7, 'https://commons.wikimedia.org/wiki/File:IQOS_heated_tobacco_devices.jpg'),
+        shot(40, 8, 'https://commons.wikimedia.org/wiki/File:Girl_smoking_tobacco_device_IQOS.jpg'),   // the subject, in use
+    ] };
+    assert.deepEqual(subjectWords(plan), ['iqos', 'heate', 'tobac']);
+    assert.equal(bestShot(plan).start, 40);
+    // the package's subject wins over the words of the titles
+    assert.deepEqual(subjectWords({ ...plan, package: { ...plan.package, subject: ['calorie counting'] } }), ['calor', 'count']);
+    // no shot of the subject at 6 or more: the best shot of all stands in
+    plan.shots[2].critic = plan.shots[3].critic = 5;
+    assert.equal(bestShot(plan).start, 10);
+});
