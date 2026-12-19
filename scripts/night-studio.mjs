@@ -146,7 +146,9 @@ function geminiPcm(data) {
     const part = data?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
     if (!part) {
         const reason = data?.candidates?.[0]?.finishReason || 'no audio';
-        throw Object.assign(new Error(`Gemini: ${reason}`), { permanent: /SAFETY|PROHIBITED|BLOCK/.test(reason) });
+        // OTHER: Google refuses this text without saying why; the same text gets the same answer
+        // every day, so it is read in halves once and, if still refused, left as failed.
+        throw Object.assign(new Error(`Gemini: ${reason}`), { permanent: /SAFETY|PROHIBITED|BLOCK/.test(reason), other: reason === 'OTHER' });
     }
     let rate = Number((part.inlineData.mimeType || '').match(/rate=(\d+)/)?.[1] || 24000);
     let raw = Buffer.from(part.inlineData.data, 'base64');
@@ -292,7 +294,19 @@ async function freePassage(state, item, text = item.text, depth = 0) {
             throw e;
         }
         state.requests++;
-        const a = geminiPcm(data);
+        let a;
+        try { a = geminiPcm(data); } catch (e) {
+            if (!e.other) throw e;
+            // Refused (OTHER): one try in two halves; a refused half is final — otherwise the
+            // same passages come first every day and burn the whole free quota (0 passages a day)
+            const halves = depth < 1 ? splitHalf(text) : null;
+            if (!halves) { e.permanent = true; throw e; }
+            log(`  ${item.key.slice(0, 8)}: refused (OTHER) — reading in two halves`);
+            await sleep(21_000);
+            const first = await freePassage(state, item, halves[0], depth + 1);
+            await sleep(21_000);
+            return [...first, ...await freePassage(state, item, halves[1], depth + 1)];
+        }
         if (truncated(a, text.length) && depth < 2) {
             const halves = splitHalf(text);
             if (halves) {
@@ -334,7 +348,12 @@ async function runFree(job, book, missing) {
                 await saveState(job, { freeDay: todayPacific() });
                 break;
             }
-            if (e.permanent) { await saveState(job, { failedKeys: [...(job.failedKeys || []), item.key] }); continue; }
+            if (e.permanent) {
+                log(`  ${item.key.slice(0, 8)}: ${e.message} — left as failed`);
+                job.failedKeys = [...(job.failedKeys || []), item.key];
+                await saveState(job, { failedKeys: job.failedKeys });
+                continue;
+            }
             log(`  ${item.key.slice(0, 8)}: ${e.message}`);
             await sleep(30_000);
         }
@@ -387,6 +406,8 @@ async function collectBatches(job, book) {
             } catch (e) {
                 log(`  ${item.key.slice(0, 8)}: ${e.message}`);
                 if (e.permanent) failedKeys.add(item.key);
+                // Refused (OTHER) in Batch: not paid for again — the free runs try it in halves
+                else if (e.other) freeOnly.add(item.key);
             }
         }
         cost += real;
