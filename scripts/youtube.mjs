@@ -260,10 +260,12 @@ export async function update(id, { title, descriptionFile, privacy, publishAt } 
 
 export async function comments(videoId, n = 20) {
     const where = videoId ? { videoId } : { allThreadsRelatedToChannelId: (await myChannel()).id };
-    const d = await call('GET', `${API}/commentThreads?${q({ part: 'snippet', ...where, maxResults: Math.min(100, n), order: 'time', textFormat: 'plainText' })}`);
+    const d = await call('GET', `${API}/commentThreads?${q({ part: 'snippet,replies', ...where, maxResults: Math.min(100, n), order: 'time', textFormat: 'plainText' })}`);
     for (const t of d.items) {
         const c = t.snippet.topLevelComment.snippet;
         log(`[${t.snippet.topLevelComment.id}] ${c.publishedAt.slice(0, 16).replace('T', ' ')} ${c.authorDisplayName} (${t.snippet.videoId}, отговори: ${t.snippet.totalReplyCount}):\n  ${c.textDisplay.replace(/\n/g, '\n  ')}`);
+        // the replies under it (the API gives up to five here), oldest first
+        for (const r of [...(t.replies?.comments || [])].reverse()) log(`    ↳ [${r.id}] ${r.snippet.publishedAt.slice(0, 16).replace('T', ' ')} ${r.snippet.authorDisplayName}:\n      ${r.snippet.textDisplay.replace(/\n/g, '\n      ')}`);
     }
     return d.items;
 }
