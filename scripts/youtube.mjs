@@ -363,12 +363,23 @@ async function latestId() {
     return id;
 }
 
-// The playlist of a category (by its title in its default language), created if missing
-async function playlistsByCategory(cfg) {
+// A write costs 50 quota points of the 10 000 a day, a read 1: nothing is written that is already so.
+// same(want, have): every field of `want` equals the one in `have` (extra fields in `have` are ignored;
+// strings compared trimmed, arrays in order)
+export function same(want, have) {
+    if (Array.isArray(want)) return Array.isArray(have) && want.length === have.length && want.every((x, i) => same(x, have[i]));
+    if (want && typeof want === 'object') return !!have && typeof have === 'object' && Object.keys(want).every((k) => same(want[k], have[k]));
+    if (typeof want === 'string' || typeof have === 'string') return String(want ?? '').trim() === String(have ?? '').trim();
+    return want === have || (want == null && have == null);
+}
+
+// The playlist of a category (by its title in its default language), created if missing; with
+// write: false only found (a Short's link needs the id, not an update)
+async function playlistsByCategory(cfg, { write = true } = {}) {
     const have = [];
     let page;
     do {
-        const d = await call('GET', `${API}/playlists?${q({ part: 'snippet,localizations', mine: 'true', maxResults: 50, pageToken: page })}`);
+        const d = await call('GET', `${API}/playlists?${q({ part: 'snippet,status,localizations', mine: 'true', maxResults: 50, pageToken: page })}`);
         have.push(...d.items);
         page = d.nextPageToken;
     } while (page);
@@ -382,11 +393,14 @@ async function playlistsByCategory(cfg) {
             localizations: Object.fromEntries(Object.keys(p.title).filter((l) => l !== dl).map((l) => [l, { title: p.title[l], description: p.description?.[l] || '' }])),
         };
         const found = have.find((x) => x.snippet.title === title);
-        if (found) {
+        if (found && (!write || same(body, { snippet: found.snippet, status: found.status, localizations: found.localizations || {} }))) {
+            if (write) log(`Плейлист (без промяна): ${title} — ${found.id}`);
+            out[p.category] = found.id;
+        } else if (found) {
             await call('PUT', `${API}/playlists?${q({ part: 'snippet,status,localizations' })}`, { json: { id: found.id, ...body } });
             log(`Плейлист (обновен): ${title} — ${found.id}`);
             out[p.category] = found.id;
-        } else {
+        } else if (write) {
             const r = await call('POST', `${API}/playlists?${q({ part: 'snippet,status,localizations' })}`, { json: body });
             log(`Плейлист (нов): ${title} — ${r.id}`);
             out[p.category] = r.id;
@@ -411,10 +425,12 @@ export async function channelApply(file) {
     };
     const localizations = Object.fromEntries(Object.entries(cfg.description).filter(([l]) => l !== dl).map(([l, d]) => [l, { title: cfg.title, description: d }]));
     // (the API takes brandingSettings only on its own)
-    await call('PUT', `${API}/channels?${q({ part: 'brandingSettings' })}`, { json: { id: c.id, brandingSettings: branding } });
-    await call('PUT', `${API}/channels?${q({ part: 'localizations' })}`, { json: { id: c.id, localizations } });
-    log(`Канал: описание (${dl}) + ${Object.keys(localizations).length} превода (${Object.keys(localizations).join(', ')}), ${keywords.length} знака ключови думи, държава ${cfg.country}`);
-    if (typeof cfg.madeForKids === 'boolean') {
+    const sameBrand = same(branding.channel, c.brandingSettings.channel), sameLoc = same(localizations, c.localizations || {});
+    if (!sameBrand) await call('PUT', `${API}/channels?${q({ part: 'brandingSettings' })}`, { json: { id: c.id, brandingSettings: branding } });
+    if (!sameLoc) await call('PUT', `${API}/channels?${q({ part: 'localizations' })}`, { json: { id: c.id, localizations } });
+    if (sameBrand && sameLoc) log('Канал: описанието и настройките вече са такива');
+    else log(`Канал: описание (${dl}) + ${Object.keys(localizations).length} превода (${Object.keys(localizations).join(', ')}), ${keywords.length} знака ключови думи, държава ${cfg.country}`);
+    if (typeof cfg.madeForKids === 'boolean' && c.status?.selfDeclaredMadeForKids !== cfg.madeForKids) {
         await call('PUT', `${API}/channels?${q({ part: 'status' })}`, { json: { id: c.id, status: { selfDeclaredMadeForKids: cfg.madeForKids } } })
             .then(() => log(`Канал: за деца — ${cfg.madeForKids ? 'да' : 'не'}`))
             .catch((e) => log(`Канал: „за деца“ не се зададе през API (${e.message}) — задайте го в Studio → Настройки → Канал → Разширени настройки.`));
@@ -443,21 +459,23 @@ export async function meta(dir, id, { lang, vars = {} } = {}) {
     // a Short's link to its film plays on in the film's playlist (?list=…): after the film YouTube
     // plays our next film, not someone else's
     if (vars.VIDEO && pl && !vars.VIDEO.includes('?')) {
-        const pid = (await playlistsByCategory({ ...cfg, playlists: [pl] }).catch(() => ({})))[pl.category];
+        const pid = (await playlistsByCategory({ ...cfg, playlists: [pl] }, { write: false }).catch(() => ({})))[pl.category];
         if (pid) vars = { ...vars, VIDEO: `${vars.VIDEO}?list=${pid}` };
     }
     // {{VIDEO}} (a Short's link to its film) and other placeholders
     const fill = (t) => String(t).replace(/\{\{(\w+)\}\}/g, (x, k) => vars[k] ?? x);
     m.description = fill(m.description);
     for (const l of Object.keys(m.localizations)) m.localizations[l] = { title: fill(m.localizations[l].title), description: fill(m.localizations[l].description) };
-    const v = (await call('GET', `${API}/videos?${q({ part: 'snippet,status', id })}`)).items?.[0];
+    const v = (await call('GET', `${API}/videos?${q({ part: 'snippet,status,localizations', id })}`)).items?.[0];
     if (!v) throw new Error(`Няма видео ${id} в канала.`);
     const tags = [...new Set([...m.tags, ...(pl?.tags || []), 'GoDeeper'])].filter((t, i, a) => a.slice(0, i + 1).join(',').length <= 480).slice(0, 30);
     const snippet = { title: m.title, description: m.description, categoryId: categoryOf(m.category, cfg), defaultLanguage: m.main, defaultAudioLanguage: m.main, tags };
     const status = { privacyStatus: v.status.privacyStatus, selfDeclaredMadeForKids: false, containsSyntheticMedia: true, embeddable: true, license: v.status.license || 'youtube', publicStatsViewable: true };
     if (v.status.publishAt) status.publishAt = v.status.publishAt;
     const parts = ['snippet', 'status', ...(Object.keys(m.localizations).length ? ['localizations'] : [])];
-    await call('PUT', `${API}/videos?${q({ part: parts.join(',') })}`, { json: { id, snippet, status, ...(parts.includes('localizations') ? { localizations: m.localizations } : {}) } });
+    const want = { snippet, status, ...(parts.includes('localizations') ? { localizations: m.localizations } : {}) };
+    if (same(want, { snippet: v.snippet, status: v.status, localizations: v.localizations || {} })) log(`Видео ${id}: заглавията и описанията вече са такива`);
+    else await call('PUT', `${API}/videos?${q({ part: parts.join(',') })}`, { json: { id, ...want } });
     log(`Видео ${id}: „${m.title}“ (${m.main}${Object.keys(m.localizations).length ? ' + ' + Object.keys(m.localizations).join(', ') : ''}), категория ${CATEGORY_NAME[snippet.categoryId] || snippet.categoryId}, AI отметка, видимост: ${status.privacyStatus}`);
     // captions: the ones already there (by language) are left alone
     const have = await call('GET', `${API}/captions?${q({ part: 'snippet', videoId: id })}`).then((d) => d.items.filter((c) => c.snippet.trackKind !== 'asr').map((c) => c.snippet.language)).catch(() => []);
@@ -470,9 +488,10 @@ export async function meta(dir, id, { lang, vars = {} } = {}) {
     let plan = {};
     try { plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8')); } catch {}
     if (pl && plan.playlist !== false) {
-        const ids = await playlistsByCategory({ ...cfg, playlists: [pl] });
+        const ids = await playlistsByCategory({ ...cfg, playlists: [pl] }, { write: false });
         const pid = ids[pl.category];
-        const inList = await call('GET', `${API}/playlistItems?${q({ part: 'contentDetails', playlistId: pid, videoId: id })}`).then((d) => d.items.length > 0).catch(() => false);
+        if (!pid) log(`Плейлистът „${pl.title[pl.defaultLanguage || cfg.defaultLanguage]}“ липсва — пуснете channel-apply`);
+        const inList = !pid || await call('GET', `${API}/playlistItems?${q({ part: 'contentDetails', playlistId: pid, videoId: id })}`).then((d) => d.items.length > 0).catch(() => false);
         if (!inList) { await call('POST', `${API}/playlistItems?${q({ part: 'snippet' })}`, { json: { snippet: { playlistId: pid, resourceId: { kind: 'youtube#video', videoId: id } } } }); log(`Добавено в плейлиста: ${pl.title[pl.defaultLanguage || cfg.defaultLanguage]}`); }
     }
     // the comment (the film's pinned question and credits, a Short's link to the film) — only once
