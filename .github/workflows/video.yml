@@ -107,7 +107,11 @@ jobs:
         if: steps.req.outputs.count != '0'
         run: |
           f=$(head -1 req/list.txt)
-          if grep -q '"_job"' "$f" && ! grep -q '"script_only":true' "$f"; then
+          # (a request started by hand gets a key from its own content too: a retry of the same text
+          # takes back the paid answers instead of paying again)
+          if ! grep -q '"_job"' "$f" && ! grep -q '"script_only":true' "$f"; then
+            echo "key=manual-$(sha256sum "$f" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          elif grep -q '"_job"' "$f" && ! grep -q '"script_only":true' "$f"; then
             echo "key=$(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); delete r._job;
               const id = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))._job.id;
               console.log(id + "-" + require("crypto").createHash("sha256").update(JSON.stringify(r)).digest("hex").slice(0, 16))' "$f")" >> "$GITHUB_OUTPUT"
@@ -224,11 +228,13 @@ jobs:
           node -e '
             const { spawnSync } = require("child_process");
             const a = JSON.parse(require("fs").readFileSync("req/args.json", "utf8"));
-            const r = spawnSync("node", ["scripts/video/make-video.mjs", ...a, "--out", "out/plan"], { stdio: "inherit" });
+            // every paid answer is kept in out/plan/.cache/net (saved below, even when the run fails): a
+            // retry of the same request is served from it and pays only for what is missing
+            const r = spawnSync("node", ["--import", "./scripts/video/test/replay.mjs", "scripts/video/make-video.mjs", ...a, "--out", "out/plan"], { stdio: "inherit", env: { ...process.env, REPLAY: "resume", REPLAY_DIR: "out/plan/.cache/net" } });
             process.exit(r.status ?? 1);'
 
       - name: Voice takes (save)
-        if: always() && steps.resume.outputs.key != '' && steps.oldplan.outputs.cache-hit != 'true' && hashFiles('out/plan/.cache/*.pcm') != ''
+        if: always() && steps.resume.outputs.key != '' && steps.oldplan.outputs.cache-hit != 'true' && (hashFiles('out/plan/.cache/*.pcm') != '' || hashFiles('out/plan/.cache/net/*.json') != '')
         uses: actions/cache/save@v4
         with:
           path: out/plan/.cache

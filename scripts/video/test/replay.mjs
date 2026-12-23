@@ -9,6 +9,10 @@
 // The model files of CLIP (Hugging Face) are not recorded: they come from the network or its cache.
 // A request the cassette does not hold fails in a replay (the summary at the end counts them): a
 // change that asks something new needs a new recording — a real, paid run.
+//   resume: REPLAY=resume REPLAY_DIR=… — a paid run that can be retried without paying twice: an answer
+//   of a model or a paid search already held is served from the folder, anything else is asked live and
+//   a successful paid answer (2xx) is kept; free sources pass live and are not stored (the Actions cache
+//   keeps the folder between the failed run and its retry: .github/workflows/video.yml).
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -20,7 +24,7 @@ const PAID = /googleapis\.com$|openrouter\.ai$|cloudflare\.com$|pixabay\.com$|pe
 const SECRET = /^(key|api_key|apikey|wskey|token|access_token|client_secret)$/i;
 const KEY_ENV = /_(API_KEY|KEY|TOKEN|ACCOUNT_ID)$|^GEMINI_/;
 
-if (MODE === 'record' || MODE === 'replay') {
+if (MODE === 'record' || MODE === 'replay' || MODE === 'resume') {
     mkdirSync(DIR, { recursive: true });
     const real = globalThis.fetch;
     const stats = { hit: 0, miss: 0, saved: 0, pass: 0, live: 0, misses: [] };
@@ -37,8 +41,14 @@ if (MODE === 'record' || MODE === 'replay') {
     globalThis.fetch = async (input, init = {}) => {
         const host = new URL(typeof input === 'string' ? input : input.href || input.url).host;
         if (PASS.test(host)) { stats.pass++; return real(input, init); }
+        if (MODE === 'resume' && !PAID.test(host)) { stats.pass++; return real(input, init); }
         const { url, id } = await idOf(input, init);
         const file = join(DIR, `${id}.json`);
+        if (MODE === 'resume' && existsSync(file)) {
+            stats.hit++;
+            const r = JSON.parse(readFileSync(file, 'utf8'));
+            return new Response(r.status === 204 || r.status === 304 ? null : Buffer.from(r.body, 'base64'), { status: r.status, headers: r.headers });
+        }
         if (MODE === 'replay') {
             // (REPLAY_LIVE_FREE: an answer the recording lacks may come live from a free source —
             // Wikidata, Commons, the archives — never from a model or a paid search: nothing is paid for)
@@ -52,11 +62,11 @@ if (MODE === 'record' || MODE === 'replay') {
         const res = await real(input, init);
         const buf = Buffer.from(await res.arrayBuffer());
         const headers = { 'content-type': res.headers.get('content-type') || '' };
-        if (buf.length < 8e6) { writeFileSync(file, JSON.stringify({ url: url.href, status: res.status, headers, body: buf.toString('base64') })); stats.saved++; }
+        if (buf.length < 8e6 && (MODE === 'record' || res.ok)) { writeFileSync(file, JSON.stringify({ url: url.href, status: res.status, headers, body: buf.toString('base64') })); stats.saved++; }
         return new Response(res.status === 204 || res.status === 304 ? null : buf, { status: res.status, statusText: res.statusText, headers });
     };
     process.on('exit', () => {
-        const line = MODE === 'record' ? `Запис на мрежата: ${stats.saved} отговора → ${DIR}` : `Повторение: ${stats.hit} от записа${stats.live ? `, ${stats.live} живо от безплатни източници` : ''}, ${stats.miss} липсващи${stats.misses.length ? `:\n  ${stats.misses.join('\n  ')}` : ''}`;
+        const line = MODE === 'resume' ? `Платени отговори: ${stats.hit} от предишен опит (без плащане), ${stats.saved} нови пазени → ${DIR}` : MODE === 'record' ? `Запис на мрежата: ${stats.saved} отговора → ${DIR}` : `Повторение: ${stats.hit} от записа${stats.live ? `, ${stats.live} живо от безплатни източници` : ''}, ${stats.miss} липсващи${stats.misses.length ? `:\n  ${stats.misses.join('\n  ')}` : ''}`;
         console.error(`${line}${stats.pass ? ` (${stats.pass} без запис: модели)` : ''}`);
     });
 }
