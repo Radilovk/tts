@@ -199,14 +199,17 @@ async function resumable(url, meta, file, type) {
 
 export async function captions(videoId, file, lang, name = '') {
     const boundary = `rz${Date.now()}`;
-    const meta = { snippet: { videoId, language: lang, name, isDraft: false } };
+    // a track in this language (and name) already there is replaced, not doubled
+    const have = await call('GET', `${API}/captions?${q({ part: 'snippet', videoId })}`).then((d) => d.items || []).catch(() => []);
+    const old = have.find((c) => c.snippet.language === lang && (c.snippet.name || '') === name && c.snippet.trackKind !== 'asr');
+    const meta = old ? { id: old.id, snippet: { isDraft: false } } : { snippet: { videoId, language: lang, name, isDraft: false } };
     const body = Buffer.concat([
         Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: application/octet-stream\r\n\r\n`),
         readFileSync(file),
         Buffer.from(`\r\n--${boundary}--`),
     ]);
-    await call('POST', `${UP}/captions?${q({ part: 'snippet', uploadType: 'multipart' })}`, { body, headers: { 'Content-Type': `multipart/related; boundary=${boundary}` } });
-    log(`Субтитри (${lang}): ${file}`);
+    await call(old ? 'PUT' : 'POST', `${UP}/captions?${q({ part: 'snippet', uploadType: 'multipart' })}`, { body, headers: { 'Content-Type': `multipart/related; boundary=${boundary}` } });
+    log(`Субтитри (${lang})${old ? ' подменени' : ''}: ${file}`);
 }
 
 export async function thumbnail(videoId, file) {
