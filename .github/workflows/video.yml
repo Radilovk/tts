@@ -293,14 +293,16 @@ jobs:
           st=$(cat req/stage.txt 2>/dev/null || echo video)
           echo "video=$([ "$st" = script ] && echo false || echo true)" >> "$GITHUB_OUTPUT"
           # the dubbed languages of this video (one machine each, in parallel with the render)
-          # (English main: our dub is the author's Bulgarian; YouTube auto-dubs the rest for free —
-          # a language is dubbed by us only when asked for by hand)
+          # (English main: our dub is the author's Bulgarian; YouTube auto-dubs English into 20 languages
+          # for free, so a language asked for by hand is dubbed by us only where YouTube does not —
+          # Bulgarian, Romanian, Turkish, Greek, Czech, Swedish … The Shorts take their Bulgarian
+          # track from the film's, cut by shorts.mjs. A Short made from a script has no dub.)
           echo "langs=$(node -e '
             const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
             const main = r.lang || (r.category === "politics-bg" ? "bg" : "en");
             const asked = r._job ? [] : (r.languages || []);
-            // (a Short is not dubbed: YouTube keeps one audio stream of a Short)
-            const l = r.format === "short" ? [] : main === "en" ? ["bg", ...asked] : (r.languages || []);
+            const AUTO = "ar bn nl fr de he iw hi id it ja ko ml pl pt pa ru es ta te uk".split(" ");
+            const l = r.format === "short" ? [] : main === "en" ? ["bg", ...asked.filter((x) => !AUTO.includes(x))] : (r.languages || []);
             console.log(JSON.stringify([...new Set(l)].filter((x) => /^[a-z]{2}$/.test(x) && x !== main)))' "$(head -1 req/list.txt)")" >> "$GITHUB_OUTPUT"
           if [ "$st" = script ]; then node scripts/video/queue.mjs report "$(head -1 req/list.txt)" out/plan 0; fi
 

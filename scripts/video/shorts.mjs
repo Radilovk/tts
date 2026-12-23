@@ -133,6 +133,24 @@ export async function shorts(dir, { log = console.log } = {}) {
         for (const [l, x] of Object.entries(P.i18n || {})) if (x.shorts?.[k]) writeFileSync(join(f, `description-${l}.txt`), text(l, x.shorts[k].title, x.shorts[k].line));
         if (bg && bg.length === subs.length) writeFileSync(join(f, 'captions-bg.srt'), window(subs.map((s, i) => ({ ...s, text: bg[i].text })), a, z));
         writeFileSync(join(f, 'comment.txt'), `${label(main).film} 👉 https://youtu.be/{{VIDEO}}\n`);
+        // the Short's Bulgarian audio track, cut from the film's Bulgarian dub at the same sentences and
+        // fitted to the Short's length (YouTube takes a dub only "roughly the same length" as the video):
+        // uploaded by hand in Studio → Languages → the Short → Bulgarian → Dub (no API for audio tracks)
+        const dub = join(dir, 'dubs', 'audio-bg.m4a');
+        const S = plan.sentences || [];
+        // its sentences (older packages have only the times)
+        const from = Number.isInteger(sh.from) ? sh.from : S.findIndex((x) => Math.abs(x.start - sh.start) < 0.05);
+        const to = Number.isInteger(sh.to) ? sh.to : S.findLastIndex((x) => x.start < sh.end - 0.05);
+        if (bg && existsSync(dub) && bg.length === S.length && from >= 0 && to >= from && bg[to]) {
+            const D = Number(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', video]).stdout?.toString()) || z - a;
+            const bA = Math.max(0, bg[from].a - (sh.start - a)), bZ = bg[to].z + Math.max(0, z - sh.end);
+            const r = Math.min(1.18, Math.max(0.85, (bZ - bA) / D));
+            const t = spawnSync('ffmpeg', ['-v', 'error', '-y', '-ss', bA.toFixed(3), '-to', bZ.toFixed(3), '-i', dub,
+                '-af', `atempo=${r.toFixed(4)},apad,atrim=0:${D.toFixed(3)},afade=t=out:st=${Math.max(0, D - 0.3).toFixed(3)}:d=0.3`,
+                '-c:a', 'aac', '-b:a', '160k', join(f, 'audio-bg.m4a')]);
+            if (t.status) log(`Short ${n}: българският звук не се изряза (${String(t.stderr).slice(0, 160)})`);
+            else log(`Short ${n}: български звук ${D.toFixed(1)} s (темпо ×${r.toFixed(2)})`);
+        }
         writeFileSync(join(f, 'plan.json'), JSON.stringify({ lang: main, category: plan.category, playlist: false, duration: +(z - a).toFixed(2) }));
         made.push(video);
     }

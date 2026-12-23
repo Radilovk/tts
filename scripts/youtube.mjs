@@ -117,10 +117,10 @@ export async function list(n = 20) {
 
 // ---------- upload ----------
 const titleOf = (s) => String(s).split('\n')[0].replace(/[<>]/g, '').trim().slice(0, 100);
-// No links: the channel may not post them yet (Studio marks the description red and it does not save) —
-// a source is named by its author, title and licence, which the licences accept; a DOI stays as text
-// ("doi 10.3390/…"), so it can still be found. (Set YT_LINKS=1 once the channel may post links.)
-const unlink = (s) => (process.env.YT_LINKS === '1' ? s : s
+// Links are kept: the channel has Advanced features (since 23.12.2026), which allow links in descriptions.
+// YT_LINKS=0 takes them out again (a channel without them: Studio marks the description red and it does
+// not save) — a source then named by its author, title and licence, a DOI kept as text ("doi 10.3390/…").
+const unlink = (s) => (process.env.YT_LINKS !== '0' ? s : s
     .replace(/https?:\/\/(?:dx\.)?doi\.org\/(\S+)/g, 'doi $1')
     .replace(/\s*[:—–-]?\s*https?:\/\/\S+/g, '')
     .replace(/\bwww\.\S+/g, '')
@@ -432,14 +432,20 @@ export async function meta(dir, id, { lang, vars = {} } = {}) {
     dir = resolve(dir);
     if (!id || id === 'latest') id = await latestId();
     const m = readDir(dir, lang, { needVideo: false });
+    const cfg = loadConfig();
+    const pl = (cfg.playlists || []).find((p) => p.category === m.category);
+    // a Short's link to its film plays on in the film's playlist (?list=…): after the film YouTube
+    // plays our next film, not someone else's
+    if (vars.VIDEO && pl && !vars.VIDEO.includes('?')) {
+        const pid = (await playlistsByCategory({ ...cfg, playlists: [pl] }).catch(() => ({})))[pl.category];
+        if (pid) vars = { ...vars, VIDEO: `${vars.VIDEO}?list=${pid}` };
+    }
     // {{VIDEO}} (a Short's link to its film) and other placeholders
     const fill = (t) => String(t).replace(/\{\{(\w+)\}\}/g, (x, k) => vars[k] ?? x);
     m.description = fill(m.description);
     for (const l of Object.keys(m.localizations)) m.localizations[l] = { title: fill(m.localizations[l].title), description: fill(m.localizations[l].description) };
-    const cfg = loadConfig();
     const v = (await call('GET', `${API}/videos?${q({ part: 'snippet,status', id })}`)).items?.[0];
     if (!v) throw new Error(`Няма видео ${id} в канала.`);
-    const pl = (cfg.playlists || []).find((p) => p.category === m.category);
     const tags = [...new Set([...m.tags, ...(pl?.tags || []), 'GoDeeper'])].filter((t, i, a) => a.slice(0, i + 1).join(',').length <= 480).slice(0, 30);
     const snippet = { title: m.title, description: m.description, categoryId: categoryOf(m.category, cfg), defaultLanguage: m.main, defaultAudioLanguage: m.main, tags };
     const status = { privacyStatus: v.status.privacyStatus, selfDeclaredMadeForKids: false, containsSyntheticMedia: true, embeddable: true, license: v.status.license || 'youtube', publicStatsViewable: true };
