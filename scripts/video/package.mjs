@@ -28,9 +28,20 @@ const SYSTEM = (lang) => `You are the YouTube producer of a documentary science 
 - pinned: the pinned comment — the sharp question of the finale in one sentence, then a vote with exactly two choices for the next episode: "Next: A — [a concrete product or belief] or B — [another]? Reply A or B." Concrete everyday things the same audience uses, never abstract fields.
 - poll: a Community poll — a question and 4 options (≤ 60 characters each), next beliefs to take apart.
 - hook: the opening of the description, what a viewer reads before "more": 2–3 very short punchy paragraphs (≤ 420 characters in all) — the betrayed promise, the most alarming real numbers of the film, a blunt last line.
-- shorts: 3 moments for Shorts, each 20–58 seconds of consecutive sentences that stand alone (a peak of realisation, the collapse, or the shareable formula). A stranger who never saw the film must follow it: the first sentence is a question or a striking fact — never a link to what came before ("Let's return to…", "Except…", "That is why…", a person or study named earlier and not introduced again); the last sentence closes the thought (a number, a verdict), not a lead-in to the next part. Prefer the moments with the film's most alarming real numbers: first and last sentence numbers, a hook line for the first second on screen, a scroll-stopping title (≤ 60 characters, the subject's name or the alarming number in it) and one line for its description.
+- shorts: 3 moments for Shorts, each 20–58 seconds of consecutive sentences that stand alone (a peak of realisation, the collapse, or the shareable formula). A stranger who never saw the film must follow it: the first sentence is the strongest line itself — the order, the quote, the number, the verdict — heard in the first second, because almost half the feed swipes away before second three; never a setup ("In the year 601, Pope Gregory writes to…": start at what he wrote), never a link to what came before ("Let's return to…", "Except…", "That is why…", a person or study named earlier and not introduced again); the last sentence closes the thought (a number, a verdict), not a lead-in to the next part. Prefer the moments with the film's most alarming real numbers: first and last sentence numbers, a hook line for the first second on screen, a scroll-stopping title (≤ 60 characters, the subject's name or the alarming number in it) and one line for its description.
 Return only JSON:
 {"subject":["…"],"chapters":[{"s":0,"mood":"mystery","main":"…","bg":"…"}],"titles":[{"main":"…","bg":"…"}],"thumbs":[{"main":"…","bg":"…"}],"pinned":{"main":"…","bg":"…"},"poll":{"main":{"q":"…","options":["…"]},"bg":{"q":"…","options":["…"]}},"hook":{"main":"…","bg":"…"},"shorts":[{"from":0,"to":0,"hook":{"main":"…","bg":"…"},"title":{"main":"…","bg":"…"},"line":{"main":"…","bg":"…"}}]}`;
+
+// A moment's first sentence when it only sets the scene — a date or a year first ("In the year 601,
+// Pope Gregory writes…", "In 1647, …", "През 601 г. …") — is dropped while the moment keeps ≥ 15 s:
+// a Short is judged in its first second, and a setup loses the feed (the Christmas Short: 45 % swiped).
+const SETUP = /^(in|by|around|on|during|през|в|около|im|en|à|nel|em|w|в)\s+(the\s+year\s+|the\s+)?(\d{2,4}\b|(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)[\s-]|(сто|двеста|триста|четиристотин|петстотин|шестстотин|седемстотин|осемстотин|деветстотин|хиляда)|година|\S+\s+(век|century))/i;
+export function strongStart(sentences, from, to) {
+    let a = from;
+    const end = to + 1 < sentences.length ? sentences[to + 1].start : sentences[to].start + 5;
+    while (a < to && SETUP.test(String(sentences[a].text).trim()) && end - sentences[a + 1].start >= 15) a++;
+    return a;
+}
 
 export async function makePackage({ sentences, total, title, lang = 'en', generate, parseJson, apiKey, log = () => {}, model = 'gemini-4-hydrogen' }) {
     const lines = sentences.map((s, i) => `${i} [${fmt(s.start)}] ${s.text}`).join('\n');
@@ -50,7 +61,9 @@ export async function makePackage({ sentences, total, title, lang = 'en', genera
     chapters = chapters.filter((c, k, a) => k === 0 || c.t - a[k - 1].t >= 10);
     if (chapters.length < 3) chapters = [];
     const shorts = (Array.isArray(j.shorts) ? j.shorts : []).map((x) => {
-        const a = Math.max(0, Math.min(sentences.length - 1, Number(x.from) || 0));
+        let a = Math.max(0, Math.min(sentences.length - 1, Number(x.from) || 0));
+        // a setup first (a date, a place, who wrote to whom) is cut: the Short starts at the strong line
+        a = strongStart(sentences, a, Math.min(sentences.length - 1, Number(x.to) || a));
         let b = Math.max(a, Math.min(sentences.length - 1, Number(x.to) || a));
         const end = (k) => (k + 1 < sentences.length ? sentences[k + 1].start : total);
         while (b > a && end(b) - sentences[a].start > 58) b--;
