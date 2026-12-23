@@ -14,6 +14,7 @@ name: YouTube
 #   meta <folder in the repo> <videoId|latest> — the same from a folder in the repository (video/published/…)
 #   comment <videoId|latest> --file <folder>/pinned.txt — a comment from the channel (pin it by hand)
 #   upload-run <run id of "Make video"> [--privacy …] [--publish-at …] [--lang en]
+#   upload-shorts-run <run id of "Make video"> <film videoId> [--privacy …] — the run's Shorts uploaded, each with its texts, the film's link and comment
 #   upload <folder in the repo> [--privacy …] [--publish-at …] — a folder with video.mp4, description*.txt, plan.json
 #   thumbnail <videoId> <image in the repo> — a custom thumbnail (needs the phone-verified channel)
 #   delete <videoId> --yes
@@ -25,7 +26,7 @@ on:
       command:
         description: 'Команда'
         type: choice
-        options: [whoami, upload, thumbnail, channel, channel-apply, meta-run, meta-shorts-run, meta, meta-shorts, comment, languages, list, stats, report, comments, reply, update, upload-run, delete]
+        options: [whoami, upload, thumbnail, channel, channel-apply, meta-run, meta-shorts-run, meta, meta-shorts, upload-shorts-run, comment, languages, list, stats, report, comments, reply, update, upload-run, delete]
         default: whoami
       args: { description: 'Аргументи (думи с интервал или JSON масив)', required: false, default: '' }
   # the channel settings (video/youtube-channel.json) are applied whenever they change
@@ -68,13 +69,13 @@ jobs:
         with:
           node-version: '22'
       - name: Video of a "Make video" run
-        if: inputs.command == 'upload-run' || inputs.command == 'meta-run' || inputs.command == 'meta-shorts-run'
+        if: inputs.command == 'upload-run' || inputs.command == 'meta-run' || inputs.command == 'meta-shorts-run' || inputs.command == 'upload-shorts-run'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           run=$(node -e 'const a=(process.env.YT_ARGS||"").trim(); console.log((a.startsWith("[")?JSON.parse(a):a.split(/\s+/))[0])')
           [[ "$run" =~ ^[0-9]+$ ]] || { echo "$YT_CMD иска номер на run"; exit 1; }
-          if [ "$YT_CMD" = meta-shorts-run ]; then
+          if [ "$YT_CMD" = meta-shorts-run ] || [ "$YT_CMD" = upload-shorts-run ]; then
             gh run download "$run" --repo "$GITHUB_REPOSITORY" -n shorts -D out/plan/shorts
             ls -la out/plan/shorts
           else
@@ -87,10 +88,11 @@ jobs:
       - name: Run
         run: |
           set -o pipefail
-          if [ "$YT_CMD" = upload-run ] || [ "$YT_CMD" = meta-run ] || [ "$YT_CMD" = meta-shorts-run ]; then
+          if [ "$YT_CMD" = upload-run ] || [ "$YT_CMD" = meta-run ] || [ "$YT_CMD" = meta-shorts-run ] || [ "$YT_CMD" = upload-shorts-run ]; then
             c=meta; f=out/plan
             [ "$YT_CMD" = upload-run ] && c=upload
             [ "$YT_CMD" = meta-shorts-run ] && { c=meta-shorts; f=out/plan/shorts; }
+            [ "$YT_CMD" = upload-shorts-run ] && { c=upload-shorts; f=out/plan/shorts; }
             # the run id becomes the folder
             YT_CMD=$c YT_ARGS=$(F=$f node -e 'const a=(process.env.YT_ARGS||"").trim(); const x=a.startsWith("[")?JSON.parse(a):a.split(/\s+/); x[0]=process.env.F; console.log(JSON.stringify(x))') \
               node scripts/youtube.mjs --from-env | tee out.txt

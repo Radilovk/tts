@@ -25,7 +25,7 @@
 // Note: videos uploaded through an API project that Google has not audited stay private
 // (Google's rule since 2020) — publish them in YouTube Studio, or apply for the audit.
 
-import { readFileSync, readdirSync, existsSync, writeFileSync, statSync, openSync, readSync, closeSync, appendFileSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, writeFileSync, statSync, openSync, readSync, closeSync, appendFileSync, copyFileSync } from 'node:fs';
 import { join, resolve, extname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -513,6 +513,21 @@ export async function metaShorts(dir, film) {
     for (const p of pairs) { log(`  ${p.folder.split('/').pop()} → ${p.id}`); await meta(p.folder, p.id, { vars: { VIDEO: film } }); }
 }
 
+// The Shorts of a film uploaded (shorts.mjs: short-N.mp4 beside its folder short-N): each goes up with its
+// own texts, then gets the link to the film ({{VIDEO}}), every language and its comment at once — by the
+// id the upload returned (matching by length would miss an upload YouTube has not processed yet)
+export async function uploadShorts(dir, film, { privacy = 'private', publishAt } = {}) {
+    dir = resolve(dir);
+    if (!film) throw new Error('Нужен е филмът: upload-shorts <папка> <videoId на филма>');
+    const folders = readdirSync(dir).filter((f) => /^short-\d+$/.test(f)).sort();
+    for (const f of folders) {
+        const d = join(dir, f), mp4 = join(dir, `${f}.mp4`);
+        if (!existsSync(join(d, 'video.mp4')) && existsSync(mp4)) copyFileSync(mp4, join(d, 'video.mp4'));
+        const v = await upload(d, { privacy, publishAt });
+        await meta(d, v.id, { vars: { VIDEO: film } });
+    }
+}
+
 // Every channel setting the API shows (read-only)
 export async function channel() {
     const d = await call('GET', `${API}/channels?${q({ part: 'id,snippet,brandingSettings,localizations,status,topicDetails,contentDetails,statistics', mine: 'true' })}`);
@@ -556,6 +571,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         else if (cmd === 'channel-apply') await channelApply(rest[0]);
         else if (cmd === 'meta') await meta(rest[0], rest[1], { lang: f.lang, vars: f.video ? { VIDEO: f.video } : {} });
         else if (cmd === 'meta-shorts') await metaShorts(rest[0], rest[1]);
+        else if (cmd === 'upload-shorts') await uploadShorts(rest[0], rest[1], { privacy: f.privacy || 'private', publishAt: f['publish-at'] });
         else if (cmd === 'languages') await languages(rest[0]);
         else if (cmd === 'list') await list(Number(rest[0]) || 20);
         else if (cmd === 'upload') await upload(rest[0], { privacy: f.privacy || 'private', publishAt: f['publish-at'], lang: f.lang });
