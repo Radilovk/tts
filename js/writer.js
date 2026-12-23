@@ -505,7 +505,36 @@ ${i === 0 ? 'Това е началото на разказа.' : i === sections
         });
         return cleanNarration(r.text);
     };
-    if (onPart) {
+    // A script of up to ~20000 characters (a film of up to ~15 minutes) is written in ONE call, the
+    // whole story at once: acts written apart from each other could not see each other — they
+    // introduced the same person twice, lost the set-up of a line ("Но не е." with nothing before
+    // it), could plant nothing early to pay off late, and each act re-read the whole source and
+    // scenario (9 calls and 1.27 $ for a 10-minute Christmas script). The parts stay the plan's outline.
+    const whole = !onPart && goal <= 20000 && sections.length > 1;
+    if (whole) {
+        const outline = sections.map((x, k) => `${k + 1}. ${x.name} (~${x.chars} знака; котви: ${(x.anchors || []).join(', ') || '—'}): ${x.beats || ''}`).join('\n');
+        const prompt = `${source}
+
+ПЛАН НА РАЗКАЗА:
+${planText}
+
+Напиши ЦЕЛИЯ разказ наведнъж, по частите от плана, в този ред:
+${outline}
+
+Котвите (разкажи ги конкретно — какво направиха и какво измериха; имена, години и числа само там, където носят причинната връзка; метафората само след котвата):
+${anchors.map(anchorText).join('\n') || 'Стъпи на фактите от плана.'}
+
+Обем: около ${goal} знака (не по-малко от ${Math.round(minChars * 0.9)}). Това е един непрекъснат разказ, не отделни глави: това, което залагаш в началото (загадка, обещание, недовършена сцена), го изплащаш по-късно; всяка част завършва с нещо, което тегли към следващата; никой човек и никоя сцена не се представят два пъти.
+Върни само самия текст за четене на глас: абзаци, разделени с празен ред, без заглавия, без номера, без Markdown, без бележки за музика. Паузите за размисъл — отделен абзац само с „…“ или с „…!“, само на местата, които сценарият иска.`;
+        onProgress?.(0.1, 'Пиша целия разказ…');
+        const r = await call({
+            system: scenario, prompt, what: 'целият разказ', task: 'write', maxTokens: Math.round(goal * 0.8) + 24576,
+            onDelta: (n, thinking, m) => onProgress?.(0.1 + 0.75 * Math.min(1, n / goal), `Пиша · ${m} · ${thinking && !n ? 'обмисля…' : `${n} знака`}`),
+        });
+        parts[0] = cleanNarration(r.text);
+        sections.splice(1);         // one part from here on (no lengthening by act, no seams)
+        sections[0].chars = goal;
+    } else if (onPart) {
         // Ordered: each act handed over as written (the app voices it while the next is written)
         for (let i = 0; i < sections.length; i++) {
             onProgress?.(0.08 + 0.8 * i / sections.length, `Пиша: ${sections[i].name} (${i + 1}/${sections.length})`);
@@ -518,7 +547,9 @@ ${i === 0 ? 'Това е началото на разказа.' : i === sections
     }
 
     // 3. Too short: the acts furthest below their share are written again, longer
-    for (let round = 0; expand && round < 3 && len(parts) < minChars; round++) {
+    // (only when clearly short — below 85 % of the length asked; padding a story to reach a number of
+    // characters makes it weaker, and each round re-writes a whole act)
+    for (let round = 0; expand && !whole && round < 2 && len(parts) < minChars * 0.85; round++) {
         const order = sections.map((s, i) => ({ i, gap: s.chars - parts[i].length })).sort((a, b) => b.gap - a.gap);
         const i = order[0].i;
         onProgress?.(0.9, `Разширявам: ${sections[i].name}`);
