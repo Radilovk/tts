@@ -129,7 +129,8 @@ test('accent on screen: words only in a film with no other language; too long �
     assert.match(beatFilter(accent, 4), /drawtext/);
     process.env.BEAT_TEXT = 'off';
     assert.doesNotMatch(beatFilter(accent, 4), /drawtext/);
-    assert.match(beatFilter(accent, 4), /drawbox/);
+    // the darkening falls over 0.45 s from the last word (never a jump)
+    assert.match(beatFilter(accent, 4), /eq=brightness='-0\.30\*pow\(clip\(\(t-2\.000\)\/0\.45/);
     delete process.env.BEAT_TEXT;
     assert.match(beatFilter({ ...accent, text: 'дума '.repeat(30) }, 4), /fade=t=out/);
     assert.match(beatFilter({ style: 'reflect', at: 2 }, 4), /fade=t=out:st=2.100/);

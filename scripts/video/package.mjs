@@ -17,7 +17,7 @@ const fmt = (t) => {
 const NAMES = { en: 'English', bg: 'Bulgarian', de: 'German', es: 'Spanish', fr: 'French' };
 
 const SYSTEM = (lang) => `You are the YouTube producer of a documentary science channel whose signature is taking oversimplified beliefs apart (a common belief is built up, collapses, and is rebuilt on a deeper mechanism; the episode ends with a sharp question, a share prompt and a vote on the next topic). From the narration with its sentence numbers and start times, prepare the publishing package. Write every text in ${NAMES[lang] || lang} ("main") and in Bulgarian ("bg"). The goal is to GRAB attention, not to inform evenly: shocking, provocative, a strong curiosity gap ("what they don't want you to know", "what they hide", the most alarming real number of the film). Every claim must stand on a fact the video itself says — loud, never invented. No medical advice, no emojis.
-- chapters: 5–8, following the episode's turns (the trap of the obvious, the breaking point, the collapse, the deeper mechanism, the provocation, the finale). Each starts at a sentence: give its number. The first chapter starts at sentence 0. Titles 2–6 words, intriguing but honest.
+- chapters: 5–8, following the episode's turns (the trap of the obvious, the breaking point, the collapse, the deeper mechanism, the provocation, the finale). Each starts at a sentence: give its number. The first chapter starts at sentence 0. Titles 2–6 words, intriguing but honest. Each has the mood of its music: "tension" (the trap, the collapse, a danger), "mystery" (the question, the investigation, the mechanism), "somber" (the cost, the human consequence), "resolve" (the finale, the answer).
 - titles: 3 genuinely different titles for YouTube's A/B test (≤ 55 characters — a phone shows ~45; the first is the one published), one of each form, all about what the VIEWER does, eats, drinks or believes:
   1. the "you do it" title — the viewer's own action and its hidden effect: "What [X] Does to Your Body in 5 Minutes", "Why [product] Does the Opposite of Its Label", "The [X] Lie That Wrecks Your [Y]";
   2. the shock-number title — the film's most alarming real figure, with its exact meaning ("Venous Oxygen Drops From 71% to 46%", never "Oxygen Crashes to 46%");
@@ -30,7 +30,7 @@ const SYSTEM = (lang) => `You are the YouTube producer of a documentary science 
 - hook: the opening of the description, what a viewer reads before "more": 2–3 very short punchy paragraphs (≤ 420 characters in all) — the betrayed promise, the most alarming real numbers of the film, a blunt last line.
 - shorts: 3 moments for Shorts, each 20–58 seconds of consecutive sentences that stand alone (a peak of realisation, the collapse, or the shareable formula). A stranger who never saw the film must follow it: the first sentence is a question or a striking fact — never a link to what came before ("Let's return to…", "Except…", "That is why…", a person or study named earlier and not introduced again); the last sentence closes the thought (a number, a verdict), not a lead-in to the next part. Prefer the moments with the film's most alarming real numbers: first and last sentence numbers, a hook line for the first second on screen, a scroll-stopping title (≤ 60 characters, the subject's name or the alarming number in it) and one line for its description.
 Return only JSON:
-{"subject":["…"],"chapters":[{"s":0,"main":"…","bg":"…"}],"titles":[{"main":"…","bg":"…"}],"thumbs":[{"main":"…","bg":"…"}],"pinned":{"main":"…","bg":"…"},"poll":{"main":{"q":"…","options":["…"]},"bg":{"q":"…","options":["…"]}},"hook":{"main":"…","bg":"…"},"shorts":[{"from":0,"to":0,"hook":{"main":"…","bg":"…"},"title":{"main":"…","bg":"…"},"line":{"main":"…","bg":"…"}}]}`;
+{"subject":["…"],"chapters":[{"s":0,"mood":"mystery","main":"…","bg":"…"}],"titles":[{"main":"…","bg":"…"}],"thumbs":[{"main":"…","bg":"…"}],"pinned":{"main":"…","bg":"…"},"poll":{"main":{"q":"…","options":["…"]},"bg":{"q":"…","options":["…"]}},"hook":{"main":"…","bg":"…"},"shorts":[{"from":0,"to":0,"hook":{"main":"…","bg":"…"},"title":{"main":"…","bg":"…"},"line":{"main":"…","bg":"…"}}]}`;
 
 export async function makePackage({ sentences, total, title, lang = 'en', generate, parseJson, apiKey, log = () => {}, model = 'gemini-4-hydrogen' }) {
     const lines = sentences.map((s, i) => `${i} [${fmt(s.start)}] ${s.text}`).join('\n');
@@ -44,7 +44,7 @@ export async function makePackage({ sentences, total, title, lang = 'en', genera
     }
     const at = (i) => sentences[Math.max(0, Math.min(sentences.length - 1, Number(i) || 0))]?.start || 0;
     // chapters by YouTube's rules: from 0:00, in order, at least 10 s apart, at least three
-    let chapters = (Array.isArray(j.chapters) ? j.chapters : []).map((c) => ({ t: at(c.s), main: String(c.main || '').trim(), bg: String(c.bg || '').trim() }))
+    let chapters = (Array.isArray(j.chapters) ? j.chapters : []).map((c) => ({ t: at(c.s), main: String(c.main || '').trim(), bg: String(c.bg || '').trim(), ...(['tension', 'mystery', 'somber', 'resolve'].includes(c.mood) ? { mood: c.mood } : {}) }))
         .filter((c) => c.main).sort((a, b) => a.t - b.t);
     if (chapters.length) chapters[0].t = 0;
     chapters = chapters.filter((c, k, a) => k === 0 || c.t - a[k - 1].t >= 10);

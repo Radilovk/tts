@@ -18,10 +18,16 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import { cpus, tmpdir } from 'node:os';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { fitToVoice, pausesOf } from './fit.mjs';
 
 const FPS = 25;
 const UA = 'Razkazvach-video/1.0 (https://github.com/Radilovk/tts)';
-const DIP = 0.3;           // seconds of fade at a paragraph change
+const DIP = 0.3;           // seconds of fade at a paragraph change (fit.mjs: from the voice's real pause)
+// a shot's fades at a paragraph change, as fit.mjs measured them on the voice (else DIP)
+const FI = (s) => s.dipIn && (s.fadeIn || true);
+const FO = (s) => s.dipOut && (s.fadeOut ? { d: s.fadeOut, st: s.fadeOutAt } : true);
+const finOf = (x) => (x === true ? DIP : +x || 0);
+const foOf = (x, d) => (!x ? null : x === true ? { d: DIP, st: d - DIP } : { d: x.d, st: x.st != null && x.st >= 0 ? x.st : d - x.d });
 // Output size and quality come from the plan (1080p; 720p only for an old plan); set by
 // setOutput() before rendering
 let W = 1920, H = 1080;
@@ -98,13 +104,16 @@ export function labelFilter(label, d, card = false) {
 //    slowly fades to black, so the thought stays with the viewer; the next picture rises out of the
 //    dark BEFORE the voice comes back (an L-cut: the new image leads into the new thought).
 // beat = { style: 'accent'|'reflect', at: seconds into the shot where the voice stops, text }
+// the darkening of a freeze: not a jump but a fall over 0.45 s (eased), the colour draining with it —
+// the eye reads it as the film stopping to think, not as a fault
+export const darken = (at) => `,eq=brightness='-0.30*pow(clip((t-${at.toFixed(3)})/0.45,0,1),0.6)':saturation='1-0.55*clip((t-${at.toFixed(3)})/0.45,0,1)':eval=frame`;
 export function beatFilter(beat, d) {
     if (!beat || !(beat.at > 0) || beat.at >= d - 0.3) return '';
     const at = beat.at;
     // a dubbed video (another language on its own audio track; YouTube's auto-dub too) gets no words
     // burned in: the accent is the freeze and the darkening alone (the owner's choice)
     if (beat.style === 'accent' && (process.env.BEAT_TEXT === 'off' || !beat.text || !FONT))
-        return `,drawbox=x=0:y=0:w=iw:h=ih:color=black@0.5:t=fill:enable='gte(t,${at.toFixed(3)})'`;
+        return darken(at);
     if (beat.style !== 'accent') {
         const st = at + 0.1;
         return `,fade=t=out:st=${st.toFixed(3)}:d=${Math.max(0.4, d - st).toFixed(3)}`;
@@ -125,7 +134,7 @@ export function beatFilter(beat, d) {
     const y0 = Math.round(H / 2 - (lines.length * gap) / 2);
     const a = `if(lt(t,${(at + 0.05).toFixed(2)}),0,min(1,(t-${(at + 0.05).toFixed(2)})/0.18))`;
     const on = `enable='gte(t,${at.toFixed(3)})'`;
-    return `,drawbox=x=0:y=0:w=iw:h=ih:color=black@0.55:t=fill:${on}` + lines.map((l, k) => {
+    return darken(at) + lines.map((l, k) => {
         const f = join(dir, `beat-${labelN++}.txt`);
         writeFileSync(f, l);
         return `,drawtext=fontfile=${esc(FONT_B)}:textfile=${esc(f)}:fontsize=${fs}:x=(w-text_w)/2:y=${y0 + k * gap}:fontcolor=white:alpha='${a}':shadowcolor=black@0.7:shadowx=2:shadowy=2:${on}`;
@@ -294,8 +303,8 @@ function hasText(file) {
 
 async function renderCard(shot, out, a = {}) {
     const d = shot.frames / FPS;
-    const out_ = shot.endFade ? Math.min(shot.endFade, d) : shot.dipOut ? DIP : 0;
-    const fades = `${shot.dipIn || shot.lead ? `,fade=t=in:st=0:d=${shot.lead || DIP}` : ''}${out_ ? `,fade=t=out:st=${(d - out_).toFixed(3)}:d=${out_}` : ''}`;
+    const fo = shot.endFade ? { d: Math.min(shot.endFade, d), st: d - Math.min(shot.endFade, d) } : foOf(FO(shot), d);
+    const fades = `${shot.dipIn || shot.lead ? `,fade=t=in:st=0:d=${shot.lead || finOf(FI(shot))}` : ''}${fo ? `,fade=t=out:st=${fo.st.toFixed(3)}:d=${fo.d}` : ''}`;
     await ff(['-f', 'lavfi', '-i', `color=c=0x14171c:s=${W}x${H}:r=${FPS}`, '-frames:v', String(shot.frames),
         '-vf', `vignette=PI/4,setsar=1${labelFilter(shot.label || a.label, shot.beat ? shot.beat.at : d, true)}${fades}${beatFilter(shot.beat, d)},${NORM}`, ...ENC, out]);
 }
@@ -310,7 +319,8 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null
     const beat = fx.beat && fx.beat.at > 0 && fx.beat.at < d - 0.3 ? fx.beat : null;
     const lab = labelFilter(label, beat ? beat.at : d);
     const end = fx.end && !beat ? Math.min(fx.end, d) : 0;
-    const fades = `${fx.lead ? `,fade=t=in:st=0:d=${fx.lead.toFixed(3)}` : fadeIn ? `,fade=t=in:st=0:d=${DIP}` : ''}${end ? `,fade=t=out:st=${(d - end).toFixed(3)}:d=${end.toFixed(3)}` : fadeOut && !beat ? `,fade=t=out:st=${(d - DIP).toFixed(3)}:d=${DIP}` : ''}${beatFilter(beat, d)}`;
+    const fo = fadeOut && !beat ? foOf(fadeOut, d) : null;
+    const fades = `${fx.lead ? `,fade=t=in:st=0:d=${fx.lead.toFixed(3)}` : fadeIn ? `,fade=t=in:st=0:d=${finOf(fadeIn)}` : ''}${end ? `,fade=t=out:st=${(d - end).toFixed(3)}:d=${end.toFixed(3)}` : fo ? `,fade=t=out:st=${fo.st.toFixed(3)}:d=${fo.d}` : ''}${beatFilter(beat, d)}`;
     if (shot.kind === 'video') {
         const D = probeDuration(file) || shot.duration || d;
         // A long shot (a scene with no second clip) is cut from several moments of the same
@@ -326,8 +336,9 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null
                 const len = f / FPS, slot = avail / k;
                 const st = head + j * slot + Math.max(0, (slot - len) / 2);
                 const sub = `${out}.p${j}.mp4`;
-                const fi = (j === 0 && (fadeIn || fx.lead) ? `,fade=t=in:st=0:d=${(fx.lead || DIP).toFixed(3)}` : '') + (j === 0 ? labelFilter(label, len) : '');
-                const fo = j === k - 1 && fadeOut ? `,fade=t=out:st=${(len - DIP).toFixed(3)}:d=${DIP}` : '';
+                const fi = (j === 0 && (fadeIn || fx.lead) ? `,fade=t=in:st=0:d=${(fx.lead || finOf(fadeIn)).toFixed(3)}` : '') + (j === 0 ? labelFilter(label, len) : '');
+                const fod = fadeOut ? Math.min(len - 0.1, foOf(fadeOut, d).d) : 0;
+                const fo = j === k - 1 && fadeOut ? `,fade=t=out:st=${(len - fod).toFixed(3)}:d=${fod.toFixed(3)}` : '';
                 await ff(['-ss', st.toFixed(3), '-t', (len + 0.5).toFixed(3), '-i', file, '-an',
                     '-vf', `${detectCrop(file, st)}scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=1${fi}${fo},${NORM}`,
                     '-frames:v', String(f), ...ENC, sub]);
@@ -387,6 +398,17 @@ export async function renderShard(dir, k, n) {
     dir = resolve(dir);     // the concat lists name files by absolute path (ffmpeg reads relative ones from the list's folder)
     const plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8'));
     setOutput(plan);
+    // the edit fitted to the real voice: the freeze on the last word, the dip through the whole silence,
+    // the next picture before the voice (fit.mjs) — the same on every machine (the same voice)
+    const voice = join(dir, 'voice.wav');
+    if (existsSync(voice) && plan.fit !== false) {
+        const r = spawnSync('ffmpeg', ['-v', 'error', '-i', voice, '-ac', '1', '-ar', '16000', '-f', 's16le', 'pipe:1'], { maxBuffer: 1 << 30 });
+        if (!r.status) {
+            const pcm = new Int16Array(r.stdout.buffer, r.stdout.byteOffset, r.stdout.byteLength >> 1);
+            const f = fitToVoice(plan.shots, pausesOf(pcm, 16000), FPS);
+            if (k === 0) log(`Монтаж по гласа: ${f.beats} паузи за мисъл на последната дума, ${f.dips} смени на абзац през цялата тишина`);
+        }
+    }
     const shots = shardRange(plan, k, n);
     const work = join(dir, `work-${k}`);
     mkdirSync(work, { recursive: true });
@@ -420,7 +442,7 @@ export async function renderShard(dir, k, n) {
                 // for "the calories on the label" IS the picture; refusing it held the shot before for 5 s)
                 } else if (!a.exact && (a.score ?? 0) < 7 && hasText(f)) { log(`  отхвърлена снимка (надписи): ${a.page}`); continue; }
                 // (the words name what the planned picture shows: a stand-in picture gets none)
-                await renderShot(a, f, out, shot.frames, shot.index, shot.dipIn, shot.dipOut, at, a.exact ? shot.label : null, { beat: shot.beat, lead: shot.lead, end: shot.endFade });
+                await renderShot(a, f, out, shot.frames, shot.index, FI(shot), FO(shot), at, a.exact ? shot.label : null, { beat: shot.beat, lead: shot.lead, end: shot.endFade });
                 files[j] = out;
                 shot.used = a;
                 shot.usedFile = f;
@@ -439,7 +461,7 @@ export async function renderShard(dir, k, n) {
     const again = async (x, frames, extra = {}) => {
         const sx = { ...shots[x], ...extra, frames };
         if (sx.used.kind === 'card') await renderCard(sx, files[x], sx.used);
-        else await renderShot(sx.used, sx.usedFile, files[x], frames, sx.index, sx.dipIn, sx.dipOut, null, sx.used.exact ? sx.label : null, { beat: sx.beat, lead: sx.lead, end: sx.endFade });
+        else await renderShot(sx.used, sx.usedFile, files[x], frames, sx.index, FI(sx), FO(sx), null, sx.used.exact ? sx.label : null, { beat: sx.beat, lead: sx.lead, end: sx.endFade });
     };
     for (let j = 0; j < shots.length; j++) {
         if (files[j]) continue;
@@ -455,7 +477,7 @@ export async function renderShard(dir, k, n) {
             const at = D - (shown.start + shown.len) - 0.5 >= d ? shown.start + shown.len + 0.5 : shown.start - 0.5 >= d ? shown.start - 0.5 - d : null;
             if (at == null) continue;
             try {
-                await renderShot(shots[x].used, shots[x].usedFile, out, sh.frames, sh.index + 3, sh.dipIn, sh.dipOut, at, null, { beat: sh.beat, lead: sh.lead, end: sh.endFade });
+                await renderShot(shots[x].used, shots[x].usedFile, out, sh.frames, sh.index + 3, FI(sh), FO(sh), at, null, { beat: sh.beat, lead: sh.lead, end: sh.endFade });
                 // (its file too: a shot after it may have to run on from it — without the file that
                 // failed and left 7.8 s of black)
                 files[j] = out; sh.used = shots[x].used; sh.usedFile = shots[x].usedFile; sh.shown = { start: at, len: d };
@@ -465,11 +487,11 @@ export async function renderShard(dir, k, n) {
         const prev = j - 1, next = j + 1;
         try {
             if (prev >= 0 && files[prev] && files[prev] !== 'merged' && shots[prev].used && (shots[prev].usedFile || shots[prev].used.kind === 'card') && !shots[prev].beat && !sh.lead) {
-                await again(prev, shots[prev].frames + sh.frames, { beat: sh.beat ? { ...sh.beat, at: sh.beat.at + shots[prev].frames / FPS } : undefined, dipOut: sh.dipOut, endFade: sh.endFade });
+                await again(prev, shots[prev].frames + sh.frames, { beat: sh.beat ? { ...sh.beat, at: sh.beat.at + shots[prev].frames / FPS } : undefined, dipOut: sh.dipOut, fadeOut: sh.fadeOut, fadeOutAt: sh.fadeOutAt != null ? sh.fadeOutAt + shots[prev].frames / FPS : undefined, endFade: sh.endFade });
                 shots[prev].frames += sh.frames; files[j] = 'merged'; log(`  кадър ${sh.index + 1}: предишният продължава`); continue;
             }
             if (next < shots.length && files[next] && files[next] !== 'merged' && shots[next].used && (shots[next].usedFile || shots[next].used.kind === 'card') && !sh.beat) {
-                await again(next, shots[next].frames + sh.frames, { lead: sh.lead, dipIn: sh.dipIn, beat: shots[next].beat ? { ...shots[next].beat, at: shots[next].beat.at + d } : undefined, label: null });
+                await again(next, shots[next].frames + sh.frames, { lead: sh.lead, dipIn: sh.dipIn, fadeIn: sh.fadeIn, beat: shots[next].beat ? { ...shots[next].beat, at: shots[next].beat.at + d } : undefined, label: null });
                 shots[next].frames += sh.frames; files[j] = 'merged'; log(`  кадър ${sh.index + 1}: следващият започва по-рано`); continue;
             }
         } catch (e) { log(`  кадър ${sh.index + 1}: ${e.message}`); }
@@ -482,7 +504,7 @@ export async function renderShard(dir, k, n) {
             const img = join(work, `still-${sh.index}.jpg`);
             try {
                 await ff(['-ss', ((shots[x].frames / FPS) * 0.6).toFixed(2), '-i', files[x], '-frames:v', '1', '-q:v', '2', img]);
-                await renderShot({ kind: 'photo', exact: false }, img, out, sh.frames, sh.index + 5, sh.dipIn, sh.dipOut, null, null, { beat: sh.beat, lead: sh.lead, end: sh.endFade });
+                await renderShot({ kind: 'photo', exact: false }, img, out, sh.frames, sh.index + 5, FI(sh), FO(sh), null, null, { beat: sh.beat, lead: sh.lead, end: sh.endFade });
                 still = true; log(`  кадър ${sh.index + 1}: без картина — спокоен кадър от съседния (${shots[x].index + 1})`);
             } catch (e) { log(`  кадър ${sh.index + 1}: ${e.message}`); }
         }
@@ -508,8 +530,26 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     const list = join(dir, 'parts.txt');
     writeFileSync(list, parts.map((f) => `file '${join(dir, f).replace(/'/g, "'\\''")}'`).join('\n'));
     const video = join(dir, 'video.mp4');
+    // the sound designer (sound.mjs): the voice over music beds by chapter, with the sounds of the edit;
+    // without music (none downloaded) the voice alone, as before
+    let audio = join(dir, 'voice.wav'), music = null;
+    if (plan.sound !== false) {
+        const { mixSound, creditOf } = await import('./sound.mjs');
+        const mixed = join(dir, 'mix.m4a');
+        music = await mixSound(dir, plan, audio, mixed, { log });
+        if (music) {
+            audio = mixed;
+            plan.musicCredit = creditOf(music);
+            // a dubbed track gets the same beds and sounds (on YouTube it replaces the whole audio)
+            const dd = join(dir, 'dubs');
+            for (const f of existsSync(dd) ? readdirSync(dd).filter((x) => /^audio-[a-z]{2}\.m4a$/.test(x)) : []) {
+                const tmp = join(dd, `mixed-${f}`);
+                if (await mixSound(dir, plan, join(dd, f), tmp, { log: () => {} })) { renameSync(tmp, join(dd, f)); log(`Звук: ${f} — същата музика и звуци`); }
+            }
+        }
+    }
     const sub = plan.burnSubtitles ? ['-vf', `subtitles=${join(dir, 'captions.srt').replace(/[:\\']/g, '\\$&')}:force_style='FontSize=20,Outline=1,MarginV=40'`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(plan.crf || 21), '-pix_fmt', 'yuv420p'] : ['-c:v', 'copy'];
-    await ff(['-f', 'concat', '-safe', '0', '-i', list, '-i', join(dir, 'voice.wav'), '-map', '0:v', '-map', '1:a', ...sub,
+    await ff(['-f', 'concat', '-safe', '0', '-i', list, '-i', audio, '-map', '0:v', '-map', '1:a', ...sub,
         '-c:a', 'aac', '-b:a', plan.res === 720 ? '80k' : '128k', '-ac', '1', '-ar', '48000', '-shortest', '-movflags', '+faststart',
         '-metadata', `title=${plan.title}`, '-metadata', 'comment=Озвучено с изкуствен интелект, илюстрирано с истински кадри — Разказвач', video]);
     // Dubbed tracks (scripts/video/dub.mjs) stay separate files (dubs/audio-<lang>.m4a) for YouTube Studio
@@ -541,6 +581,7 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
         const a = u.used;
         if (a && a.kind !== 'card' && !credits.has(a.page || a.source)) credits.set(a.page || a.source, `${a.source}${a.author ? ` — ${a.author}` : ''}${a.license ? ` (${a.license})` : ''}${a.page ? `: ${a.page}` : ''}`);
     }
+    if (plan.musicCredit) credits.set('music', plan.musicCredit);
     const creditLines = [...credits.values()].map((c) => `• ${c}`).join('\n');
     // the research the text stands on (evidence.mjs): the same list in every language
     const SRC_HEAD = { bg: 'Научни източници', en: 'Scientific sources', de: 'Wissenschaftliche Quellen', es: 'Fuentes científicas', fr: 'Sources scientifiques', it: 'Fonti scientifiche', pl: 'Źródła naukowe', ja: '科学的出典' };
@@ -567,6 +608,8 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
         pl: ['Narracja AI (Gemini), ilustrowana wolnymi nagraniami i materiałami archiwalnymi.', 'Materiały'],
         ja: ['AI（Gemini）によるナレーション。フリー素材とアーカイブ映像を使用。', '映像'],
     };
+    // the music's credit (CC BY) right under the AI note in every description: it always stays
+    if (plan.musicCredit) for (const l of Object.keys(AI)) AI[l][0] += `\n${plan.musicCredit}`;
     const [mainNote, mainHead] = AI[main] || AI.en;
     // chapters right under the opening (YouTube reads the timestamps from the description)
     const { chaptersText, packageText, fmtTime, uploadSchedule, scheduleText } = await import('./package.mjs');
@@ -610,7 +653,7 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
         const have = new Set([main, ...metas.map((f) => f.slice(5, 7))]);
         const times = (P.chapters || []).map((c) => fmtTime(c.t));
         const sourcesText = srcLinesOf(110);
-        const write = (l, x) => writeFileSync(join(dir, `description-${l}.txt`), L10N.describe(l, { ...x, times, sources: sourcesText }));
+        const write = (l, x) => writeFileSync(join(dir, `description-${l}.txt`), L10N.describe(l, { ...x, times, sources: sourcesText, music: plan.musicCredit }));
         if (main !== 'bg' && !have.has('bg') && P.titles?.[0]?.bg) write('bg', { title: P.titles[0].bg, hook: P.hook?.bg || '', chapters: (P.chapters || []).map((c) => c.bg || c.main) });
         const done = Object.entries(P.i18n || {}).filter(([l]) => !have.has(l));
         for (const [l, x] of done) write(l, x);

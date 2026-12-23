@@ -50,11 +50,11 @@ export async function localize(src, { generate, parseJson, apiKey, model = 'gemi
 
 // A description: the title line, the hook, the chapters, the sources (the same list everywhere),
 // the AI note and where the footage credits are; at most 4900 characters
-export function describe(l, { title, hook, chapters = [], times = [], sources = '', credits = '' }) {
+export function describe(l, { title, hook, chapters = [], times = [], sources = '', credits = '', music = '' }) {
     const L = label(l);
     const ch = chapters.length >= 3 ? `\n\n${L.chapters}:\n${chapters.map((c, i) => `${times[i]} ${c}`).join('\n')}` : '';
     const head = `${title}\n\n${hook}${ch}`;
-    const tail = `\n\n${L.ai}\n\n${credits || L.credits}\n`;
+    const tail = `\n\n${L.ai}${music ? `\n${music}` : ''}\n\n${credits || L.credits}\n`;
     let src = sources ? `\n\n${L.sources}:\n${sources}` : '';
     while (head.length + src.length + tail.length > 4900 && src.includes('\n')) src = src.slice(0, src.lastIndexOf('\n'));
     return `${head}${src}${tail}`.slice(0, 4900);

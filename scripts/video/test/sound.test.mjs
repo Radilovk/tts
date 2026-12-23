@@ -1,0 +1,42 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fitToVoice, pausesOf, LEAD } from '../fit.mjs';
+import { soundEvents, moods } from '../sound.mjs';
+
+test('the edit follows the real voice: freeze on the last word, dip through the silence, picture before the voice', () => {
+    const fps = 25;
+    const shots = [
+        { start: 0, end: 8, frames: 200, beat: { style: 'accent', at: 5.35 } },   // planned 0.35 s late
+        { start: 8, end: 14, frames: 150, dipOut: true },
+        { start: 14, end: 20, frames: 150, dipIn: true },
+    ];
+    // the voice: stops at 5.0 (3 s pause), stops at 12.8 and comes back at 14.05
+    fitToVoice(shots, [[5.0, 8.0], [12.8, 14.05]], fps);
+    assert.equal(shots[0].beat.at, 5);
+    const cut = shots[1].start + shots[1].frames / fps;
+    assert.ok(Math.abs(cut - (14.05 - LEAD)) <= 1 / fps + 1e-9, `cut ${cut}`);
+    assert.equal(shots[1].frames + shots[2].frames, 300, 'nothing after the cut moves');
+    assert.ok(Math.abs(shots[1].fadeOutAt - (12.85 - 8)) < 0.02, 'the fade starts with the silence');
+    assert.ok(shots[1].fadeOut >= 0.3 && shots[1].fadeOut <= 1.2);
+    // a pause in a PCM voice
+    const rate = 16000, pcm = new Int16Array(rate * 3);
+    for (let i = 0; i < rate; i++) pcm[i] = 8000 * Math.sin(i / 5);
+    for (let i = rate * 2; i < rate * 3; i++) pcm[i] = 8000 * Math.sin(i / 5);
+    const p = pausesOf(pcm, rate);
+    assert.equal(p.length, 1);
+    assert.ok(Math.abs(p[0][0] - 1) < 0.02 && Math.abs(p[0][1] - 2) < 0.02);
+});
+
+test('the sound designer: a bed per chapter by mood, an impact on an accent, a whoosh into each chapter', () => {
+    assert.deepEqual(moods([{}, {}, {}]), ['mystery', 'tension', 'resolve']);
+    assert.deepEqual(moods([{ mood: 'somber' }, { mood: 'nonsense' }]), ['somber', 'resolve']);
+    const plan = { total: 60, package: { chapters: [{ t: 0, mood: 'tension' }, { t: 30, mood: 'somber' }] },
+        shots: [{ start: 0, end: 20, frames: 500, beat: { style: 'accent', at: 12 } }, { start: 20, end: 40, frames: 500, beat: { style: 'reflect', at: 15 } }, { start: 40, end: 60, frames: 500 }] };
+    const ev = soundEvents(plan, [], 60);
+    assert.deepEqual(ev.beds.map((b) => [b.from, b.to, b.mood]), [[0, 30, 'tension'], [30, 60, 'somber']]);
+    assert.deepEqual(ev.impacts, [12]);
+    assert.deepEqual(ev.swells, [35]);
+    assert.deepEqual(ev.whooshes, [30]);
+    // a Short: one tense bed
+    assert.equal(soundEvents({ total: 50, format: 'short', shots: [] }, [], 50).beds[0].mood, 'tension');
+});

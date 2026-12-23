@@ -454,6 +454,12 @@ jobs:
           pattern: dub-*
           path: out/plan/dubs
           merge-multiple: true
+      # the sound designer's music (video/music.json, Kevin MacLeod, CC BY): downloaded once, kept
+      - name: Music (cache)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/godeeper-music
+          key: music-${{ hashFiles('video/music.json') }}
       - name: Join, add the voice, upload
         id: fin
         env:

@@ -46,8 +46,10 @@ async function upright(dir, plan, from, to, n, log) {
         const part = readdirSync(work).find((f) => /^part-\d+\.mp4$/.test(f));
         if (!part) throw new Error('няма рендирана част');
         const file = join(work, 'piece.mp4');
-        const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', join(work, part), '-ss', String(a), '-to', String(z), '-i', join(dir, 'voice.wav'),
-            '-filter_complex', `[1:a]afade=t=out:st=${(z - a - 0.05).toFixed(3)}:d=0.05,apad=pad_dur=${SHORT_END}[v]`, '-map', '0:v', '-map', '[v]', '-c:v', 'copy', '-c:a', 'pcm_s16le', '-shortest', file]);
+        const mixed = existsSync(join(dir, 'mix.m4a'));
+        const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', join(work, part), '-ss', String(a), '-to', String(z), '-i', join(dir, mixed ? 'mix.m4a' : 'voice.wav'),
+            // (the film's sound designer's mix when there is one: the music fades out with the Short)
+            '-filter_complex', `[1:a]aformat=channel_layouts=mono,afade=t=out:st=${(z - a - (mixed ? 0.8 : 0.05)).toFixed(3)}:d=${mixed ? 0.8 : 0.05},apad=pad_dur=${SHORT_END}[v]`, '-map', '0:v', '-map', '[v]', '-c:v', 'copy', '-c:a', 'pcm_s16le', '-shortest', file]);
         if (r.status) throw new Error(String(r.stderr).slice(0, 200));
         log(`Short ${n}: изправен, ${(z - a).toFixed(1)} с, ${p.shots.length} кадъра`);
         return { file, a, z, work };

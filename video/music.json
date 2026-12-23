@@ -1,0 +1,11 @@
+{
+  "about": "The beds of the sound designer (scripts/video/sound.mjs): Kevin MacLeod (incompetech.com), CC BY 4.0 — the credit goes into every description. A chapter's mood (the package: tension, mystery, somber, resolve) picks its bed; i = the track's measured integrated loudness (LUFS), so every bed sits at the same level.",
+  "base": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/",
+  "credit": "Music: Kevin MacLeod (incompetech.com) — {titles}. Licensed under Creative Commons: By Attribution 4.0 — creativecommons.org/licenses/by/4.0/",
+  "moods": {
+    "tension": [{ "title": "Man Down", "i": -13.0 }, { "title": "Shadowlands 2 - Bridge", "i": -14.6 }],
+    "mystery": [{ "title": "Mirage", "i": -14.7 }, { "title": "Floating Cities", "i": -19.8 }],
+    "somber": [{ "title": "Immersed", "i": -21.5 }, { "title": "Dreams Become Real", "i": -24.4 }],
+    "resolve": [{ "title": "Danse Morialta", "i": -13.4 }]
+  }
+}
