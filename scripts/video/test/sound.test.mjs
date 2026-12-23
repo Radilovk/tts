@@ -31,12 +31,16 @@ test('the sound designer: a bed per chapter by mood, an impact on an accent, a w
     assert.deepEqual(moods([{}, {}, {}]), ['mystery', 'tension', 'resolve']);
     assert.deepEqual(moods([{ mood: 'somber' }, { mood: 'nonsense' }]), ['somber', 'resolve']);
     const plan = { total: 60, package: { chapters: [{ t: 0, mood: 'tension' }, { t: 30, mood: 'somber' }] },
-        shots: [{ start: 0, end: 20, frames: 500, beat: { style: 'accent', at: 12 } }, { start: 20, end: 40, frames: 500, beat: { style: 'reflect', at: 15 } }, { start: 40, end: 60, frames: 500 }] };
+        shots: [{ start: 0, end: 20, frames: 500, beat: { style: 'accent', at: 12 } }, { start: 20, end: 40, frames: 1000, beat: { style: 'reflect', at: 30 } }, { start: 40, end: 60, frames: 500 }] };
     const ev = soundEvents(plan, [], 60);
     assert.deepEqual(ev.beds.map((b) => [b.from, b.to, b.mood]), [[0, 30, 'tension'], [30, 60, 'somber']]);
     assert.deepEqual(ev.impacts, [12]);
-    assert.deepEqual(ev.swells, [35]);
+    assert.deepEqual(ev.swells, [50]);
     assert.deepEqual(ev.whooshes, [30]);
+    // never two sounds within 15 s: the impact stays, the whoosh 5 s later goes
+    const close = soundEvents({ ...plan, package: { chapters: [{ t: 0 }, { t: 17 }] } }, [], 60);
+    assert.deepEqual(close.impacts, [12]);
+    assert.deepEqual(close.whooshes, []);
     // a Short: one tense bed
     assert.equal(soundEvents({ total: 50, format: 'short', shots: [] }, [], 50).beds[0].mood, 'tension');
 });

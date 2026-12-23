@@ -51,8 +51,14 @@ export function soundEvents(plan, pauses = [], total = plan.total) {
     });
     const impacts = [], swells = [];
     for (const s of shots) if (s.beat?.at > 0) (s.beat.style === 'accent' ? impacts : swells).push(Math.round((s.start + s.beat.at) * 100) / 100);
-    const whooshes = chapters.slice(1).map((c) => c.t);
-    return { beds, impacts, swells, whooshes };
+    let whooshes = chapters.slice(1).map((c) => c.t);
+    // never tiring: at most one sound in 15 s (an accent's impact first, then a reflection's swell, then
+    // a chapter's whoosh) — the sounds mark the few turns the edit marks, they never decorate
+    const GAP = 15, kept = [];
+    const keep = (list) => list.filter((t) => { if (kept.some((k) => Math.abs(k - t) < GAP)) return false; kept.push(t); return true; });
+    const imp = keep(impacts), sw = keep(swells);
+    whooshes = keep(whooshes);
+    return { beds, impacts: imp, swells: sw, whooshes };
 }
 
 async function track(t, cache, log) {
@@ -108,7 +114,7 @@ export async function mixSound(dir, plan, voiceIn, out, { log = console.log, cac
     const add = (src, t, gain) => { parts.push(`${src},volume=${gain}dB,adelay=${Math.max(0, Math.round(t * 1000))}:all=1[x${fx.length}]`); fx.push(`[x${fx.length}]`); };
     for (const t of ev.impacts) add(SFX.impact, t - 0.03, -6);
     for (const t of ev.swells) add(SFX.swell, t, -9);
-    for (const t of ev.whooshes) add(SFX.whoosh, t - 0.9, -14);
+    for (const t of ev.whooshes) add(SFX.whoosh, t - 0.9, -17);
     const layers = ['[v]', '[duck]', ...fx];
     parts.push(`${layers.join('')}amix=inputs=${layers.length}:normalize=0:duration=first,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=${RATE},apad,atrim=0:${total.toFixed(3)}[out]`);
     const enc = /\.wav$/i.test(out) ? ['-c:a', 'pcm_s16le'] : ['-c:a', 'aac', '-b:a', '160k'];
