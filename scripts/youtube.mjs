@@ -136,7 +136,8 @@ export function readDir(dir, lang, { needVideo = true } = {}) {
     const main = lang || plan.lang || (read('youtube.txt') || '').match(/^== ([a-z]{2})\b/)?.[1] || 'en';
     const desc = read('description.txt');
     if (needVideo && !existsSync(join(dir, 'video.mp4'))) throw new Error(`Няма ${join(dir, 'video.mp4')}`);
-    const title = titleOf(plan.title || desc || 'Видео');
+    // (title.txt, when there: the chosen title — e.g. the package's strongest, over the script's own)
+    const title = titleOf(read('title.txt') || plan.title || desc || 'Видео');
     const localizations = {};
     const captions = existsSync(join(dir, 'captions.srt')) ? [{ file: join(dir, 'captions.srt'), lang: main }] : [];
     // every description-<lang>.txt in the folder (YouTube's codes: de, es-US, iw, pt …)

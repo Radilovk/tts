@@ -79,6 +79,9 @@ jobs:
             ls -la out/plan/shorts
           else
             gh run download "$run" --repo "$GITHUB_REPOSITORY" -n video -D out/plan
+            # the owner's corrections for this run, if any (video/published/run-<id>/: a chosen thumbnail,
+            # title.txt, a fixed caption file …) replace the run's own files
+            if [ -d "video/published/run-$run" ]; then cp -r "video/published/run-$run/." out/plan/; echo "Поправки: video/published/run-$run"; fi
             ls -la out/plan
           fi
       - name: Run
