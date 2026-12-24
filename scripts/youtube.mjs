@@ -282,6 +282,17 @@ export async function reply(parentId, text) {
     log(`Отговор: ${r.id}`);
 }
 
+// A comment off the channel's own videos: the channel's own is deleted; anyone else's is hidden
+// (moderation "rejected": only the author still sees it), the way Studio removes it.
+export async function removeComment(id) {
+    try { await call('DELETE', `${API}/comments?${q({ id })}`); log(`Коментар ${id} изтрит.`); }
+    catch (e) {
+        if (!/403|forbidden/i.test(e.message)) throw e;
+        await call('POST', `${API}/comments/setModerationStatus?${q({ id, moderationStatus: 'rejected' })}`);
+        log(`Коментар ${id} скрит (чужд коментар: вижда го само авторът).`);
+    }
+}
+
 export async function stats(days = 28) {
     const end = new Date(), start = new Date(Date.now() - days * 864e5);
     const ymd = (d) => d.toISOString().slice(0, 10);
@@ -640,6 +651,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         else if (cmd === 'thumbnail') await thumbnail(rest[0], rest[1]);
         else if (cmd === 'comments') await comments(rest[0] && !/^\d+$/.test(rest[0]) ? rest[0] : undefined, Number(rest.find((x) => /^\d+$/.test(x))) || 20);
         else if (cmd === 'reply') await reply(rest[0], rest.slice(1).join(' '));
+        else if (cmd === 'remove-comment') await removeComment(rest[0]);
         else if (cmd === 'comment') await comment(rest[0], f.file ? readFileSync(f.file, 'utf8').trim() : rest.slice(1).join(' '));
         else if (cmd === 'stats') await stats(Number(rest[0]) || 28);
         else if (cmd === 'report') await report(rest[0] || 'all');
