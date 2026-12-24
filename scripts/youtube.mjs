@@ -552,6 +552,42 @@ export async function uploadShorts(dir, film, { privacy = 'private', publishAt }
     }
 }
 
+// Where the demand is not met (a "content gap"), by the supply YouTube shows for each search: the top
+// 20 videos of a query (search 100 quota points, videos and channels 1 each). A gap: the top results are
+// old, or small channels get views far beyond their size there (viewers take what there is), or few
+// results are long and recent. <file>: one search a line. → a table and gap.json
+export async function gap(file, { out = 'gap.json' } = {}) {
+    const qs = readFileSync(file, 'utf8').split('\n').map((x) => x.trim()).filter((x) => x && !x.startsWith('#'));
+    const now = Date.now(), year = 365.25 * 864e5, med = (a) => { const b = [...a].sort((x, y) => x - y); return b.length ? b[Math.floor(b.length / 2)] : 0; };
+    const rows = [];
+    for (const query of qs) {
+        try {
+            const s = await call('GET', `${API}/search?${q({ part: 'snippet', type: 'video', q: query, maxResults: 20, relevanceLanguage: 'en', order: 'relevance' })}`);
+            const ids = s.items.map((i) => i.id.videoId).filter(Boolean);
+            if (!ids.length) { rows.push({ query, n: 0 }); continue; }
+            const vs = (await call('GET', `${API}/videos?${q({ part: 'snippet,statistics,contentDetails', id: ids.join(',') })}`)).items;
+            const chIds = [...new Set(vs.map((v) => v.snippet.channelId))];
+            const chs = Object.fromEntries((await call('GET', `${API}/channels?${q({ part: 'statistics', id: chIds.join(',') })}`)).items.map((c) => [c.id, +c.statistics.subscriberCount || 0]));
+            const V = vs.map((v) => ({ views: +v.statistics.viewCount || 0, age: (now - Date.parse(v.snippet.publishedAt)) / year, len: seconds(v.contentDetails.duration), subs: chs[v.snippet.channelId] || 0, title: v.snippet.title, id: v.id }));
+            const long = V.filter((v) => v.len >= 240);
+            const r = {
+                query, n: V.length,
+                views: med(V.map((v) => v.views)), top: Math.max(...V.map((v) => v.views)),
+                age: +med(V.map((v) => v.age)).toFixed(1),
+                old: +(V.filter((v) => v.age > 3).length / V.length).toFixed(2),
+                // a video that got more views than its channel has subscribers ×3: demand pulling a small channel up
+                outliers: +(V.filter((v) => v.subs > 0 && v.views > 3 * v.subs).length / V.length).toFixed(2),
+                longRecent: long.filter((v) => v.age < 2).length,
+                best: V.sort((a, b) => b.views - a.views).slice(0, 3).map((v) => ({ title: v.title, views: v.views, age: +v.age.toFixed(1), subs: v.subs, id: v.id })),
+            };
+            rows.push(r);
+            log(`${query.padEnd(42)} 👁 медиана ${String(r.views).padStart(9)}  възраст ${String(r.age).padStart(4)} г.  стари ${Math.round(r.old * 100)}%  малки канали над ръста си ${Math.round(r.outliers * 100)}%  дълги и нови ${r.longRecent}`);
+        } catch (e) { log(`${query}: ${e.message}`); if (/quota/i.test(e.message)) break; }
+    }
+    writeFileSync(out, JSON.stringify(rows, null, 1));
+    return rows;
+}
+
 // Every channel setting the API shows (read-only)
 export async function channel() {
     const d = await call('GET', `${API}/channels?${q({ part: 'id,snippet,brandingSettings,localizations,status,topicDetails,contentDetails,statistics', mine: 'true' })}`);
@@ -607,6 +643,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         else if (cmd === 'comment') await comment(rest[0], f.file ? readFileSync(f.file, 'utf8').trim() : rest.slice(1).join(' '));
         else if (cmd === 'stats') await stats(Number(rest[0]) || 28);
         else if (cmd === 'report') await report(rest[0] || 'all');
+        else if (cmd === 'gap') await gap(rest[0], { out: f.out || 'gap.json' });
         else if (cmd === 'delete') { if (!f.yes) throw new Error('Изтриването иска --yes.'); await remove(rest[0]); }
         else { console.error('whoami | list [N] | upload <dir> | update <id> | captions <id> <srt> <lang> | thumbnail <id> <img> | comments [id] [N] | reply <commentId> <text> | stats [days] | report [id|all] | delete <id> --yes'); process.exit(1); }
     } catch (e) { console.error(e.message); process.exit(1); }
