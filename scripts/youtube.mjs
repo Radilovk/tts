@@ -287,7 +287,7 @@ export async function reply(parentId, text) {
 export async function removeComment(id) {
     try { await call('DELETE', `${API}/comments?${q({ id })}`); log(`Коментар ${id} изтрит.`); }
     catch (e) {
-        if (!/403|forbidden/i.test(e.message)) throw e;
+        if (!/ 40[03] /.test(e.message)) throw e;
         await call('POST', `${API}/comments/setModerationStatus?${q({ id, moderationStatus: 'rejected' })}`);
         log(`Коментар ${id} скрит (чужд коментар: вижда го само авторът).`);
     }
