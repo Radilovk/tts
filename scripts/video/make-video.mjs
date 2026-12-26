@@ -184,7 +184,7 @@ if (opt.topic) {
     log(`Пиша по сценария: ${opt.topic}`);
     const w = SHORT
         ? await writeShort({ topic: opt.topic, material: evidence?.material || '', generate, parseJson, apiKey: KEY, spokenRules: SPOKEN_RULES, channel: (CATEGORY === 'health' ? HEALTH_RULES : '') + CHANNEL })
-        : await writeNarration({ apiKey: KEY, mode: 'topic', input: evidence ? `${opt.topic}\n\n${evidence.material}` : opt.topic, scenario: scenarioFor, minChars: Number(opt['max-chars']) || 25000, onProgress: (f, l) => l && process.stdout.write(`\r  ${l.slice(0, 90).padEnd(90)}`) });
+        : await writeNarration({ apiKey: KEY, mode: 'topic', input: evidence ? `${opt.topic}\n\n${evidence.material}` : opt.topic, scenario: scenarioFor, minChars: Math.min(12000, Number(opt['max-chars']) || 12000), onProgress: (f, l) => l && process.stdout.write(`\r  ${l.slice(0, 90).padEnd(90)}`) });
     process.stdout.write('\n');
     text = w.text;
     title ||= w.title;

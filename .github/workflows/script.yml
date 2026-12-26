@@ -15,7 +15,7 @@ on:
     inputs:
       topic: { description: 'Тема (за сценарий)', required: false, default: '' }
       request: { description: 'Или файл със заявка в хранилището (video/scripts/<име>.json) — напр. проверка на кадрите', required: false, default: '' }
-      max_chars: { description: 'Дължина в знаци (≈790 на минута с паузите: 10000 ≈ 13 мин)', required: false, default: '10000' }
+      max_chars: { description: 'Дължина в знаци (≈790 на минута с паузите: 8000 ≈ 10 мин, 12000 ≈ 15 мин — най-много)', required: false, default: '10000' }
       category: { description: 'health, science, politics, politics-bg', required: false, default: 'science' }
 
 permissions:
