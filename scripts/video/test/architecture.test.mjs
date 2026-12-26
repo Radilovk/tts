@@ -24,14 +24,14 @@ test('no bridge where the sentence is missing, repeated, a pause, or the insert 
     assert.equal(out, t);
 });
 
-test('the scenario is built on the axis and the wave', () => {
-    for (const w of ['Оста', 'стъпала', 'мост навън', 'мост обратно', '„и после“', 'неспециалистът', 'НО се случва', 'тихо по средата', 'Обикновеното, видяно като странно', 'Стъпало второ — пукнатината', 'Затвърждаване чрез вариация', 'Не предполагай, че зрителят знае мита'])
+test('the scenario is principles with a priority, one arc with forms, guides not laws (V10)', () => {
+    for (const w of ['по-горният печели', '1. Истината', '2. Една линия', '3. Обхват', '4. Познатото е вратата', '5. Разбираемост', '6. Любопитство', '7. Сила',
+        'Задълбочаващ се въпрос', 'Разследване', 'Мит и механизъм', 'неспециалистът', '„и после“', 'Обрат се прави само ако го има в данните',
+        'движение на самия зрител', 'Не предполагай, че зрителят знае мита', '„…!“', 'Напишете А или Б', 'по целия свят', 'без калки'])
         assert.ok(SCENARIO.includes(w), w);
-    // what the films' data taught stays: the blow in the first sentence, the pauses, the A/B exit, a world audience
-    for (const w of ['първото изречение (до десет думи', '„…!“', 'Напишете А или Б', 'За целия свят'])
-        assert.ok(SCENARIO.includes(w), w);
-    // the old fixed cadence of a new anchor every minute is gone
-    assert.ok(!/на всеки шестдесет до деветдесет секунди нов слой/.test(SCENARIO));
+    // the technical rules live in SPOKEN_RULES and the editing passes, not in the creative prompt
+    assert.ok(SCENARIO.length < 10000, String(SCENARIO.length));
+    assert.ok(!/сърдечни пациенти|IQOS|нож с две остриета/.test(SCENARIO));
 });
 
 test('a script over its length is cut back by whole sentences; one within it is left alone', async () => {
@@ -50,6 +50,6 @@ test('V9.3: a pause paragraph is not sent to the voice; studies told by what the
     assert.equal(prepareParagraph('…!'), '');
     assert.equal(cloudRequestBody({ text: 'Едно.\n\n…!\n\nДве.', voice: '', locale: '' }).input.text, 'Едно. Две.');
     const { SCENARIO } = await import('../../../js/scenario.js');
-    for (const k of ['колко души, колко време', 'не я измисляй', 'три стъпала', 'А, [конкретен мит']) assert.ok(SCENARIO.includes(k), k);
-    assert.ok(!SCENARIO.includes('А — [конкретен'));
+    for (const k of ['колко души, колко време', 'изкачване без падане', 'в кратък — едно или две', 'А, [тема]']) assert.ok(SCENARIO.includes(k), k);
+    assert.ok(!SCENARIO.includes('А — ['));
 });
