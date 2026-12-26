@@ -205,6 +205,9 @@ if (opt.topic) {
         mkdirSync(out, { recursive: true });
         writeFileSync(join(out, 'script.txt'), text.trim() + '\n');
         writeFileSync(join(out, 'script-title.txt'), String(title || '').trim() + '\n');
+        // the writer's plan (axis, steps, excursions with their bridges): to see whether a weak script lost
+        // its excursions in the plan or in the writing
+        if (w?.plan) writeFileSync(join(out, 'script-plan.json'), JSON.stringify(w.plan, null, 1));
         saveSources(out);
         log(`Сценарий за одобрение: „${title}“, ${text.length} знака → ${join(out, 'script.txt')}`);
         writeCost(out);
