@@ -249,6 +249,9 @@ export function prepareParagraph(p) {
         .replace(/^[—–-]\s*/, '')                    // dialogue dash at the start of a line
         .replace(/\s+[—–]\s+/g, ' — ')               // one kind of dash inside the line
         .replace(/\.{3,}/g, '…');
+    // A pause paragraph of the scenario ("…" / "…!") has nothing to say: the video edits it as silence,
+    // the voice must not read it — the full stop of the paragraph before still gives a pause
+    if (!/[\p{L}\p{N}]/u.test(t)) return '';
     // A heading in capitals ("ГЛАВА ПЪРВА") is spoken letter by letter; abbreviations stay
     if (/\p{Lu}{2,}/u.test(t) && !/\p{Ll}/u.test(t) && /\p{Lu}{2,}\s+\p{Lu}{2,}/u.test(t)) {
         t = t.toLowerCase().replace(/^\P{L}*\p{L}/u, (c) => c.toUpperCase());

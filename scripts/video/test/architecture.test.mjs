@@ -44,3 +44,12 @@ test('a script over its length is cut back by whole sentences; one within it is 
     assert.equal(await trimToLength(t, t.length, call), t);
     assert.equal(asked, 1);
 });
+
+test('V9.3: a pause paragraph is not sent to the voice; studies told by what they are; the twist from real data; short films have three steps', async () => {
+    const { prepareParagraph, cloudRequestBody } = await import('../../../js/engines.js');
+    assert.equal(prepareParagraph('…!'), '');
+    assert.equal(cloudRequestBody({ text: 'Едно.\n\n…!\n\nДве.', voice: '', locale: '' }).input.text, 'Едно. Две.');
+    const { SCENARIO } = await import('../../../js/scenario.js');
+    for (const k of ['колко души, колко време', 'не я измисляй', 'три стъпала', 'А, [конкретен мит']) assert.ok(SCENARIO.includes(k), k);
+    assert.ok(!SCENARIO.includes('А — [конкретен'));
+});
