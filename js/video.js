@@ -9,8 +9,8 @@ const DRAFT = 'rz_video_draft';
 const SEEN = 'rz_video_seen';           // ids of finished videos the owner was already told about
 // Length: the first N characters of the narration (0 = the whole text, or ~25 min from a topic)
 const LENGTHS = [
-    { n: 4000, label: 'Кратко', note: '~4 мин' },
-    { n: 10000, label: 'Средно', note: '~10 мин' },
+    { n: 4000, label: 'Кратко', note: '~5 мин' },
+    { n: 10000, label: 'Средно', note: '~13 мин' },
     { n: 0, label: 'Пълно', note: '~25 мин' },
 ];
 const DEFAULT_DRAFT = { source: 'topic', topic: '', myth: '', text: '', title: '', maxChars: 4000, category: 'science', media: '', format: 'film' };

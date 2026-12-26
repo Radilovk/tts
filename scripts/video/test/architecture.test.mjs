@@ -33,3 +33,14 @@ test('the scenario is built on the axis and the wave', () => {
     // the old fixed cadence of a new anchor every minute is gone
     assert.ok(!/на всеки шестдесет до деветдесет секунди нов слой/.test(SCENARIO));
 });
+
+test('a script over its length is cut back by whole sentences; one within it is left alone', async () => {
+    const { trimToLength } = await import('../../../js/writer.js');
+    const t = 'Първото изречение остава непременно. ' + 'Това е излишна подробност номер едно тук. '.repeat(1) + 'Второстепенно пояснение, което може да падне. Краят на текста остава тук.';
+    let asked = 0;
+    const call = async () => { asked++; return { text: JSON.stringify({ edits: [{ old: 'Второстепенно пояснение, което може да падне.', new: '' }] }) }; };
+    const out = await trimToLength(t, Math.round(t.length * 0.7), call);
+    assert.ok(!out.includes('Второстепенно') && out.includes('Първото') && out.includes('Краят'));
+    assert.equal(await trimToLength(t, t.length, call), t);
+    assert.equal(asked, 1);
+});

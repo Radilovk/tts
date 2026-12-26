@@ -424,6 +424,17 @@ export async function bridges(text, planText, call) {
     return applyInserts(text, parseJson(r.text).gaps);
 }
 
+// The length (V9.1): a script over its length is cut back — whole sentences that carry least, never a
+// bridge, the blow, a pause or the ending. Exact-sentence cuts only, so nothing is rewritten.
+const TRIM = `Ти си редактор на документален разказ за глас. Текстът е по-дълъг от дължината на филма и трябва да се съкрати с поне толкова знака, колкото е казано. Избери цели изречения, които носят най-малко: второстепенни подробности, второ число, където едно стига, пояснение, което повтаря казаното, украса. Никога: първите две изречения, изреченията, които казват защо отиваме в друга област или какво доказа отклонението (мостовете), досезите с обикновените предмети от дома на зрителя, ключовия факт на всяка част, абзаците само с „…“ и последния абзац. Ако махнато изречение би скъсало мисълта, вместо него дай по-кратка версия на същото изречение. За всяко дай точното изречение, копирано буква по буква.
+Върни само JSON: {"edits": [{"old": "точното изречение", "new": ""}]}`;
+export async function trimToLength(text, target, call) {
+    if (text.length <= target * 1.08) return text;
+    const over = text.length - target;
+    const r = await call({ system: TRIM, prompt: `Дължина сега: ${text.length} знака. Цел: ${target} знака. Съкрати с около ${over} знака.\n\nТЕКСТ:\n${text}`, json: true, maxTokens: 16384, what: 'дължина', task: 'edit' });
+    return applyEdits(text, parseJson(r.text).edits, 60, Math.max(0.6, (target * 0.97) / text.length));
+}
+
 // → { title, text, model, inTokens, outTokens, plan }
 // onProgress(fraction, label)
 // onPart(i, text, total): each act as soon as it is written — the caller edits and voices it
@@ -441,7 +452,11 @@ export async function writeNarration({ apiKey, model = '', mode, input, scenario
         used.add(r.model);
         return r;
     };
-    const goal = Math.round(minChars * (expand ? 1.1 : 1.2));
+    // The length asked is the film's length (measured: about 790 characters a minute of Bulgarian voice with
+// the pauses — the Christmas film, 10,012 characters in 12:41): aimed at exactly, and cut back after
+// writing when it runs over (trimToLength). Only the app's listen-while-writing (expand=false, nothing
+// can be cut once voiced) asks a little more from the start.
+    const goal = Math.round(minChars * (expand ? 1 : 1.2));
     // One act per ~4500 characters (3–8): fewer, larger acts = fewer slow round-trips for a
     // short text, the full dramaturgy only for a long one.
     const wantActs = Math.max(6, Math.min(8, Math.round(goal / 4500)));     // prologue, the four steps, finale (V9)
@@ -560,7 +575,7 @@ ${outline}
 ${anchors.map(anchorText).join('\n') || 'Стъпи на фактите от плана.'}
 
 Архитектурата: оста и вълната. Всяко отклонение се отваря с моста навън (конкретният въпрос от оста) и се затваря с моста обратно — изречение или две, които казват на глас какво доказа и как оста се качи на следващото стъпало; този мост не се пропуска и не се брои за повторение. Преходите са „но“ или „затова“, никога „и после“ или нов абзац без връзка. Всяка стъпка, която човек без образование в областта не би направил сам, се казва с едно изречение.
-Обем: около ${goal} знака (не по-малко от ${Math.round(minChars * 0.9)} и не повече от ${Math.round(minChars * 1.15)} — това е таванът на филма). Това е един непрекъснат разказ, не отделни глави: това, което залагаш в началото (загадка, обещание, недовършена сцена), го изплащаш по-късно; всяка част завършва с нещо, което тегли към следващата; никой човек и никоя сцена не се представят два пъти.
+Обем: ${goal} знака (между ${Math.round(minChars * 0.92)} и ${Math.round(minChars * 1.05)} — това е дължината на филма; по-дълъг текст се реже след това). Това е един непрекъснат разказ, не отделни глави: това, което залагаш в началото (загадка, обещание, недовършена сцена), го изплащаш по-късно; всяка част завършва с нещо, което тегли към следващата; никой човек и никоя сцена не се представят два пъти.
 Върни само самия текст за четене на глас: абзаци, разделени с празен ред, без заглавия, без номера, без Markdown, без бележки за музика. Паузите за размисъл — отделен абзац само с „…“ или с „…!“, само на местата, които сценарият иска.`;
         onProgress?.(0.1, 'Пиша целия разказ…');
         const r = await call({
@@ -614,6 +629,10 @@ ${anchors.map(anchorText).join('\n') || 'Стъпи на фактите от п�
     if (expand) {
         onProgress?.(0.99, 'Проверявам мостовете…');
         try { text = await bridges(text, planText, call); } catch (e) { if (e.name === 'AbortError') throw e; }
+        if (text.length > minChars * 1.08) {
+            onProgress?.(0.995, 'Съкращавам до дължината…');
+            try { text = await trimToLength(text, minChars, call); } catch (e) { if (e.name === 'AbortError') throw e; }
+        }
     }
     onProgress?.(1, '');
     return { title: String(plan.title || '').trim(), text, model: [...used].join(', '), ...usage, plan: { ...plan, sections } };

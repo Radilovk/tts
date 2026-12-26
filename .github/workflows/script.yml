@@ -15,7 +15,7 @@ on:
     inputs:
       topic: { description: 'Тема (за сценарий)', required: false, default: '' }
       request: { description: 'Или файл със заявка в хранилището (video/scripts/<име>.json) — напр. проверка на кадрите', required: false, default: '' }
-      max_chars: { description: 'Дължина в знаци (≈1300 на минута)', required: false, default: '12000' }
+      max_chars: { description: 'Дължина в знаци (≈790 на минута с паузите: 10000 ≈ 13 мин)', required: false, default: '10000' }
       category: { description: 'health, science, politics, politics-bg', required: false, default: 'science' }
 
 permissions:
@@ -45,7 +45,7 @@ jobs:
             [ -f "$IN_REQUEST" ] || { echo "Няма файл $IN_REQUEST"; exit 1; }
             cp "$IN_REQUEST" req/r.json
           elif [ -n "$IN_TOPIC" ]; then
-            node -e 'const e=process.env; require("fs").writeFileSync("req/r.json", JSON.stringify({ topic: e.IN_TOPIC, max_chars: Number(e.IN_MAX) || 12000, category: e.IN_CAT || "science" }))'
+            node -e 'const e=process.env; require("fs").writeFileSync("req/r.json", JSON.stringify({ topic: e.IN_TOPIC, max_chars: Number(e.IN_MAX) || 10000, category: e.IN_CAT || "science" }))'
           else
             echo "Дайте тема или файл със заявка"; exit 1
           fi
@@ -100,7 +100,7 @@ jobs:
               ? ["scripts/video/make-video.mjs", r.footage_text, "--stage", "footage", "--no-review", "--fast", "--max-chars", String(r.max_chars || 6000), "--category", r.category || "science", "--lang", "bg", "--out", "out", ...(r.title ? ["--title", r.title] : []),
                   // (the owner own clips and photos: "media": [links or video/media/… paths])
                   ...(Array.isArray(r.media) && r.media.length ? (require("fs").writeFileSync("req/media.json", JSON.stringify(r.media)), ["--media", "req/media.json"]) : [])]
-              : ["scripts/video/make-video.mjs", "--topic", r.topic, "--max-chars", String(r.max_chars || 12000), "--category", r.category || "science", "--lang", "bg", "--stage", "script", "--out", "out"];
+              : ["scripts/video/make-video.mjs", "--topic", r.topic, "--max-chars", String(r.max_chars || 10000), "--category", r.category || "science", "--lang", "bg", "--stage", "script", "--out", "out"];
             // a footage check records every network answer (out/cassette, no keys in it): the same run can
             // then be repeated offline and free while the logic is changed (scripts/video/test/rerun.mjs)
             const rec = r.footage_text ? { REPLAY: "record", REPLAY_DIR: "out/cassette" } : {};
