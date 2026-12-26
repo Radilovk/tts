@@ -25,7 +25,7 @@ test('no bridge where the sentence is missing, repeated, a pause, or the insert 
 });
 
 test('the scenario is built on the axis and the wave', () => {
-    for (const w of ['Оста', 'стъпала', 'мост навън', 'мост обратно', '„и после“', 'неспециалистът', 'НО се случва', 'тихо по средата'])
+    for (const w of ['Оста', 'стъпала', 'мост навън', 'мост обратно', '„и после“', 'неспециалистът', 'НО се случва', 'тихо по средата', 'точка на досег с ежедневието', 'Не предполагай, че зрителят знае мита'])
         assert.ok(SCENARIO.includes(w), w);
     // what the films' data taught stays: the blow in the first sentence, the pauses, the A/B exit, a world audience
     for (const w of ['първото изречение (до десет думи', '„…!“', 'Напишете А или Б', 'За целия свят'])
