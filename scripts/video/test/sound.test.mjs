@@ -33,7 +33,12 @@ test('the sound designer: a bed per chapter by mood, an impact on an accent, a w
     const plan = { total: 60, package: { chapters: [{ t: 0, mood: 'tension' }, { t: 30, mood: 'somber' }] },
         shots: [{ start: 0, end: 20, frames: 500, beat: { style: 'accent', at: 12 } }, { start: 20, end: 40, frames: 1000, beat: { style: 'reflect', at: 30 } }, { start: 40, end: 60, frames: 500 }] };
     const ev = soundEvents(plan, [], 60);
-    assert.deepEqual(ev.beds.map((b) => [b.from, b.to, b.mood]), [[0, 30, 'tension'], [30, 60, 'somber']]);
+    // a film opens on mystery, not tension (an everyday scene and a question)
+    assert.deepEqual(ev.beds.map((b) => [b.from, b.to, b.mood]), [[0, 30, 'mystery'], [30, 60, 'somber']]);
+    // no track twice in one film, even when the moods repeat
+    const many = soundEvents({ total: 200, package: { chapters: [0, 30, 60, 90, 120, 150].map((t) => ({ t, mood: 'mystery' })) }, shots: [] }, [], 200);
+    const titles = many.beds.map((b) => b.track.title);
+    assert.equal(new Set(titles).size, titles.length);
     assert.deepEqual(ev.impacts, [12]);
     assert.deepEqual(ev.swells, [50]);
     assert.deepEqual(ev.whooshes, [30]);

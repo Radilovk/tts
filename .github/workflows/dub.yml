@@ -1,0 +1,47 @@
+name: Dub again
+
+# One dubbed track made again for a finished "Make video" run, from that run's plan (the same
+# pictures and voice timing): after a fix to the dub, without paying for the whole video again.
+# Paid (translation and voice): only by hand, never on a push or a timer.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id: { description: 'Номерът на run-а на „Make video“', required: true }
+      lang: { description: 'Езикът на пистата (bg, de, es…)', required: true, default: 'bg' }
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  dub:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+      - uses: actions/download-artifact@v4
+        with:
+          name: plan
+          path: out/plan
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Dub (${{ inputs.lang }})
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_FREE_KEY: ${{ secrets.GEMINI_FREE_KEY }}
+        run: node scripts/video/dub.mjs out/plan ${{ inputs.lang }}
+      - name: Cost
+        if: always()
+        run: |
+          echo "**Цена: $(cat out/plan/dub-${{ inputs.lang }}/cost-${{ inputs.lang }}.txt 2>/dev/null || echo 0) \$**" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dub-${{ inputs.lang }}
+          path: out/plan/dub-${{ inputs.lang }}/
+          retention-days: 7

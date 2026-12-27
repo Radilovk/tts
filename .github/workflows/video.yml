@@ -19,6 +19,7 @@ on:
     inputs:
       topic: { description: 'Тема (Gemini пише текста по сценария)', required: false, default: '' }
       text: { description: 'Или готов текст', required: false, default: '' }
+      approved: { description: 'Текстът е одобрен: използва се точно както е (без автоматична редакция)', type: boolean, default: false }
       title: { description: 'Заглавие (по желание)', required: false, default: '' }
       voice: { description: 'Глас на Gemini разказвача', required: false, default: 'Enceladus' }
       style: { description: 'Стил: intriguing, warm, dramatic, clear', required: false, default: 'clear' }
@@ -65,6 +66,7 @@ jobs:
         env:
           IN_TOPIC: ${{ inputs.topic }}
           IN_TEXT: ${{ inputs.text }}
+          IN_APPROVED: ${{ inputs.approved }}
           IN_TITLE: ${{ inputs.title }}
           IN_VOICE: ${{ inputs.voice }}
           IN_STYLE: ${{ inputs.style }}
@@ -92,7 +94,7 @@ jobs:
               const e = process.env;
               require("fs").writeFileSync("req/manual.json", JSON.stringify({ topic: e.IN_TOPIC, text: e.IN_TEXT, title: e.IN_TITLE,
                 voice: e.IN_VOICE, style: e.IN_STYLE, max_chars: Number(e.IN_MAX) || 0, burn_subtitles: e.IN_SUBS === "true", mode: e.IN_MODE || "fast",
-                languages: String(e.IN_LANGS || "").split(",").map((x) => x.trim()).filter((x) => /^[a-z]{2}$/.test(x)), lang: e.IN_LANG || "en", youtube: e.IN_YOUTUBE || "off", format: e.IN_FORMAT === "short" ? "short" : "film" }));'
+                languages: String(e.IN_LANGS || "").split(",").map((x) => x.trim()).filter((x) => /^[a-z]{2}$/.test(x)), lang: e.IN_LANG || "en", youtube: e.IN_YOUTUBE || "off", format: e.IN_FORMAT === "short" ? "short" : "film", approved: e.IN_APPROVED === "true" && !!e.IN_TEXT }));'
             echo req/manual.json > req/list.txt
           fi
           cat req/list.txt

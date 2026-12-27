@@ -68,7 +68,7 @@ function systemFor(lang, category, from = 'bg', original = false) {
     const L = LANGS[lang];
     const F = LANGS[from]?.name || from;
     return `You translate a ${F} documentary narration into ${L.name} for a voice-over. The translation is read aloud by a narrator over the same pictures, sentence for sentence.${original ? `
-- The ${L.name} ORIGINAL of these passages is given: it is the author's own text, and the narration was translated from it. Use the author's wording wherever it fits the length budget — shorten it, do not rewrite it in other words.` : ''}
+- The ${L.name} ORIGINAL of these passages is given: it is the author's own text, and the narration was translated from it, sentence for sentence. Each numbered item is one of the author's sentences: copy that sentence word for word. Only if it is over its length budget, drop the words it can lose — it stays a whole sentence with its subject and verb, in the author's words. Never bring in a word or a term the original does not use (the English says "autointoxication", the author says „самоотравяне“: the author's word), never a new name for something the author has named, never a shorter sentence that loses its sense.` : ''}
 Rules:
 - Translate each numbered sentence into exactly one ${L.name} sentence or phrase — the same number of items, the same order. Never merge or split items.
 - Natural, vivid spoken ${L.name}, as a native documentary narrator would say it — not a word-for-word rendering. Keep every fact, name, number and nuance; add nothing.
@@ -88,7 +88,10 @@ async function translate(lang, sentences, category, from = 'bg', source = null) 
     const chunks = [];
     for (let i = 0; i < sentences.length; i += 40) chunks.push([i, Math.min(sentences.length, i + 40)]);
     await pool(chunks, 4, async ([a, b]) => {
-        const items = sentences.slice(a, b).map((s, k) => `${k + 1}. [≤ ${Math.max(20, Math.round((s.end - s.start) * L.cps))} chars] ${s.text}`);
+        // the author's own words take a little more time (the paragraph is sped up evenly, ≤ 15 %)
+        // rather than losing words: a budget 15 % longer when the original is given
+        const roomy = original ? 1.15 : 1;
+        const items = sentences.slice(a, b).map((s, k) => `${k + 1}. [≤ ${Math.max(20, Math.round((s.end - s.start) * L.cps * roomy))} chars] ${s.text}`);
         const before = sentences.slice(Math.max(0, a - 3), a).map((s) => s.text).join(' ');
         const orig = original ? [...new Set(paraOf.slice(a, b))].map((p) => original[p]).filter(Boolean).join('\n\n') : '';
         const prompt = `${orig ? `The author's ${L.name} original of these passages:\n${orig}\n\n` : ''}${before ? `(Context — the narration just before: ${before})\n\n` : ''}Translate these ${b - a} sentences into ${L.name}:\n${items.join('\n')}`;
@@ -96,7 +99,7 @@ async function translate(lang, sentences, category, from = 'bg', source = null) 
             // the last try with the stronger model; an answer cut off is tried again, not fatal
             let arr = null;
             try {
-                const r = await generate({ apiKey: KEY, task: 'translate', model: attempt < 2 ? L.model : 'gemini-4-hydrogen', system: systemFor(lang, category, from, !!original), prompt, json: true, maxTokens: 32768, what: `превод ${lang} ${a + 1}–${b}` });
+                const r = await generate({ apiKey: KEY, task: 'translate', model: attempt < 2 && !original ? L.model : 'gemini-4-hydrogen', system: systemFor(lang, category, from, !!original), prompt, json: true, maxTokens: 32768, what: `превод ${lang} ${a + 1}–${b}` });
                 arr = parseJson(r.text).items;
             } catch (e) { log(`  превод ${lang} ${a + 1}–${b}: ${e.message} — опитвам отново`); continue; }
             if (Array.isArray(arr) && arr.length === b - a && arr.every((x) => typeof x === 'string' && x.trim())) {

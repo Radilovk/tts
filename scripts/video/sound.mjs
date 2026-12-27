@@ -43,11 +43,17 @@ export function soundEvents(plan, pauses = [], total = plan.total) {
     // (a Short: one bed, tense — it must grip from the first second)
     if (!chapters.length || chapters[0].t > 0.5) chapters = [{ t: 0, mood: plan.format === 'short' ? 'tension' : chapters[0]?.mood }, ...chapters];
     const m = moods(chapters);
-    const used = {};
+    // a film opens on an everyday scene and a question: mystery, not tension (a Short keeps its grip)
+    if (plan.format !== 'short' && m[0] === 'tension') m[0] = 'mystery';
+    // no track twice in one film: the next unused one of the mood, else of the nearest mood
+    const usedT = new Set();
+    const NEAR = { mystery: ['somber', 'tension', 'resolve'], tension: ['mystery', 'somber', 'resolve'], somber: ['mystery', 'tension', 'resolve'], resolve: ['mystery', 'somber', 'tension'] };
     const beds = chapters.map((c, i) => {
         const list = MUSIC.moods[m[i]];
-        const track = list[(used[m[i]] = (used[m[i]] ?? -1) + 1) % list.length];
-        return { from: c.t, to: i + 1 < chapters.length ? chapters[i + 1].t : total, mood: m[i], track };
+        const fresh = [m[i], ...(NEAR[m[i]] || [])].flatMap((md) => (MUSIC.moods[md] || []).map((t) => ({ md, t }))).find(({ t }) => !usedT.has(t.title));
+        const pick = fresh || { md: m[i], t: list[i % list.length] };
+        usedT.add(pick.t.title);
+        return { from: c.t, to: i + 1 < chapters.length ? chapters[i + 1].t : total, mood: pick.md, track: pick.t };
     });
     const impacts = [], swells = [];
     for (const s of shots) if (s.beat?.at > 0) (s.beat.style === 'accent' ? impacts : swells).push(Math.round((s.start + s.beat.at) * 100) / 100);
@@ -108,7 +114,13 @@ export async function mixSound(dir, plan, voiceIn, out, { log = console.log, cac
     parts.push(`${beds.map((_, i) => `[b${i}]`).join('')}amix=inputs=${beds.length}:normalize=0:duration=longest,apad,atrim=0:${total.toFixed(3)}[bed]`);
     // the voice: levelled, split to key the ducking
     parts.push(`[0:a]aresample=${RATE},aformat=channel_layouts=mono,loudnorm=I=-16:TP=-2:LRA=11,aresample=${RATE},apad,atrim=0:${total.toFixed(3)},asplit=2[v][key]`);
-    parts.push(`[bed][key]sidechaincompress=threshold=0.012:ratio=2:attack=20:release=260:knee=4[duck]`);
+    // in a pause of the voice (≥ 1.5 s: the pauses for thought, the end) the bed rises ~5 dB, eased in and
+    // out over 0.4 s — the pause is a moment of music, not a drop into near-silence (measured on the
+    // detox film: −21 to −27 LUFS in the pauses under a voice at −16)
+    const lifts = pausesOf(pcm, 16000).filter(([a, b]) => b - a >= 1.5).slice(0, 40);
+    const lift = lifts.length ? `,volume='1+0.78*(${lifts.map(([a, b]) => `min(1,max(0,(t-${a.toFixed(2)})/0.4))*min(1,max(0,(${b.toFixed(2)}-t)/0.4))`).join('+')})':eval=frame` : '';
+    parts.push(`[bed]anull${lift}[bedl]`);
+    parts.push(`[bedl][key]sidechaincompress=threshold=0.012:ratio=2:attack=20:release=260:knee=4[duck]`);
     // the sounds at their moments
     const fx = [];
     const add = (src, t, gain) => { parts.push(`${src},volume=${gain}dB,adelay=${Math.max(0, Math.round(t * 1000))}:all=1[x${fx.length}]`); fx.push(`[x${fx.length}]`); };
