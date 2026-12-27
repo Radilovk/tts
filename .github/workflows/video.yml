@@ -30,6 +30,8 @@ on:
       lang: { description: 'Основен език на видеото: en (сценарият се пише на български и се превежда) или bg', required: false, default: 'en' }
       languages: { description: 'Наш дублаж: езици през запетая — празно = само български писта при en (другите езици ги прави YouTube)', required: false, default: '' }
       queue: { description: 'Само заявките от приложението', type: boolean, default: false }
+      redub_run: { description: 'Само нова писта за готово видео: номерът на run-а му (празно = ново видео)', required: false, default: '' }
+      redub_lang: { description: 'Езикът на новата писта', required: false, default: 'bg' }
       youtube: { description: 'Качи в YouTube през API (видео от неодобрен API проект остава заключено частно): off, private, unlisted, public', type: choice, options: ['off', private, unlisted, public], default: 'off' }
   # No push and no schedule: a video is paid, nothing starts it by itself. The app's requests start
   # the workflow at once through the worker (GH_TOKEN, see server/worker.js); otherwise run it by hand.
@@ -43,7 +45,48 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # One dubbed track made again for a finished run, from that run's plan (the same pictures and voice
+  # timing): after a fix to the dub, without paying for the whole video again. Paid, by hand only.
+  redub:
+    if: github.event_name == 'workflow_dispatch' && inputs.redub_run != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+      - uses: actions/download-artifact@v4
+        with:
+          name: plan
+          path: out/plan
+          run-id: ${{ inputs.redub_run }}
+          github-token: ${{ github.token }}
+      - name: Dub again
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_FREE_KEY: ${{ secrets.GEMINI_FREE_KEY }}
+          LANG_IN: ${{ inputs.redub_lang }}
+        run: node scripts/video/dub.mjs out/plan "${LANG_IN:-bg}"
+      - name: Cost
+        if: always()
+        env:
+          LANG_IN: ${{ inputs.redub_lang }}
+        run: |
+          echo "**Цена: $(cat out/plan/dub-${LANG_IN:-bg}/cost-${LANG_IN:-bg}.txt 2>/dev/null || echo 0) \$**" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: redub-${{ inputs.redub_lang }}
+          path: out/plan/dub-${{ inputs.redub_lang }}/
+          retention-days: 7
+
   plan:
+    if: github.event_name != 'workflow_dispatch' || inputs.redub_run == ''
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
