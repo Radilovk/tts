@@ -71,3 +71,13 @@ test('the music comes and goes: in with a chapter, out before the line that matt
     assert.equal(s.length, 2);
     assert.ok(s[0].from === 0 && s[1].to === 50 && s[1].from - s[0].to < 8);
 });
+
+test('films do not open alike: each goes through the library in its own order, always the same one', () => {
+    const plan = (title) => ({ title, total: 300, package: { chapters: [0, 60, 120, 180, 240].map((t, i) => ({ t, mood: ['mystery', 'tension', 'mystery', 'somber', 'resolve'][i] })) }, shots: [] });
+    const of = (title) => soundEvents(plan(title), [], 300).beds.map((b) => b.track.title);
+    assert.deepEqual(of('The jar'), of('The jar'));
+    const films = Array.from({ length: 30 }, (_, i) => of(`Film ${i}`));
+    assert.ok(new Set(films.map((f) => f[0])).size >= 5, 'the opening theme changes');
+    for (const f of films) assert.equal(new Set(f).size, f.length);
+    assert.ok(new Set(films.flat()).size >= 20, 'the whole library is used');
+});

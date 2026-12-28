@@ -554,15 +554,16 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     if (plan.sound !== false) {
         const { mixSound, creditOf } = await import('./sound.mjs');
         const mixed = join(dir, 'mix.m4a');
-        music = await mixSound(dir, plan, audio, mixed, { log });
+        music = await mixSound(dir, plan, audio, mixed, { log, map: join(dir, 'sound.json') });
         if (music) {
             audio = mixed;
             plan.musicCredit = creditOf(music);
+            // (its voice alone stays beside it, voice-<lang>.m4a: a Short's dub gets music of its own, shorts.mjs)
             // a dubbed track gets the same beds and sounds (on YouTube it replaces the whole audio)
             const dd = join(dir, 'dubs');
             for (const f of existsSync(dd) ? readdirSync(dd).filter((x) => /^audio-[a-z]{2}\.m4a$/.test(x)) : []) {
                 const tmp = join(dd, `mixed-${f}`);
-                if (await mixSound(dir, plan, join(dd, f), tmp, { log: () => {} })) { renameSync(tmp, join(dd, f)); log(`Звук: ${f} — същата музика и звуци`); }
+                if (await mixSound(dir, plan, join(dd, f), tmp, { log: () => {} })) { renameSync(join(dd, f), join(dd, f.replace('audio-', 'voice-'))); renameSync(tmp, join(dd, f)); log(`Звук: ${f} — същата музика и звуци`); }
             }
         }
     }

@@ -323,7 +323,25 @@ export function retentionAt(rows, ratio) {
     for (const r of rows) if (Math.abs(r[0] - ratio) < Math.abs(best[0] - ratio)) best = r;
     return best[1];
 }
-export async function report(which = 'all') {
+// Does the music hold them? (sound.json of the film's "Make video" run: where the music plays.) The loss of
+// viewers in points a minute with music and with the voice alone, and in the 25 s after each place where the
+// music stops or comes back. The first 30 s (everyone leaves there) and the last 20 s (the end) do not count.
+export function soundRetention(rows, len, { music }) {
+    if (!rows?.length || !music?.length) return null;
+    const at = (t) => {             // the curve between its points (YouTube gives a hundredth of the film each)
+        const x = t / len, i = rows.findIndex((r) => r[0] >= x);
+        if (i <= 0) return rows[i < 0 ? rows.length - 1 : 0][1];
+        const [a, b] = [rows[i - 1], rows[i]];
+        return a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]);
+    };
+    const A = 30, Z = len - 20, loss = (a, b) => at(a) - at(b);
+    const rate = (spans) => { let d = 0, s = 0; for (const [a, b] of spans) { const x = Math.max(a, A), y = Math.min(b, Z); if (y - x < 5) continue; d += loss(x, y); s += y - x; } return s ? { perMin: (d / s) * 60, sec: s } : null; };
+    const bare = music.map(([, b], i) => [b, music[i + 1]?.[0] ?? len]);
+    if (music[0][0] > 0) bare.unshift([0, music[0][0]]);
+    const after = (list) => list.filter((t) => t >= A && t + 25 <= Z).map((t) => ({ t, perMin: (loss(t, t + 25) / 25) * 60 }));
+    return { withMusic: rate(music), voiceAlone: rate(bare), stops: after(music.map((m) => m[1])), returns: after(music.filter((m) => m[0] > 0).map((m) => m[0])) };
+}
+export async function report(which = 'all', { sound = null } = {}) {
     const end = new Date();
     const ymd = (d) => d.toISOString().slice(0, 10);
     const A = 'https://youtubeanalytics.googleapis.com/v2/reports';
@@ -354,6 +372,16 @@ export async function report(which = 'all') {
             let drop = null;
             for (let i = 1; i < r.rows.length; i++) { const d = r.rows[i - 1][1] - r.rows[i][1]; if (!drop || d > drop.d) drop = { d, at: r.rows[i][0] }; }
             if (drop && drop.d > 0.03) { const s = Math.round(drop.at * len); log(`  Най-голям отлив: около ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} (−${Math.round(drop.d * 100)} %)`); }
+            const sr = sound && Math.abs(sound.total - len) < 5 ? soundRetention(r.rows, len, sound) : null;
+            if (sound && !sr) log('  Музика: картата е на друг филм (дължината не съвпада)');
+            if (sr) {
+                const p = (x) => (x ? `${(x.perMin * 100).toFixed(1)} пункта в минута (${Math.round(x.sec)} с)` : 'няма такова време');
+                const places = (l) => l.map((x) => `${Math.floor(x.t / 60)}:${String(Math.round(x.t) % 60).padStart(2, '0')} ${(x.perMin * 100).toFixed(1)}`).join(' · ') || 'няма';
+                log(`  Губим зрители с музика: ${p(sr.withMusic)}; само с глас: ${p(sr.voiceAlone)}`);
+                log(`  След като музиката спре: ${places(sr.stops)}`);
+                log(`  След като се върне: ${places(sr.returns)}`);
+                if (views < 500) log(`  (само ${views} гледания: разликите още може да са случайни)`);
+            }
             const rel = r.rows.map((x) => x[2]).filter((x) => x != null);
             if (rel.length) log(`  Спрямо видеа със същата дължина в YouTube: ${(rel.reduce((a, b) => a + b, 0) / rel.length).toFixed(2)} (0,5 = средно)`);
         }
@@ -654,7 +682,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         else if (cmd === 'remove-comment') await removeComment(rest[0]);
         else if (cmd === 'comment') await comment(rest[0], f.file ? readFileSync(f.file, 'utf8').trim() : rest.slice(1).join(' '));
         else if (cmd === 'stats') await stats(Number(rest[0]) || 28);
-        else if (cmd === 'report') await report(rest[0] || 'all');
+        else if (cmd === 'report') await report(rest[0] || 'all', { sound: f.sound && existsSync(f.sound) ? JSON.parse(readFileSync(f.sound, 'utf8')) : null });
         else if (cmd === 'gap') await gap(rest[0], { out: f.out || 'gap.json' });
         else if (cmd === 'delete') { if (!f.yes) throw new Error('Изтриването иска --yes.'); await remove(rest[0]); }
         else { console.error('whoami | list [N] | upload <dir> | update <id> | captions <id> <srt> <lang> | thumbnail <id> <img> | comments [id] [N] | reply <commentId> <text> | stats [days] | report [id|all] | delete <id> --yes'); process.exit(1); }

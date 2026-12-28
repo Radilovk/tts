@@ -4,7 +4,7 @@ name: YouTube
 # YT_REFRESH_TOKEN. Run it from Actions → "YouTube", or from the GitHub API
 # (POST /repos/{owner}/{repo}/actions/workflows/youtube.yml/dispatches) — the output is in the log
 # and in the run's summary.
-#   whoami · list [N] · stats [days] · report [videoId|all] (how long each video holds its viewers) · comments [videoId] [N] · reply <commentId> <text>
+#   whoami · list [N] · stats [days] · report [videoId|all] (how long each video holds its viewers; report <videoId> <run id of "Make video">: with and without music too) · comments [videoId] [N] · reply <commentId> <text>
 #   update <videoId> --title "…" --privacy public|unlisted|private --publish-at 2026-12-24T18:00:00Z
 #   channel · channel-apply (the channel as in video/youtube-channel.json; also on every change of it)
 #   meta-run <run id of "Make video"> <videoId|latest> — a video you uploaded by hand gets its titles and
@@ -88,6 +88,14 @@ jobs:
             if [ -d "video/published/run-$run" ]; then cp -r "video/published/run-$run/." out/plan/; echo "Поправки: video/published/run-$run"; fi
             ls -la out/plan
           fi
+      - name: Where the music plays in that film (report <videoId> <run id>)
+        if: inputs.command == 'report'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(node -e 'const a=(process.env.YT_ARGS||"").trim(); console.log((a.startsWith("[")?JSON.parse(a):a.split(/\s+/))[1]||"")')
+          [[ "$run" =~ ^[0-9]+$ ]] || exit 0
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" -n sound -D out/sound || echo "Няма карта на музиката за run $run"
       - name: Run
         run: |
           set -o pipefail
@@ -100,6 +108,9 @@ jobs:
             YT_CMD=$c YT_ARGS=$(F=$f node -e 'const a=(process.env.YT_ARGS||"").trim(); const x=a.startsWith("[")?JSON.parse(a):a.split(/\s+/); x[0]=process.env.F; console.log(JSON.stringify(x))') \
               node scripts/youtube.mjs --from-env | tee out.txt
           else
+            if [ "$YT_CMD" = report ] && [ -f out/sound/sound.json ]; then
+              YT_ARGS=$(node -e 'const a=(process.env.YT_ARGS||"").trim(); const x=a.startsWith("[")?JSON.parse(a):a.split(/\s+/); console.log(JSON.stringify([x[0], "--sound", "out/sound/sound.json"]))')
+            fi
             node scripts/youtube.mjs --from-env | tee out.txt
           fi
           { echo '```'; cat out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

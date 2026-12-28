@@ -20,7 +20,7 @@
 // is levelled to YouTube's loudness (-14 LUFS).
 //
 //   node scripts/video/sound.mjs <dir> [voice in] [mix out]     (plan.json in <dir>; default voice.wav → mix.wav)
-import { readFileSync, existsSync, mkdirSync, createWriteStream, renameSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, createWriteStream, renameSync, writeFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
@@ -35,6 +35,11 @@ export const UNDER = 15.5;       // how far below the voice the music lies, LU
 const LIFT = 6;                  // dB it rises in a real pause of the voice
 export const BARE = 45;          // seconds of the voice alone before the music is due back (about a minute at most, to end on a turn)
 const ORDER = ['mystery', 'tension', 'tension', 'mystery', 'somber', 'resolve'];
+
+// every film goes through the library in an order of its own, the same each time for the same film (its
+// dubs and Shorts too)
+const rank = (s) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.codePointAt(0), 16777619); h = Math.imul(h ^ (h >>> 15), 2246822507); return (h ^ (h >>> 13)) >>> 0; };
+const shelf = (mood, film) => [...(MUSIC.moods[mood] || [])].sort((a, b) => rank(`${film}|${a.title}`) - rank(`${film}|${b.title}`));
 
 // the mood of each chapter: the package's, else by its place in the episode (the last one resolves)
 export function moods(chapters) {
@@ -53,11 +58,11 @@ export function soundEvents(plan, pauses = [], total = plan.total) {
     // a film opens on an everyday scene and a question: mystery, not tension (a Short keeps its grip)
     if (plan.format !== 'short' && m[0] === 'tension') m[0] = 'mystery';
     // no track twice in one film: the next unused one of the mood, else of the nearest mood
-    const usedT = new Set();
+    const usedT = new Set(), film = plan.title || '';
     const NEAR = { mystery: ['somber', 'tension', 'resolve'], tension: ['mystery', 'somber', 'resolve'], somber: ['mystery', 'tension', 'resolve'], resolve: ['mystery', 'somber', 'tension'] };
     const beds = chapters.map((c, i) => {
-        const list = MUSIC.moods[m[i]];
-        const fresh = [m[i], ...(NEAR[m[i]] || [])].flatMap((md) => (MUSIC.moods[md] || []).map((t) => ({ md, t }))).find(({ t }) => !usedT.has(t.title));
+        const list = shelf(m[i], film);
+        const fresh = [m[i], ...(NEAR[m[i]] || [])].flatMap((md) => shelf(md, film).map((t) => ({ md, t }))).find(({ t }) => !usedT.has(t.title));
         const pick = fresh || { md: m[i], t: list[i % list.length] };
         usedT.add(pick.t.title);
         return { from: c.t, to: i + 1 < chapters.length ? chapters[i + 1].t : total, mood: pick.md, track: pick.t };
@@ -141,7 +146,7 @@ const TONE = `aresample=${RATE},aformat=channel_layouts=stereo,acompressor=thres
 const ffmpeg = (args) => new Promise((done) => { const p = spawn('ffmpeg', args); let err = ''; p.stderr.on('data', (d) => { err += d; }); p.on('close', (code) => done({ code, err })); });
 
 // voice (any audio) → out (m4a or wav): the voice over the music, with the sounds; returns the titles used, or null
-export async function mixSound(dir, plan, voiceIn, out, { log = console.log, cache = process.env.MUSIC_CACHE || join(homedir(), '.cache', 'godeeper-music'), cueing = {} } = {}) {
+export async function mixSound(dir, plan, voiceIn, out, { log = console.log, cache = process.env.MUSIC_CACHE || join(homedir(), '.cache', 'godeeper-music'), cueing = {}, map = null } = {}) {
     const r = spawnSync('ffmpeg', ['-v', 'error', '-i', voiceIn, '-ac', '1', '-ar', '16000', '-f', 's16le', 'pipe:1'], { maxBuffer: 1 << 30 });
     if (r.status) { log('Звук: гласът не се прочете'); return null; }
     const pcm = new Int16Array(r.stdout.buffer, r.stdout.byteOffset, r.stdout.byteLength >> 1);
@@ -149,6 +154,9 @@ export async function mixSound(dir, plan, voiceIn, out, { log = console.log, cac
     const ev = soundEvents(plan, gaps, total);
     const files = new Map();
     for (const b of ev.beds) if (!files.has(b.track.title)) files.set(b.track.title, await track(b.track, cache, log));
+    // a track that did not download: one that did, rather than a chapter without music
+    const spare = ev.beds.map((b) => b.track).find((t) => files.get(t.title));
+    if (spare && !plan.bed) for (const b of ev.beds) if (!files.get(b.track.title)) b.track = spare;
     const cues = musicCues(ev, gaps, total, { short: plan.format === 'short', ...cueing }).filter((c) => files.get(c.track.title));
     if (!cues.length) { log('Звук: без музика (нито една не се свали) — гласът остава сам'); return null; }
     const src = (c) => ['-stream_loop', '-1', '-ss', String(c.off), '-t', (c.to - c.from).toFixed(3), '-i', files.get(c.track.title)];
@@ -180,6 +188,8 @@ export async function mixSound(dir, plan, voiceIn, out, { log = console.log, cac
     const enc = /\.wav$/i.test(out) ? ['-c:a', 'pcm_s16le'] : ['-c:a', 'aac', '-b:a', '192k'];
     const m = await ffmpeg(['-v', 'error', '-y', ...inputs, '-filter_complex', parts.join(';'), '-map', '[out]', '-ar', String(RATE), ...enc, out]);
     if (m.code) { log(`Звук: смесването не стана (${m.err.slice(-300)})`); return null; }
+    // where the music is, for the audience report (scripts/youtube.mjs report <video> <run>)
+    if (map) writeFileSync(map, JSON.stringify({ total, music: cues.map((c) => [c.from, c.to].map((t) => Math.round(t * 10) / 10)), accents: ev.impacts }));
     const titles = [...new Set(cues.map((b) => b.track.title))];
     log(`Звук: музика в ${Math.round(100 * cues.reduce((a, c) => a + c.to - c.from, 0) / total)} % от филма (${cues.map((c) => `${Math.round(c.from)}–${Math.round(c.to)} ${c.mood}: ${c.track.title}`).join('; ')}), ${ev.impacts.length} удара, ${ev.swells.length} тътена, ${ev.whooshes.length} прехода`);
     return titles;

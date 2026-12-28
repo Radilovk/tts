@@ -1,11 +1,38 @@
 {
-  "about": "The beds of the sound designer (scripts/video/sound.mjs): Kevin MacLeod (incompetech.com), CC BY 4.0 — the credit goes into every description. A chapter's mood (the package: tension, mystery, somber, resolve) picks its bed; i = the track's measured integrated loudness (LUFS), so every bed sits at the same level.",
+  "about": "The beds of the sound designer (scripts/video/sound.mjs): Kevin MacLeod (incompetech.com), CC BY 4.0 — the credit goes into every description. A chapter's mood (the package: tension, mystery, somber, resolve) picks its bed, in an order of its own for every film (so films do not open alike). Chosen without paying anyone: instrumental, no voices, kits or bells by the catalogue (incompetech.com/music/royalty-free/pieces.json), then measured — no sharp top, few hits, no sudden leaps; i = the track's measured integrated loudness (LUFS), so every bed sits at the same level.",
   "base": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/",
   "credit": "Music: Kevin MacLeod (incompetech.com) — {titles}. Licensed under Creative Commons: By Attribution 4.0 — creativecommons.org/licenses/by/4.0/",
   "moods": {
-    "tension": [{ "title": "Man Down", "i": -13.0 }, { "title": "Shadowlands 2 - Bridge", "i": -14.6 }],
-    "mystery": [{ "title": "Mirage", "i": -14.7 }, { "title": "Floating Cities", "i": -19.8 }],
-    "somber": [{ "title": "Immersed", "i": -21.5 }, { "title": "Dreams Become Real", "i": -24.4 }],
-    "resolve": [{ "title": "Danse Morialta", "i": -13.4 }]
+    "tension": [
+      { "title": "Man Down", "i": -13.0 },
+      { "title": "Shadowlands 2 - Bridge", "i": -14.6 },
+      { "title": "Crypto", "i": -17.6 },
+      { "title": "Stay the Course", "i": -21.4 },
+      { "title": "Shadowlands 1 - Horizon", "i": -15.8 },
+      { "title": "Drums of the Deep", "i": -22.7 }
+    ],
+    "mystery": [
+      { "title": "Mirage", "i": -14.7 },
+      { "title": "Floating Cities", "i": -19.8 },
+      { "title": "Penumbra", "i": -16.1 },
+      { "title": "Metaphysik", "i": -17.2 },
+      { "title": "Magic Forest", "i": -20.1 },
+      { "title": "Shadowlands 5 - Antechamber", "i": -15.4 }
+    ],
+    "somber": [
+      { "title": "Immersed", "i": -21.5 },
+      { "title": "Dreams Become Real", "i": -24.4 },
+      { "title": "Lost Time", "i": -17.2 },
+      { "title": "Plaint", "i": -21.6 },
+      { "title": "Anguish", "i": -22.4 },
+      { "title": "When The Wind Blows", "i": -16.3 }
+    ],
+    "resolve": [
+      { "title": "Danse Morialta", "i": -13.4 },
+      { "title": "Windswept", "i": -16.2 },
+      { "title": "Silver Blue Light", "i": -19.3 },
+      { "title": "Soaring", "i": -17.4 },
+      { "title": "Fresh Air", "i": -15.1 }
+    ]
   }
 }
