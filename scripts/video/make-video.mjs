@@ -148,11 +148,9 @@ const freeFirst = [KEY];      // (the paid key only — see the 402 check above)
 const CATEGORY = String(opt.category || '').toLowerCase();
 const HEALTH_RULES = `
 
-ЗДРАВНА ТЕМА — ЗАДЪЛЖИТЕЛНИ ПРАВИЛА:
-- Разказвай какво показват научните изследвания и колко са сигурни: голямо клинично изпитване, наблюдение на хора, опит с животни или клетки — казвай кое е кое.
-- Нищо не „лекува“, „спира стареенето“ или „гарантира“; без препоръки за лечение, дозировки и спиране на лекарства. Остарял модел се оспорва открито, ако по-новите и по-силни доказателства са срещу него — и когато го препоръчват здравните власти; казва се кое е старото правило, кое го опровергава и колко силно е то.
-- Когато доказателствата са слаби или спорни, кажи го ясно. Където е уместно — „обсъдете с лекар“.
-- Имената на изследователи и институции — само когато са сигурни.`;
+ЗДРАВНА ТЕМА:
+- Казвай какво стои зад твърдението: голямо клинично изпитване, наблюдение на хора, опит с животни или клетки.
+- Нищо не „лекува“ и не „гарантира“; без препоръки за лечение, дозировки и спиране на лекарства. Където е уместно — „обсъдете с лекар“.`;
 // The channel's signature (video/channel.md, with the author's manifesto when written): every
 // script takes an oversimplified idea apart and shows the fuller truth — for every topic except
 // Bulgarian politics, which keeps the plain scenario
@@ -205,8 +203,7 @@ if (opt.topic) {
         mkdirSync(out, { recursive: true });
         writeFileSync(join(out, 'script.txt'), text.trim() + '\n');
         writeFileSync(join(out, 'script-title.txt'), String(title || '').trim() + '\n');
-        // the writer's plan (axis, steps, excursions with their bridges): to see whether a weak script lost
-        // its excursions in the plan or in the writing
+        // the writer's facts with their sources, its idea, and what the review changed and why
         if (w?.plan) writeFileSync(join(out, 'script-plan.json'), JSON.stringify(w.plan, null, 1));
         saveSources(out);
         log(`Сценарий за одобрение: „${title}“, ${text.length} знака → ${join(out, 'script.txt')}`);

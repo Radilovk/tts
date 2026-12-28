@@ -43,7 +43,12 @@ if (MODE === 'record' || MODE === 'replay' || MODE === 'resume') {
         if (PASS.test(host)) { stats.pass++; return real(input, init); }
         if (MODE === 'resume' && !PAID.test(host)) { stats.pass++; return real(input, init); }
         const { url, id } = await idOf(input, init);
-        const file = join(DIR, `${id}.json`);
+        let file = join(DIR, `${id}.json`);
+        // (recordings made before the temperature was dropped from the requests: the same request with it)
+        if (MODE !== 'record' && !existsSync(file) && typeof init.body === 'string') for (const t of [0.6, 0.85]) {
+            const f = join(DIR, `${(await idOf(input, { ...init, body: init.body.replace('"generationConfig":{', `"generationConfig":{"temperature":${t},`) })).id}.json`);
+            if (existsSync(f)) { file = f; break; }
+        }
         if (MODE === 'resume' && existsSync(file)) {
             stats.hit++;
             const r = JSON.parse(readFileSync(file, 'utf8'));

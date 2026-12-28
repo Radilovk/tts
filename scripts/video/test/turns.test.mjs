@@ -59,34 +59,3 @@ test('the package and the thumbnail open the question and never show its answer'
     const shot = (start, score, main) => ({ start, end: start + 5, main, assets: [{ kind: 'video', score, page: 'x' }] });
     assert.equal(bestShot({ total: 100, title: 't', shots: [shot(20, 7), shot(50, 10, true)] }).start, 20);
 });
-
-test('the writer: the plan is a chain of turns, it reaches the text, the bridges and the cut', async () => {
-    const plan = { title: 'Т', mystery: 'защо чаят уж чисти', turns: [{ id: 'T1', role: 'заподозрян', clue: 'следа за захарта', belief: 'чаят чисти', question: 'какво чисти', proof: 'A2', truth: 'черният дроб работи сам', why: 'той е цех', opens: 'а какво го уморява', kind: 'грешна', strength: 8 }],
-        anchors: [{ id: 'A1', case: 'първа котва', test: 'премериха преди и след' }, { id: 'A2', case: 'втора котва' }],
-        sections: [{ name: 'Начало', beats: 'б', turns: [], anchors: ['A1'], chars: 1500 }, { name: 'Етап', beats: 'б', turns: ['T1'], anchors: ['A2'], chars: 1500 }] };
-    const seen = [];
-    const text = 'Това е изречение от разказа за чая. '.repeat(120);
-    const reply = (b) => {
-        const all = JSON.stringify(b); seen.push(all);
-        if (all.includes('Направи план за разказа')) return JSON.stringify(plan);
-        return /"edits"|\\"edits\\"/.test(all) ? '{"edits":[]}' : /gaps/.test(all) ? '{"gaps":[]}' : text;
-    };
-    const real = globalThis.fetch;
-    globalThis.fetch = async (url, init) => {
-        const u = String(url);
-        if (!init?.body) return new Response(JSON.stringify({ models: ['gemini-4-neon', 'gemini-4-hydrogen', 'gemini-3.8-flash'].map((n) => ({ name: `models/${n}`, supportedGenerationMethods: ['generateContent'] })) }));
-        const j = { candidates: [{ content: { parts: [{ text: reply(JSON.parse(init.body)) }] }, finishReason: 'STOP' }], usageMetadata: {} };
-        return /stream/.test(u) ? new Response(`data: ${JSON.stringify(j)}\n\n`, { headers: { 'content-type': 'text/event-stream' } }) : new Response(JSON.stringify(j));
-    };
-    try {
-        const { writeNarration } = await import('../../../js/writer.js');
-        const r = await writeNarration({ apiKey: 'k', mode: 'topic', input: 'чай', minChars: 3000, search: false });
-        assert.equal(r.plan.sections.length, 2);                                  // the plan is kept whole
-        const chain = seen.filter((x) => x.includes('вярва: чаят чисти'));
-        const write = seen.find((x) => x.includes('Напиши ЦЕЛИЯ разказ'));
-        for (const k of ['ЗАГАДКАТА: защо чаят', 'улика: следа за захарта', 'проверка: премериха']) assert.ok(write.includes(k), k);
-        assert.ok(chain.length >= 3, `write, bridges, cut: ${chain.length}`);
-        const sharpenAsk = seen.find((x) => x.includes('КОТВИ (единствените факти'));
-        assert.ok(sharpenAsk.includes('първа котва') && sharpenAsk.includes('втора котва'));     // every anchor, not only the opening's
-    } finally { globalThis.fetch = real; }
-});

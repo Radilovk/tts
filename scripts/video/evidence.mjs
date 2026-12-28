@@ -114,9 +114,11 @@ export async function findEvidence(topic, { generate, apiKey, model = 'gemini-3.
 
     const cite = (r) => `${clean(r.authorString).split(',')[0] || ''}${(r.authorString || '').includes(',') ? ' et al.' : ''} (${r.pubYear}), ${clean(r.journalInfo?.journal?.isoabbreviation || r.journalInfo?.journal?.title || '')}`;
     const urlOf = (r) => r.doi ? `https://doi.org/${r.doi}` : `https://europepmc.org/article/MED/${r.pmid}`;
+    // (the whole abstract: its results and limits stand at the end; cut at 900 characters, a film said that juice
+    // changed the gut where the study found no overall change there)
     const material = [
         'НАУЧНИ ИЗТОЧНИЦИ (реални публикации, намерени за тази тема). Разказът стъпва на тях: твърденията за ефекти, числата и имената идват оттук или от установени учебникарски факти. Не измисляй изследвания, автори и проценти. Казвай на глас колко силно е доказателството: мета-анализ или систематичен преглед — най-силно; рандомизирано изпитване — силно, но едно; при животни или клетки — само предварително, „при мишки“; ако изследванията се разминават — кажи го.',
-        ...studies.map((r, i) => `[${i + 1}] ${typeOf(r)} — ${clean(r.title)} — ${cite(r)}, цитирано ${r.citedByCount || 0} пъти.\n${clean(r.abstractText).slice(0, 900)}`),
+        ...studies.map((r, i) => `[${i + 1}] ${typeOf(r)} — ${clean(r.title)} — ${cite(r)}, цитирано ${r.citedByCount || 0} пъти.\n${clean(r.abstractText).slice(0, 3000)}`),
         ...(trials.length ? ['КЛИНИЧНИ ИЗПИТВАНИЯ (ClinicalTrials.gov):', ...trials.map((t) => `${t.id}: ${t.title} — ${t.phase || 'фаза ?'}, ${t.n || '?'} участници, статус ${t.status}`)] : []),
         ...(foods.length ? ['ХРАНИТЕЛЕН СЪСТАВ на 100 г (USDA FoodData Central):', ...foods.map((f) => `${f.name} (${f.description}): ${f.nutrients.join(', ')}`)] : []),
     ].join('\n\n');
