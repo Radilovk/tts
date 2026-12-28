@@ -7,6 +7,12 @@ const textOf = (prompt, parts) => [prompt, ...(parts || []).map((p) => p.text ||
 
 export function fakeAnswer({ task, system = '', prompt = '', parts = null }) {
     const all = textOf(prompt, parts);
+    // the film's turns (turns.mjs): one every eight sentences
+    if (/chain of changes/.test(system)) {
+        const n = (all.match(/^\d+\. /gm) || []).length;
+        const list = Array.from({ length: Math.floor(n / 8) }, (_, k) => ({ belief: k * 8, question: k * 8 + 3, answer: k * 8 + 6, was: 'fake belief', secret: 'fake secret', now: 'fake truth', size: k % 3 ? 5 : 9 }));
+        return { turns: list, main: list.length - 1 };
+    }
     if (task === 'scenes') {
         const m = all.match(/Sentences (\d+)–(\d+)/);
         const [a, b] = m ? [Number(m[1]), Number(m[2])] : [0, 0];

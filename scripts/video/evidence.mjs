@@ -23,7 +23,7 @@ const clean = (s) => String(s || '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<
 const q = (t) => `"${String(t).replace(/["()]/g, ' ').replace(/\s+/g, ' ').trim()}"`;
 
 const PLAN_SYSTEM = `You prepare the literature search for a science video. From the topic (in Bulgarian) decide whether it is biomedical — health, medicine, nutrition, biology, cell biology, neuroscience, psychology of health, sport science, aging, dermatology, cosmetics — and give searches for Europe PMC in English.
-Each search: "main" — 1–4 exact phrases for the CENTRAL concept as it appears in paper titles ("intermittent fasting", "time-restricted eating"); "context" — 0–5 phrases, any of which should appear in the title or abstract ("aging", "longevity", "insulin sensitivity"). Use the vocabulary of researchers, not of marketing. Give 2–4 searches that cover the topic's distinct claims.
+Each search: "main" — 1–4 exact phrases for the CENTRAL concept as it appears in paper titles ("intermittent fasting", "time-restricted eating"); "context" — 0–5 phrases, any of which should appear in the title or abstract ("aging", "longevity", "insulin sensitivity"). Use the vocabulary of researchers, not of marketing. The film moves what people believe, so search where the beliefs are: first list for yourself what people most widely believe, buy, do and pay for in this topic, from the cheapest habit to the most expensive procedure, and the harms or benefits almost nobody has heard of. Then give 4–6 searches, each for a DIFFERENT one of them (a product, a habit, a procedure, a hidden harm, a strange effect that is real), never several for the same claim.
 "trials": 0–2 short ClinicalTrials.gov terms, only for interventions people take (a drug, a supplement, a diet).
 "foods": 0–4 specific foods the topic is about (English, as in a food database: "salmon", "blueberries"), only for nutrition topics.
 Return only JSON: {"biomedical": true, "searches": [{"main": ["…"], "context": ["…"]}], "trials": ["…"], "foods": ["…"]}`;
@@ -87,7 +87,7 @@ async function foodFor(name, key) {
     return { name, description: f.description, id: f.fdcId, nutrients: n };
 }
 
-export async function findEvidence(topic, { generate, apiKey, model = 'gemini-3.8-flash', log = () => {}, max = 12 } = {}) {
+export async function findEvidence(topic, { generate, apiKey, model = 'gemini-3.8-flash', log = () => {}, max = 16 } = {}) {
     const t0 = Date.now();
     let plan;
     try {
@@ -98,7 +98,7 @@ export async function findEvidence(topic, { generate, apiKey, model = 'gemini-3.
         return null;
     }
     if (!plan?.biomedical) { log('Научни източници: темата не е биомедицинска — без търсене'); return null; }
-    const searches = (plan.searches || []).slice(0, 4);
+    const searches = (plan.searches || []).slice(0, 6);
     const [lists, trials, foods] = await Promise.all([
         Promise.all(searches.map((s) => europePmc(s).catch((e) => { log(`  Europe PMC: ${e.message}`); return []; }))),
         Promise.all((plan.trials || []).slice(0, 2).map((t) => trialsFor(t).catch(() => []))).then((l) => [...new Map(l.flat().map((x) => [x.id, x])).values()].slice(0, 4)),
