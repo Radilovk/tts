@@ -12,5 +12,8 @@
 - **No paid script tests to try out prompts** (the owner, 28.12.2026: the tests had cost more than the films). A change to the
   writer is worked out for free first: read the last run's text, plan, log and token counts; write the sample script yourself by
   the brief and check its facts in the free sources. A paid run is for a film the owner has approved to make.
+- **Bulgarian text is thought in Bulgarian.** Before showing a script, read every image literally, as a listener would picture it
+  (the owner, on "a head stuffed with cotton": an English idiom carried over word for word). A plain sentence beats a carried-over
+  metaphor.
 - No workflow may start a paid run on push or on a timer (the night studio is the owner's own, paid by
   each book's key).
