@@ -6,12 +6,15 @@ globalThis.window ??= globalThis;
 const { SCENARIO } = await import('../../../js/scenario.js');
 const { SPOKEN_RULES } = await import('../../../js/writer.js');
 
-test('the brief says which dish: the feeling, the investigation, the reach, the wave, from the everyday to the deep; and stays a brief', () => {
-    for (const w of ['не знае нищо по темата', 'Леле, това не го знаех', 'колко съм се заблуждавал', 'а ги изпитваме', 'Темата е цяло поле', 'най-големия мит и най-силния верен факт', 'се връща с нещо, което я придвижва', 'стъпката, която познавачът прави наум', 'приема за даденост', 'пример за движението, не за съдържанието', 'толкова сигурно, колкото са доказателствата', 'само документираното', 'по целия свят', 'Напишете А или Б'])
+test('the brief names the established methods, for any topic, and stays a brief', () => {
+    for (const w of ['леле, това не го знаех', 'колко съм се заблуждавал', 'загадка на Чалдини', '„затова“', 'Джеймс Бърк', 'Чехов', 'Льовенстайн', 'Илюзията за дълбоко разбиране', 'Мъри Дейвис', 'Левандовски', 'Проклятието на знанието',
+        'обходи цялото поле', 'най-силното, не средното', 'се връща с доказателство', 'неща от собствения си ден', 'Не са списък за отмятане', 'толкова сигурно, колкото са доказателствата', 'само документираното', 'по целия свят', 'Напишете А или Б'])
         assert.ok(SCENARIO.includes(w), w);
-    // (a ceiling on purpose: V13 had grown to 9 700 characters; V14 at 900 had lost the owner's film. A new line needs an old one to go)
+    // (a ceiling on purpose: V13 had grown to 9 700 characters; V14 at 900 had lost the film. A new line needs an old one to go)
     assert.ok(SCENARIO.length < 4200, String(SCENARIO.length));
     assert.ok(SPOKEN_RULES.length < 3000, String(SPOKEN_RULES.length));
+    // universal: nothing that belongs to one topic (the tests so far were on health)
+    assert.ok(!/(?<![а-я])(детокс|сок|дроб|процедур|лекар|продукт|купува|здрав)/i.test(SCENARIO));
 });
 
 test('a script over its length is cut back by whole sentences; one within it is left alone', async () => {
