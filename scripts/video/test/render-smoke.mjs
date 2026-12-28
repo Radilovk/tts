@@ -30,8 +30,8 @@ const url = (f) => pathToFileURL(m(f)).href;
 // the pictures: two moving clips, a wide photo, an upright portrait (the exact thing: shown whole)
 ff('-f', 'lavfi', '-i', 'mandelbrot=s=1280x720:r=25', '-t', '14', '-pix_fmt', 'yuv420p', m('clip1.mp4'));
 ff('-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=25', '-vf', 'hue=h=90', '-t', '14', '-pix_fmt', 'yuv420p', m('clip2.mp4'));
-ff('-f', 'lavfi', '-i', 'gradients=s=1920x1080:c0=0x2a6f97:c1=0xf2c14e:x0=0:y0=0:x1=1920:y1=1080', '-frames:v', '1', m('wide.jpg'));
-ff('-f', 'lavfi', '-i', 'gradients=s=600x900:c0=0x553322:c1=0xddbb99:type=radial', '-vf', 'drawbox=x=200:y=180:w=200:h=260:color=0x332211:t=fill', '-frames:v', '1', m('portrait.jpg'));
+ff('-f', 'lavfi', '-i', 'gradients=seed=1:s=1920x1080:c0=0x2a6f97:c1=0xf2c14e:x0=0:y0=0:x1=1920:y1=1080', '-frames:v', '1', m('wide.jpg'));
+ff('-f', 'lavfi', '-i', 'gradients=seed=1:s=600x900:c0=0x553322:c1=0xddbb99:type=radial', '-vf', 'drawbox=x=200:y=180:w=200:h=260:color=0x332211:t=fill', '-frames:v', '1', m('portrait.jpg'));
 
 // the voice: 30 s (silence is enough: the test measures the picture)
 const sentences = [

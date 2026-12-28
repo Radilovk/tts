@@ -543,6 +543,14 @@ jobs:
           echo "**Цена: до ${total} \$**" >> "$GITHUB_STEP_SUMMARY"
           for f in out/plan/dubs/cost-*.txt; do [ -f "$f" ] && echo "- $(basename "$f" .txt | cut -d- -f2): $(cat "$f") \$" >> "$GITHUB_STEP_SUMMARY"; done; true
           echo '```' >> "$GITHUB_STEP_SUMMARY"; head -40 out/plan/description.txt >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+      # where the music plays: for the audience report a week or two later (YouTube → report <video> <this run>)
+      - uses: actions/upload-artifact@v4
+        if: steps.fin.outcome == 'success'
+        with:
+          name: sound
+          path: out/plan/sound.json
+          retention-days: 90
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: always()
         with:

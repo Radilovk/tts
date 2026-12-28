@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fitToVoice, pausesOf, LEAD } from '../fit.mjs';
-import { soundEvents, moods } from '../sound.mjs';
+import { soundEvents, moods, musicCues, BARE } from '../sound.mjs';
 
 test('the edit follows the real voice: freeze on the last word, dip through the silence, picture before the voice', () => {
     const fps = 25;
@@ -33,7 +33,12 @@ test('the sound designer: a bed per chapter by mood, an impact on an accent, a w
     const plan = { total: 60, package: { chapters: [{ t: 0, mood: 'tension' }, { t: 30, mood: 'somber' }] },
         shots: [{ start: 0, end: 20, frames: 500, beat: { style: 'accent', at: 12 } }, { start: 20, end: 40, frames: 1000, beat: { style: 'reflect', at: 30 } }, { start: 40, end: 60, frames: 500 }] };
     const ev = soundEvents(plan, [], 60);
-    assert.deepEqual(ev.beds.map((b) => [b.from, b.to, b.mood]), [[0, 30, 'tension'], [30, 60, 'somber']]);
+    // a film opens on mystery, not tension (an everyday scene and a question)
+    assert.deepEqual(ev.beds.map((b) => [b.from, b.to, b.mood]), [[0, 30, 'mystery'], [30, 60, 'somber']]);
+    // no track twice in one film, even when the moods repeat
+    const many = soundEvents({ total: 200, package: { chapters: [0, 30, 60, 90, 120, 150].map((t) => ({ t, mood: 'mystery' })) }, shots: [] }, [], 200);
+    const titles = many.beds.map((b) => b.track.title);
+    assert.equal(new Set(titles).size, titles.length);
     assert.deepEqual(ev.impacts, [12]);
     assert.deepEqual(ev.swells, [50]);
     assert.deepEqual(ev.whooshes, [30]);
@@ -43,4 +48,36 @@ test('the sound designer: a bed per chapter by mood, an impact on an accent, a w
     assert.deepEqual(close.whooshes, []);
     // a Short: one tense bed
     assert.equal(soundEvents({ total: 50, format: 'short', shots: [] }, [], 50).beds[0].mood, 'tension');
+});
+
+test('the music comes and goes: in with a chapter, out before the line that matters, never missing for long', () => {
+    const total = 760, chapters = [0, 58, 145, 232, 402, 461, 604, 700].map((t) => ({ t, mood: 'mystery' }));
+    // the voice breathes every 6 s; two accents, each on a line that starts 6 s earlier
+    const gaps = Array.from({ length: 125 }, (_, i) => [i * 6 + 5.5, i * 6 + 6]);
+    const shots = [46.5, 495.2].map((t) => ({ start: t - 5, end: t + 3, frames: 200, beat: { style: 'accent', at: 5 } }));
+    const ev = soundEvents({ total, package: { chapters }, shots }, [], total), cues = musicCues(ev, gaps, total);
+    cues.forEach((c, i) => {
+        assert.ok(c.to - c.from >= 8, `${c.from}–${c.to}`);
+        assert.ok(c.from >= (cues[i - 1]?.to ?? 0), 'never over each other');
+        assert.ok(c.from - (cues[i - 1]?.to ?? 0) <= BARE + 20, `the voice alone ${cues[i - 1]?.to}–${c.from}`);
+    });
+    assert.equal(cues[0].from, 0);
+    assert.equal(cues.at(-1).to, total);
+    for (const t of ev.impacts) assert.ok(!cues.some((c) => c.from < t + 0.5 && c.to > t - 4), `silence before ${t}`);
+    const share = cues.reduce((a, c) => a + c.to - c.from, 0) / total;
+    assert.ok(share > 0.5 && share < 0.75, String(share));
+    // a Short keeps its music, open only for its accent
+    const s = musicCues(soundEvents({ total: 50, format: 'short', shots: [{ start: 20, end: 30, frames: 250, beat: { style: 'accent', at: 6 } }] }, [], 50), [], 50, { short: true });
+    assert.equal(s.length, 2);
+    assert.ok(s[0].from === 0 && s[1].to === 50 && s[1].from - s[0].to < 8);
+});
+
+test('films do not open alike: each goes through the library in its own order, always the same one', () => {
+    const plan = (title) => ({ title, total: 300, package: { chapters: [0, 60, 120, 180, 240].map((t, i) => ({ t, mood: ['mystery', 'tension', 'mystery', 'somber', 'resolve'][i] })) }, shots: [] });
+    const of = (title) => soundEvents(plan(title), [], 300).beds.map((b) => b.track.title);
+    assert.deepEqual(of('The jar'), of('The jar'));
+    const films = Array.from({ length: 30 }, (_, i) => of(`Film ${i}`));
+    assert.ok(new Set(films.map((f) => f[0])).size >= 5, 'the opening theme changes');
+    for (const f of films) assert.equal(new Set(f).size, f.length);
+    assert.ok(new Set(films.flat()).size >= 20, 'the whole library is used');
 });

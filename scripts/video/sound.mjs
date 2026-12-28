@@ -1,22 +1,27 @@
 #!/usr/bin/env node
 // The sound designer: the narration laid on a music bed and marked by sound at the moments the edit
 // already marks with the picture (no model, ffmpeg only, free):
-//  · a bed per chapter, by the chapter's mood (the package: tension, mystery, somber, resolve; else by
-//    the episode's order) — Kevin MacLeod, CC BY 4.0 (video/music.json); beds cross over 2 s at a
-//    chapter change; the bed ducks ~10 dB under the voice and rises in its pauses, so no silence is
-//    ever dead (a digital silence after the last word sounded like a hard stop, even where the word
-//    had faded);
+//  · music comes and goes for a reason, it is not a carpet: it enters with a chapter (the package's
+//    mood: tension, mystery, somber, resolve; else by the episode's order), leaves when the proof
+//    begins, is gone before the line that matters and comes back in the pause after it (musicCues).
+//    About 60 % of a film has music; the voice is never alone for much longer than BARE seconds, and
+//    then over the air of a quiet room, not a digital silence;
+//  · under the voice the music lies UNDER LU below it (Torcoli et al. 2019: at least 10, ordinary viewers
+//    want ~4 more than the experts), every cue levelled by the part of the track it uses, steady as a
+//    hand on a fader (no pumping on every word); in the voice's real pauses it rises by LIFT;
+//  · the music is stereo, the voice sits in the middle; 2–4 kHz (the consonants) and the sharp top are
+//    taken down in the music. Kevin MacLeod, CC BY 4.0 (video/music.json);
 //  · a pause for thought, accent (the picture freezes and darkens on the last word): a deep impact on
 //    that word;
 //  · a pause for thought, reflection (the picture comes to rest and fades): a low swell under it;
 //  · a chapter change: a whoosh into the new chapter;
-//  · the end: the bed swells in the last pause and fades with the picture.
+//  · the end: the music carries the last lines, rises after the last word and fades with the picture.
 // The sounds are made here (synthesised: no licence, nothing for Content ID to claim). The whole mix
 // is levelled to YouTube's loudness (-14 LUFS).
 //
 //   node scripts/video/sound.mjs <dir> [voice in] [mix out]     (plan.json in <dir>; default voice.wav → mix.wav)
-import { readFileSync, existsSync, mkdirSync, createWriteStream, renameSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { readFileSync, existsSync, mkdirSync, createWriteStream, renameSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { Readable } from 'node:stream';
@@ -25,9 +30,16 @@ import { fitToVoice, pausesOf } from './fit.mjs';
 
 const MUSIC = JSON.parse(readFileSync(new URL('../../video/music.json', import.meta.url), 'utf8'));
 const RATE = 48000;
-export const BED = -20;          // LUFS of a bed before ducking (the voice is levelled to -16): in the pauses ~12 dB under the voice, under it ~22 dB
-const XF = 2;                    // seconds two beds cross at a chapter change
+const VOICE = -16;               // LUFS of the voice before the last levelling
+export const UNDER = 15.5;       // how far below the voice the music lies, LU
+const LIFT = 6;                  // dB it rises in a real pause of the voice
+export const BARE = 45;          // seconds of the voice alone before the music is due back (about a minute at most, to end on a turn)
 const ORDER = ['mystery', 'tension', 'tension', 'mystery', 'somber', 'resolve'];
+
+// every film goes through the library in an order of its own, the same each time for the same film (its
+// dubs and Shorts too)
+const rank = (s) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.codePointAt(0), 16777619); h = Math.imul(h ^ (h >>> 15), 2246822507); return (h ^ (h >>> 13)) >>> 0; };
+const shelf = (mood, film) => [...(MUSIC.moods[mood] || [])].sort((a, b) => rank(`${film}|${a.title}`) - rank(`${film}|${b.title}`));
 
 // the mood of each chapter: the package's, else by its place in the episode (the last one resolves)
 export function moods(chapters) {
@@ -43,12 +55,20 @@ export function soundEvents(plan, pauses = [], total = plan.total) {
     // (a Short: one bed, tense — it must grip from the first second)
     if (!chapters.length || chapters[0].t > 0.5) chapters = [{ t: 0, mood: plan.format === 'short' ? 'tension' : chapters[0]?.mood }, ...chapters];
     const m = moods(chapters);
-    const used = {};
+    // a film opens on an everyday scene and a question: mystery, not tension (a Short keeps its grip)
+    if (plan.format !== 'short' && m[0] === 'tension') m[0] = 'mystery';
+    // no track twice in one film: the next unused one of the mood, else of the nearest mood
+    const usedT = new Set(), film = plan.title || '';
+    const NEAR = { mystery: ['somber', 'tension', 'resolve'], tension: ['mystery', 'somber', 'resolve'], somber: ['mystery', 'tension', 'resolve'], resolve: ['mystery', 'somber', 'tension'] };
     const beds = chapters.map((c, i) => {
-        const list = MUSIC.moods[m[i]];
-        const track = list[(used[m[i]] = (used[m[i]] ?? -1) + 1) % list.length];
-        return { from: c.t, to: i + 1 < chapters.length ? chapters[i + 1].t : total, mood: m[i], track };
+        const list = shelf(m[i], film);
+        const fresh = [m[i], ...(NEAR[m[i]] || [])].flatMap((md) => shelf(md, film).map((t) => ({ md, t }))).find(({ t }) => !usedT.has(t.title));
+        const pick = fresh || { md: m[i], t: list[i % list.length] };
+        usedT.add(pick.t.title);
+        return { from: c.t, to: i + 1 < chapters.length ? chapters[i + 1].t : total, mood: pick.md, track: pick.t };
     });
+    // (a Short cut from a film keeps the film's own theme of that moment)
+    if (plan.bed) beds.splice(0, beds.length, { from: 0, to: total, ...plan.bed });
     const impacts = [], swells = [];
     for (const s of shots) if (s.beat?.at > 0) (s.beat.style === 'accent' ? impacts : swells).push(Math.round((s.start + s.beat.at) * 100) / 100);
     let whooshes = chapters.slice(1).map((c) => c.t);
@@ -59,6 +79,43 @@ export function soundEvents(plan, pauses = [], total = plan.total) {
     const imp = keep(impacts), sw = keep(swells);
     whooshes = keep(whooshes);
     return { beds, impacts: imp, swells: sw, whooshes };
+}
+
+// where the music plays: [{ from, to, off, track, mood }] in seconds, never over each other (off = where in the
+// track it starts). gaps = the voice's silences: the music comes in and goes out in them, not across a word.
+// play = the share of a chapter its first cue takes, longest = its limit; a Short is one cue, open only
+// before its accents.
+export function musicCues(ev, gaps = [], total = ev.beds.at(-1).to, { play = 0.6, longest = 70, bare = BARE, short = false } = {}) {
+    const rest = (t, w) => gaps.filter(([a, b]) => Math.abs((a + b) / 2 - t) <= w).sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]))[0] || [t, t];
+    // the accents: silent from a second before the line until the hit has rung
+    const shut = ev.impacts.map((t) => { const g = gaps.filter(([, b]) => b < t - 1.2).at(-1); return [Math.max(0, (g && t - g[1] < 14 ? g[0] : t - 5) - 0.5), t + 0.8]; });
+    if (short) { play = 1; longest = Infinity; bare = 0; }
+    const cues = [];
+    let out = 0;                     // where the last cue ended
+    ev.beds.forEach((b, i) => {
+        const last = i === ev.beds.length - 1, len = b.to - b.from, mine = shut.filter(([, e]) => e > b.from && e < b.to);
+        const put = (from, to) => {
+            const w = mine.find(([a, e]) => e > from && a < to);
+            const end = w ? w[0] : to;
+            if (end - from >= 8) { cues.push({ from, to: Math.min(end, total), off: from > b.from + 20 && !last ? 60 : 0, track: b.track, mood: b.mood }); out = end; }
+            return w ? w[1] : end;
+        };
+        let at = b.from;
+        if (last && i && len > 40) at = Math.max(b.from, rest(Math.min(b.from + Math.min(30, len * 0.4), out + bare), 5)[0]);   // the last chapter opens on the voice alone
+        let first = true;
+        while (at < b.to - 12) {
+            if (last) { at = Math.max(put(at, b.to), at + 1); continue; }   // the music carries the end
+            const room = b.to - 5 - at, want = first ? Math.max(25, Math.min(len * play, longest)) : Math.min(longest * 0.65, room);
+            const end = Math.min(want, room) === room ? b.to - 5 : rest(at + want, 5)[0];
+            const stop = put(at, end);
+            first = false;
+            if (b.to - stop <= Math.max(12, bare + 15)) break;   // (not worth a cue of a few lines)
+            // back after the line that matters, else at a turn of the voice before BARE is up
+            const w = mine.find(([a, e]) => a >= stop && e <= stop + bare + 10);
+            at = stop < end || !bare ? stop : w ? w[1] : rest(Math.min(stop + bare * 0.8, b.to - 30), bare * 0.15)[0];
+        }
+    });
+    return cues;
 }
 
 async function track(t, cache, log) {
@@ -84,44 +141,57 @@ const SFX = {
     whoosh: `anoisesrc=c=pink:r=${RATE}:d=1.1:a=0.5,highpass=f=300,lowpass=f=5000,volume='sin(PI*pow(t/1.1,1.6))^2':eval=frame`,
 };
 
-// voice (any audio) → out (m4a or wav): the voice over the beds, with the sounds; returns the titles used, or null
-export async function mixSound(dir, plan, voiceIn, out, { log = console.log, cache = process.env.MUSIC_CACHE || join(homedir(), '.cache', 'godeeper-music') } = {}) {
+// the music's own sound: even, out of the way of the consonants, without a sharp top
+const TONE = `aresample=${RATE},aformat=channel_layouts=stereo,acompressor=threshold=-30dB:ratio=2:attack=200:release=1500,highpass=f=80,equalizer=f=2800:t=q:w=1:g=-5,highshelf=f=6500:g=-4`;
+const ffmpeg = (args) => new Promise((done) => { const p = spawn('ffmpeg', args); let err = ''; p.stderr.on('data', (d) => { err += d; }); p.on('close', (code) => done({ code, err })); });
+
+// voice (any audio) → out (m4a or wav): the voice over the music, with the sounds; returns the titles used, or null
+export async function mixSound(dir, plan, voiceIn, out, { log = console.log, cache = process.env.MUSIC_CACHE || join(homedir(), '.cache', 'godeeper-music'), cueing = {}, map = null } = {}) {
     const r = spawnSync('ffmpeg', ['-v', 'error', '-i', voiceIn, '-ac', '1', '-ar', '16000', '-f', 's16le', 'pipe:1'], { maxBuffer: 1 << 30 });
     if (r.status) { log('Звук: гласът не се прочете'); return null; }
     const pcm = new Int16Array(r.stdout.buffer, r.stdout.byteOffset, r.stdout.byteLength >> 1);
-    const total = pcm.length / 16000;
-    const ev = soundEvents(plan, pausesOf(pcm, 16000), total);
+    const total = pcm.length / 16000, gaps = pausesOf(pcm, 16000);
+    const ev = soundEvents(plan, gaps, total);
     const files = new Map();
     for (const b of ev.beds) if (!files.has(b.track.title)) files.set(b.track.title, await track(b.track, cache, log));
-    const beds = ev.beds.filter((b) => files.get(b.track.title));
-    if (!beds.length) { log('Звук: без музика (нито една не се свали) — гласът остава сам'); return null; }
+    // a track that did not download: one that did, rather than a chapter without music
+    const spare = ev.beds.map((b) => b.track).find((t) => files.get(t.title));
+    if (spare && !plan.bed) for (const b of ev.beds) if (!files.get(b.track.title)) b.track = spare;
+    const cues = musicCues(ev, gaps, total, { short: plan.format === 'short', ...cueing }).filter((c) => files.get(c.track.title));
+    if (!cues.length) { log('Звук: без музика (нито една не се свали) — гласът остава сам'); return null; }
+    const src = (c) => ['-stream_loop', '-1', '-ss', String(c.off), '-t', (c.to - c.from).toFixed(3), '-i', files.get(c.track.title)];
+    await Promise.all(cues.map(async (c) => {
+        const { err } = await ffmpeg(['-hide_banner', '-nostats', ...src(c), '-af', `${TONE},ebur128`, '-f', 'null', '-']);
+        const i = Number(err.slice(err.lastIndexOf('Summary')).match(/I:\s+(-?[\d.]+)/)?.[1]);
+        c.i = i > -50 ? i : c.track.i;
+    }));
     const inputs = ['-i', voiceIn], parts = [];
-    let k = 1;
-    // the beds: each its chapter (+ the crossing), looped if shorter, levelled, faded in and out
-    beds.forEach((b, i) => {
-        const from = Math.max(0, b.from - (i ? XF / 2 : 0)), to = Math.min(total, b.to + (i < beds.length - 1 ? XF / 2 : 0)), len = to - from;
-        inputs.push('-stream_loop', '-1', '-i', files.get(b.track.title));
-        const fin = i ? XF : 2.5, fout = i < beds.length - 1 ? XF : 2.5;
-        parts.push(`[${k}:a]aresample=${RATE},aformat=channel_layouts=mono,atrim=0:${len.toFixed(3)},asetpts=N/SR/TB,volume=${(-30 - b.track.i).toFixed(1)}dB,acompressor=threshold=-36dB:ratio=3:attack=200:release=1500,volume=${BED + 30}dB,highpass=f=90,equalizer=f=2500:t=q:w=1.2:g=-5,afade=t=in:d=${fin}:curve=qsin,afade=t=out:st=${(len - fout).toFixed(3)}:d=${fout}:curve=qsin,adelay=${Math.round(from * 1000)}:all=1[b${i}]`);
-        k++;
+    cues.forEach((c, k) => {
+        const len = c.to - c.from, fin = c.from < 1 ? 1.2 : 2.5, fout = c.to >= total - 0.1 ? 2.5 : 4;
+        inputs.push(...src(c));
+        parts.push(`[${k + 1}:a]${TONE},asetpts=N/SR/TB,volume=${(VOICE - UNDER - c.i).toFixed(1)}dB,afade=t=in:d=${fin}:curve=qsin,afade=t=out:st=${(len - fout).toFixed(3)}:d=${fout}:curve=qsin,adelay=${Math.round(c.from * 1000)}:all=1[c${k}]`);
     });
-    parts.push(`${beds.map((_, i) => `[b${i}]`).join('')}amix=inputs=${beds.length}:normalize=0:duration=longest,apad,atrim=0:${total.toFixed(3)}[bed]`);
-    // the voice: levelled, split to key the ducking
-    parts.push(`[0:a]aresample=${RATE},aformat=channel_layouts=mono,loudnorm=I=-16:TP=-2:LRA=11,aresample=${RATE},apad,atrim=0:${total.toFixed(3)},asplit=2[v][key]`);
-    parts.push(`[bed][key]sidechaincompress=threshold=0.012:ratio=2:attack=20:release=260:knee=4[duck]`);
+    // in a pause of the voice (≥ 1.2 s: the pauses for thought, the end) the music rises, eased over half a second
+    const lifts = gaps.filter(([a, b]) => b - a >= 1.2).slice(0, 40);
+    const lift = lifts.length ? `volume='1+${(10 ** (LIFT / 20) - 1).toFixed(2)}*(${lifts.map(([a, b]) => `min(1,max(0,(t-${a.toFixed(2)})/0.5))*min(1,max(0,(${b.toFixed(2)}-t)/0.5))`).join('+')})':eval=frame` : 'anull';
+    parts.push(`${cues.map((_, k) => `[c${k}]`).join('')}amix=inputs=${cues.length}:normalize=0:duration=longest,${lift},apad,atrim=0:${total.toFixed(3)}[music]`);
+    parts.push(`anoisesrc=c=brown:r=${RATE}:a=0.5:d=${total.toFixed(3)},highpass=f=60,lowpass=f=900,volume=-36dB,aformat=channel_layouts=stereo[room]`);
+    parts.push(`[0:a]aresample=${RATE},aformat=channel_layouts=mono,loudnorm=I=${VOICE}:TP=-2:LRA=11,aresample=${RATE},apad,atrim=0:${total.toFixed(3)},pan=stereo|c0=c0|c1=c0[v]`);
     // the sounds at their moments
     const fx = [];
-    const add = (src, t, gain) => { parts.push(`${src},volume=${gain}dB,adelay=${Math.max(0, Math.round(t * 1000))}:all=1[x${fx.length}]`); fx.push(`[x${fx.length}]`); };
+    const add = (sfx, t, gain) => { parts.push(`${sfx},volume=${gain}dB,aformat=channel_layouts=stereo,adelay=${Math.max(0, Math.round(t * 1000))}:all=1[x${fx.length}]`); fx.push(`[x${fx.length}]`); };
     for (const t of ev.impacts) add(SFX.impact, t - 0.03, -6);
     for (const t of ev.swells) add(SFX.swell, t, -9);
-    for (const t of ev.whooshes) add(SFX.whoosh, t - 0.9, -17);
-    const layers = ['[v]', '[duck]', ...fx];
+    for (const t of ev.whooshes) add(SFX.whoosh, t - 0.9, -20);
+    const layers = ['[v]', '[music]', '[room]', ...fx];
     parts.push(`${layers.join('')}amix=inputs=${layers.length}:normalize=0:duration=first,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=${RATE},apad,atrim=0:${total.toFixed(3)}[out]`);
-    const enc = /\.wav$/i.test(out) ? ['-c:a', 'pcm_s16le'] : ['-c:a', 'aac', '-b:a', '160k'];
-    const m = spawnSync('ffmpeg', ['-v', 'error', '-y', ...inputs, '-filter_complex', parts.join(';'), '-map', '[out]', '-ac', '1', '-ar', String(RATE), ...enc, out], { maxBuffer: 1 << 26 });
-    if (m.status) { log(`Звук: смесването не стана (${String(m.stderr).slice(-300)})`); return null; }
-    const titles = [...new Set(beds.map((b) => b.track.title))];
-    log(`Звук: ${beds.length} глави с музика (${beds.map((b) => `${b.mood}: ${b.track.title}`).join('; ')}), ${ev.impacts.length} удара, ${ev.swells.length} тътена, ${ev.whooshes.length} прехода`);
+    const enc = /\.wav$/i.test(out) ? ['-c:a', 'pcm_s16le'] : ['-c:a', 'aac', '-b:a', '192k'];
+    const m = await ffmpeg(['-v', 'error', '-y', ...inputs, '-filter_complex', parts.join(';'), '-map', '[out]', '-ar', String(RATE), ...enc, out]);
+    if (m.code) { log(`Звук: смесването не стана (${m.err.slice(-300)})`); return null; }
+    // where the music is, for the audience report (scripts/youtube.mjs report <video> <run>)
+    if (map) writeFileSync(map, JSON.stringify({ total, music: cues.map((c) => [c.from, c.to].map((t) => Math.round(t * 10) / 10)), accents: ev.impacts }));
+    const titles = [...new Set(cues.map((b) => b.track.title))];
+    log(`Звук: музика в ${Math.round(100 * cues.reduce((a, c) => a + c.to - c.from, 0) / total)} % от филма (${cues.map((c) => `${Math.round(c.from)}–${Math.round(c.to)} ${c.mood}: ${c.track.title}`).join('; ')}), ${ev.impacts.length} удара, ${ev.swells.length} тътена, ${ev.whooshes.length} прехода`);
     return titles;
 }
 
