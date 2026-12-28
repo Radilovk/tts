@@ -347,10 +347,11 @@ const REVIEW = `Ти си първият слушател на този доку
 - място, където човек извън темата губи нишката: скок без обяснение, отклонение, което не казва какво доказа, отговор преди въпроса си, същото втори път;
 - място, където вниманието би избягало: сложна дума или изречение, което иска второ чуване, низ от числа и имена, обяснение без случка;
 - израз, който българин не би казал.
-Доброто остава недокоснато. Замяната е в тона на разказа и по правилата за глас; празна замяна маха изречението.
+Доброто остава недокоснато, също и дребните факти, които по замисъл са улики към решението, и силните твърдения, които доказателствата носят. Замяната е в тона на разказа и по правилата за глас; празна замяна маха изречението.
 Върни само JSON: {"edits": [{"old": "точното изречение, копирано буква по буква", "new": "замяната или празно", "why": "накратко защо"}]}`;
-export async function review(text, source, facts, ask) {
-    const d = await ask({ system: `${REVIEW}\n\n${SPOKEN_RULES}`, prompt: `${source}\n\nФАКТИТЕ, НА КОИТО СТЪПВА:\n${facts || '—'}\n\nРАЗКАЗЪТ:\n${text}`, maxTokens: 32768, what: 'преглед', task: 'plan' });
+// (it sees the brief and the idea: without them it took a planted clue for a stray fact)
+export async function review(text, idea, brief, ask) {
+    const d = await ask({ system: `${REVIEW}\n\nНАСОКАТА, ПО КОЯТО Е ПИСАН:\n${brief}`, prompt: `${idea}\n\nРАЗКАЗЪТ:\n${text}`, maxTokens: 32768, what: 'преглед', task: 'plan' });
     const edits = Array.isArray(d.edits) ? d.edits : [];
     return { text: applyEdits(text, edits, 30, 0.85), edits };
 }
@@ -379,11 +380,11 @@ function applyEdits(text, list, max, keep) {
 
 // The length (V9.1): a script over its length is cut back — whole sentences that carry least, never a
 // bridge, the blow, a pause or the ending. Exact-sentence cuts only, so nothing is rewritten.
-const TRIM = `Документален разказ за глас е по-дълъг от филма и трябва да се съкрати с казания брой знаци. Махни цели изречения, които носят най-малко, или ги замени с по-къса версия, така че нищо останало да не губи смисъла си. Не пипай началото, края и абзаците само с „…“.
+const TRIM = `Документален разказ за глас е по-дълъг от филма и трябва да се съкрати с казания брой знаци. Махни цели изречения, които носят най-малко, или ги замени с по-къса версия, така че нищо останало да не губи смисъла си. Не пипай началото, края, абзаците само с „…“ и дребните факти, на които стои решението.
 Върни само JSON: {"edits": [{"old": "точното изречение, копирано буква по буква", "new": ""}]}`;
-export async function trimToLength(text, target, call) {
+export async function trimToLength(text, target, call, story = '') {
     if (text.length <= target * 1.08) return text;
-    const r = await call({ system: TRIM, prompt: `Съкрати с около ${text.length - target} знака (сега ${text.length}, цел ${target}).\n\nРАЗКАЗЪТ:\n${text}`, json: true, maxTokens: 16384, what: 'дължина', task: 'edit' });
+    const r = await call({ system: TRIM, prompt: `Съкрати с около ${text.length - target} знака (сега ${text.length}, цел ${target}).${story ? `\n\nЗАМИСЪЛЪТ:\n${story}` : ''}\n\nРАЗКАЗЪТ:\n${text}`, json: true, maxTokens: 16384, what: 'дължина', task: 'edit' });
     return applyEdits(text, parseJson(r.text).edits, 60, Math.max(0.6, (target * 0.97) / text.length));
 }
 
@@ -486,10 +487,10 @@ export async function writeNarration({ apiKey, model = '', mode, input, scenario
     let edits = [];
     if (expand) {
         onProgress?.(0.92, 'Преглеждам и сверявам фактите…');
-        try { ({ text, edits } = await review(text, source, facts, ask)); } catch (e) { if (e.name === 'AbortError') throw e; log(`Прегледът не се получи (${e.message}) — текстът остава непрегледан`); }
+        try { ({ text, edits } = await review(text, idea, system, ask)); } catch (e) { if (e.name === 'AbortError') throw e; log(`Прегледът не се получи (${e.message}) — текстът остава непрегледан`); }
         if (text.length > minChars * 1.08) {
             onProgress?.(0.98, 'Съкращавам до дължината…');
-            try { text = await trimToLength(text, minChars, call); } catch (e) { if (e.name === 'AbortError') throw e; }
+            try { text = await trimToLength(text, minChars, call, plan.story); } catch (e) { if (e.name === 'AbortError') throw e; }
         }
     }
     onProgress?.(1, '');

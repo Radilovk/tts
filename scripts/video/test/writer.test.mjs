@@ -27,6 +27,7 @@ test('a film: three calls — prepare, write, review — and the facts reach bot
     assert.ok(seen[1].prompt.includes('защо чаят уж чисти') && seen[1].prompt.includes('около 3000 знака'));
     assert.ok(!seen[0].prompt.includes('"parts"'));
     assert.ok(seen[0].body.tools && seen[2].body.tools);                       // facts are searched for, and checked
+    assert.ok(seen[2].prompt.includes('защо чаят уж чисти') && seen[2].system.includes('КОЕ ПЕЧЕЛИ'));   // the review knows the idea and the brief
     assert.ok(r.text.endsWith('Чаят е вода и листа.') && !r.text.includes(WRONG));
     assert.equal(r.plan.review[0].why, 'невярно');                             // what was changed stays with the plan
     // what the model is told, without the material: it had grown to 16 000 characters
