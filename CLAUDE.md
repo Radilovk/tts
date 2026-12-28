@@ -9,5 +9,8 @@
   lookups on free public sources (Wikidata, Commons).
 - Prefer a replay of the last cassette over a new paid check; ask for a paid check only when the change
   asks the models something new that no recording holds.
+- **No paid script tests to try out prompts** (the owner, 28.12.2026: the tests had cost more than the films). A change to the
+  writer is worked out for free first: read the last run's text, plan, log and token counts; write the sample script yourself by
+  the brief and check its facts in the free sources. A paid run is for a film the owner has approved to make.
 - No workflow may start a paid run on push or on a timer (the night studio is the owner's own, paid by
   each book's key).
