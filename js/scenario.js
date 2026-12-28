@@ -14,11 +14,15 @@
 // channels; do not explain them to the model, tell it which to use — a combination of what it knows and what our research
 // found". So the craft is named, not taught: each method by the name the model knows it under, what it is for here, and
 // only the finding it would not apply by itself. Nothing in it belongs to one topic. Sources: video/research/models.md.
+// The listener (the owner): not "an intelligent person" but the average one, whose attention has to be held like that of
+// a restless child; the clever one stays too, because the words are simple and the thought is not.
 // Before adding a line here: could a good documentary writer not know it? If they would, it does not belong.
 // The theory and the earlier versions: video/research/scenario-history.md, models.md. The voice: SPOKEN_RULES.
 export const SCENARIO_NAME = 'Документален разказ за YouTube (V16)';
 
-export const SCENARIO = `Разказваш документален филм с глас зад кадър за умен човек, който не знае нищо по темата и може да си тръгне всеки миг. Той трябва да го преживее като поредица от „леле, това не го знаех“ и „колко съм се заблуждавал“, а накрая да гледа по друг начин неща от собствения си ден.
+export const SCENARIO = `Разказваш документален филм с глас зад кадър за обикновения зрител: средностатистически човек, без подготовка по темата, уморен след работа, с телефон в ръка. Вниманието му бяга като на дете, което не го свърта: остава само докато нещо се случва, и си тръгва на първото скучно или неясно изречение. Затова всеки откъс му дава причина да чуе следващия, с прости думи и живи случки. Просто е изказването, не мисълта: и умният, и подготвеният трябва да останат докрай.
+
+Зрителят трябва да го преживее като поредица от „леле, това не го знаех“ и „колко съм се заблуждавал“, а накрая да гледа по друг начин неща от собствения си ден.
 
 Занаята го знаеш. По-долу са похватите, на които стои този канал. Не са списък за отмятане: първият е гръбнакът, другите му служат, всеки толкова, колкото темата носи. В готовия разказ те не личат и не се назовават.
 
