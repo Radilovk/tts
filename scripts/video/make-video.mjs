@@ -259,7 +259,20 @@ title ||= paras[0].slice(0, 60);
 const LANG = String(opt.lang || 'bg').toLowerCase();
 const LANG_NAME = { bg: 'Bulgarian', en: 'English', de: 'German', es: 'Spanish', fr: 'French' }[LANG] || LANG;
 let source = null;
-if (LANG !== 'bg') {
+if (LANG !== 'bg' && opt['main-text']) {
+    // the script already written in the main language (--main-text, --main-title), its Bulgarian text beside it: the
+    // same paragraphs in the same order, so nothing is translated and the Bulgarian track lines up
+    const own = parsePauses(readFileSync(resolve(opt['main-text']), 'utf8'), prepareLongText);
+    const same = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
+    if (own.paras.length !== paras.length || !same(own.pauseAfter, pauseAfter) || !same(own.accentAfter, accentAfter)) {
+        console.error(`Двата текста не съвпадат: ${paras.length} абзаца и ${pauseAfter.size} паузи на български, ${own.paras.length} и ${own.pauseAfter.size} на основния език.`);
+        process.exit(1);
+    }
+    source = { lang: 'bg', title, paragraphs: paras };
+    paras = own.paras;
+    title = opt['main-title'] || title;
+    log(`Готов текст на ${LANG_NAME}: ${paras.length} абзаца — без превод`);
+} else if (LANG !== 'bg') {
     const { translateScript } = await import('./translate.mjs');
     source = { lang: 'bg', title, paragraphs: paras };
     const r = await translateScript({ paras, title, lang: LANG, category: CATEGORY, generate, parseJson, apiKey: KEY, log });

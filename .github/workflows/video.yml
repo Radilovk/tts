@@ -134,10 +134,17 @@ jobs:
             git diff --name-only --diff-filter=AM HEAD~1 HEAD -- 'video/requests/*.json' | head -1 > req/list.txt || true
           else
             node -e '
-              const e = process.env;
-              require("fs").writeFileSync("req/manual.json", JSON.stringify({ topic: e.IN_TOPIC, text: e.IN_TEXT, title: e.IN_TITLE,
+              const e = process.env, fs = require("fs");
+              // (text = video/scripts/<name>.json: a script written and approved outside the app — both languages, the titles, the sources)
+              let own = {};
+              if (/^video\/scripts\/[\w.-]+\.json$/.test(e.IN_TEXT.trim())) {
+                const j = JSON.parse(fs.readFileSync(e.IN_TEXT.trim(), "utf8")), file = (x) => fs.readFileSync("video/scripts/" + require("path").basename(x), "utf8");
+                own = { text: file(j.text), text_main: j.text_en ? file(j.text_en) : "", title_main: j.title_en || "", sources: j.sources ? JSON.parse(file(j.sources)) : [], category: j.category || e.IN_CATEGORY, approved: true };
+                e.IN_TITLE = e.IN_TITLE || j.title;
+              }
+              fs.writeFileSync("req/manual.json", JSON.stringify({ topic: e.IN_TOPIC, text: e.IN_TEXT, title: e.IN_TITLE,
                 voice: e.IN_VOICE, style: e.IN_STYLE, max_chars: Number(e.IN_MAX) || 0, burn_subtitles: e.IN_SUBS === "true", mode: e.IN_MODE || "fast",
-                languages: String(e.IN_LANGS || "").split(",").map((x) => x.trim()).filter((x) => /^[a-z]{2}$/.test(x)), lang: e.IN_LANG || "en", youtube: e.IN_YOUTUBE || "off", format: e.IN_FORMAT === "short" ? "short" : "film", approved: e.IN_APPROVED === "true" && !!e.IN_TEXT }));'
+                languages: String(e.IN_LANGS || "").split(",").map((x) => x.trim()).filter((x) => /^[a-z]{2}$/.test(x)), lang: e.IN_LANG || "en", youtube: e.IN_YOUTUBE || "off", format: e.IN_FORMAT === "short" ? "short" : "film", approved: e.IN_APPROVED === "true" && !!e.IN_TEXT, ...own }));'
             echo req/manual.json > req/list.txt
           fi
           cat req/list.txt
@@ -252,6 +259,8 @@ jobs:
             // the main language: English, except Bulgarian politics (and a request that says bg)
             const main = r.lang || (r.category === "politics-bg" ? "bg" : "en");
             a.push("--lang", main);
+            // the text already written in the main language: nothing is translated
+            if (r.text_main && main === "en") { fs.writeFileSync("req/main.txt", r.text_main); a.push("--main-text", "req/main.txt", ...(r.title_main ? ["--main-title", r.title_main] : [])); }
             // the sources of an approved script (found when it was written)
             if (Array.isArray(r.sources) && r.sources.length) { fs.writeFileSync("req/sources.json", JSON.stringify(r.sources)); a.push("--sources", "req/sources.json"); }
             // the owner own clips and photos (links, or files uploaded from the app): scripts/video/media.mjs
