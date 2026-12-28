@@ -57,8 +57,8 @@ test('nothing found: null, and the script is written without it', async () => {
 });
 
 test('the description lists only the sources the facts stand on, and no number is read aloud', () => {
-    const all = [1, 2, 3, 4, 5].map((n) => ({ n, title: `T${n}`, url: '' })).concat({ title: 'trial', url: '' });
-    assert.deepEqual(usedSources(all, [{ fact: 'a', source: 'Hannam [1, 3]' }, { fact: 'b [5]' }]).map((s) => s.title), ['T1', 'T3', 'T5', 'trial']);
+    const all = [1, 2, 3, 4, 5].map((n) => ({ n, title: `T${n}`, url: '' })).concat({ n: 6, title: 'trial', url: '' });
+    assert.deepEqual(usedSources(all, [{ fact: 'a', source: 'Hannam [1, 3]' }, { fact: 'b [5]' }]).map((s) => s.title), ['T1', 'T3', 'T5']);
     assert.equal(usedSources(all, [{ fact: 'a', source: '[1]' }]).length, 6);       // the writer gave no numbers: all of them
     assert.ok(usedSources(all).every((s) => !('n' in s)));
     assert.equal(cleanNarration('Земята е кълбо [3]. Знаели са го.'), 'Земята е кълбо. Знаели са го.');

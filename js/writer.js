@@ -385,7 +385,7 @@ const TRIM = `Документален разказ за глас е по-дъл
 Върни само JSON: {"edits": [{"old": "точното изречение, копирано буква по буква", "new": ""}]}`;
 export async function trimToLength(text, target, call, story = '') {
     if (text.length <= target * 1.08) return text;
-    const r = await call({ system: TRIM, prompt: `Съкрати с около ${text.length - target} знака (сега ${text.length}, цел ${target}).${story ? `\n\nЗАМИСЪЛЪТ:\n${story}` : ''}\n\nРАЗКАЗЪТ:\n${text}`, json: true, maxTokens: 16384, what: 'дължина', task: 'edit' });
+    const r = await call({ system: TRIM, prompt: `Съкрати с около ${text.length - target} знака (сега ${text.length}, цел ${target}).${story ? `\n\nЗАМИСЪЛЪТ:\n${story}` : ''}\n\nРАЗКАЗЪТ:\n${text}`, json: true, maxTokens: 49152, what: 'дължина', task: 'edit' });
     return applyEdits(text, parseJson(r.text).edits, 60, Math.max(0.6, (target * 0.97) / text.length));
 }
 
@@ -459,7 +459,7 @@ export async function writeNarration({ apiKey, model = '', mode, input, scenario
     const write = async (i, extra = '') => {
         const s = sections[i];
         const task = whole
-            ? `Напиши разказа: около ${goal} знака — това е дължината на филма. Ако докато пишеш намериш по-силен път от замисъла, тръгни по него.`
+            ? `Напиши разказа: около ${goal} знака (${Math.round(goal / 600) * 100} думи) — това е дължината на филма. Фактите са повече, отколкото се побират: влизат само онези, без които разказът губи, а другите отпадат. Ако докато пишеш намериш по-силен път от замисъла, тръгни по него.`
             : `Частите на разказа:\n${sections.map((x, k) => `${k + 1}. ${x.name}: ${x.about || ''}`).join('\n')}\n\nНапиши само част ${i + 1}, „${s.name}“: около ${s.chars} знака. Другите части се пишат отделно: не ги преразказвай${i ? ', не започвай разказа отначало' : ''}${i < sections.length - 1 ? ' и не го завършвай' : ''}. ${extra}`;
         const r = await call({
             // (thinking counts in the limit: the V13 test used 30 000 tokens for 9 000 characters)
@@ -491,12 +491,24 @@ export async function writeNarration({ apiKey, model = '', mode, input, scenario
     // 3. The review, then the length. Not for the app's listen-while-writing: a voiced part is never replaced
     let text = parts.filter(Boolean).join('\n\n');
     let edits = [];
+    // Far too long (a 9,000-character film came back as 15,000): cutting sentences would leave a list of stumps, so
+    // it is told again in the right length, with whole detours left out
+    if (expand && whole && text.length > goal * 1.25) {
+        onProgress?.(0.88, 'Твърде дълго — разказвам го в дължината на филма…');
+        try {
+            const r = await call({ system, task: 'write', what: 'по-кратък разказ', maxTokens: Math.round(goal * 0.8) + 49152,
+                prompt: `${idea}\n\nРАЗКАЗЪТ:\n${text}\n\nТой е ${text.length} знака, а филмът побира около ${goal} (${Math.round(goal / 600) * 100} думи). Разкажи го в тази дължина: остави най-силното и го разкажи докрай, а останалите случаи и отклонения махни изцяло.\nВърни само текста за четене на глас.` });
+            const t = cleanNarration(r.text);
+            if (t.length >= goal * 0.7 && t.length < text.length) text = t;
+        } catch (e) { if (e.name === 'AbortError') throw e; log(`По-краткият разказ не се получи (${e.message})`); }
+    }
     if (expand) {
         onProgress?.(0.92, 'Преглеждам и сверявам фактите…');
         try { ({ text, edits } = await review(text, idea, system, ask)); } catch (e) { if (e.name === 'AbortError') throw e; log(`Прегледът не се получи (${e.message}) — текстът остава непрегледан`); }
         if (text.length > minChars * 1.08) {
             onProgress?.(0.98, 'Съкращавам до дължината…');
-            try { text = await trimToLength(text, minChars, call, plan.story); } catch (e) { if (e.name === 'AbortError') throw e; }
+            try { text = await trimToLength(text, minChars, call, plan.story); } catch (e) { if (e.name === 'AbortError') throw e; log(`Съкращаването не се получи (${e.message})`); }
+            if (text.length > minChars * 1.15) log(`Разказът остана ${text.length} знака при поръчани ${minChars} — около ${Math.round(text.length / 790)} минути`);
         }
     }
     onProgress?.(1, '');

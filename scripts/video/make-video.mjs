@@ -149,7 +149,7 @@ const CATEGORY = String(opt.category || '').toLowerCase();
 const HEALTH_RULES = `
 
 ЗДРАВНА ТЕМА:
-- Казвай какво стои зад твърдението: голямо клинично изпитване, наблюдение на хора, опит с животни или клетки.
+- Каквото е видяно само при животни, в клетки или при шепа хора, не звучи като доказано за всички.
 - Нищо не „лекува“ и не „гарантира“; без препоръки за лечение, дозировки и спиране на лекарства. Където е уместно — „обсъдете с лекар“.`;
 // The channel's signature (video/channel.md, with the author's manifesto when written): every
 // script takes an oversimplified idea apart and shows the fuller truth — for every topic except

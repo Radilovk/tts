@@ -13,7 +13,7 @@ const health = read('./make-video.mjs').match(/const HEALTH_RULES = `([\s\S]*?)`
 const channel = read('../../video/channel.md').trim();
 
 const seen = [];
-const story = '<замисълът от стъпка 1>', long = 'Изречение от разказа, което стои тук само за проба. '.repeat(250).trim();
+const story = '<замисълът от стъпка 1>', long = 'Изречение от разказа, което стои тук само за проба. '.repeat(190).trim();
 globalThis.fetch = async (u, o) => {
     if (!/generateContent/i.test(String(u))) {
         return new Response(JSON.stringify(/openalex/.test(String(u))
@@ -34,6 +34,9 @@ const scenario = '<НАСОКАТА>';
 await writeNarration({ apiKey: 'none', mode: 'topic', input: '<темата и намерените източници>', scenario, minChars: 9000 });
 if (seen.length !== 4) throw new Error(`Очаквах 4 заявки, а са ${seen.length}`);
 const [plan, write, review, trim] = seen;
+seen.length = 0;
+await writeNarration({ apiKey: 'none', mode: 'topic', input: '<темата и намерените източници>', scenario, minChars: 6000 });
+const shorter = seen.find((r) => r.prompt.includes('Разкажи го в тази дължина'));
 const only = (t, ...cut) => cut.reduce((x, c) => x.replace(c, ''), t).replace(/ТЕМА \/ РАЗСЪЖДЕНИЕ:\n<темата и намерените източници>\n*/, '').trim();
 const idea = write.prompt.slice(0, write.prompt.indexOf('Напиши разказа'));
 const reviewRules = review.system.split('\n\nНАСОКАТА, ПО КОЯТО Е ПИСАН:')[0];
@@ -47,6 +50,7 @@ writeFileSync(new URL('../../video/scripts/scenario-architecture.md', import.met
 | 1. Източници | евтин модел съставя търсенията, програмата ги изпълнява в безплатните научни бази | темата |
 | 2. Подготовка | събира фактите и замисъла, може да търси и в Google | насоката + темата + източниците |
 | 3. Писане | пише целия разказ наведнъж | насоката + източниците + замисъла + фактите |
+| 3а. По-кратък разказ | само ако е над 25 % по-дълъг: разказва го отново в дължината на филма | насоката + източниците + замисъла + фактите + разказа |
 | 4. Преглед | първи слушател и проверка на фактите; поправя отделни изречения | насоката + източниците + замисъла + фактите + разказа |
 | 5. Съкращаване | само ако разказът е над 8 % по-дълъг | замисъла + разказа |
 
@@ -93,6 +97,10 @@ ${only(plan.prompt)}
 ## 3. Писане
 
 ${only(write.prompt, idea)}
+
+## 3а. По-кратък разказ (само при голямо превишаване)
+
+${shorter.prompt.slice(shorter.prompt.indexOf('Той е '))}
 
 ## 4. Преглед
 

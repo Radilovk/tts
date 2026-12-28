@@ -183,18 +183,20 @@ export async function findEvidence(topic, { generate, apiKey, model = 'gemini-3.
     const urlOf = (r) => r.url ? r.url : r.doi ? `https://doi.org/${r.doi}` : `https://europepmc.org/article/MED/${r.pmid}`;
     // (the whole abstract: its results and limits stand at the end; cut at 900 characters, a film said that juice
     // changed the gut where the study found no overall change there)
+    // (the first script written from these became a parade of them: ten paragraphs opened with "In the year …", every
+    // study with its number of people. They are what the story stands on, not what it is about)
     const material = [
-        'НАУЧНИ ИЗТОЧНИЦИ (реални публикации, намерени за тази тема). Разказът стъпва на тях: твърденията, числата и имената идват оттук или от установени учебникарски факти. Не измисляй изследвания, автори и проценти. Когато факт в подготовката стъпва на източник оттук, номерът му стои при него: [3]; в самия разказ номера няма. Подбирай: което не е по темата, се пропуска. Казвай на глас колко силно е доказателството. При хора, природа и опити: мета-анализ или систематичен преглед — най-силно; рандомизирано изпитване — силно, но едно; при животни или клетки — само предварително, „при мишки“. За минало и идеи: документ или находка от времето — силно; тълкуване на историк или философ — негово мнение, казано като такова. Ако изследванията се разминават — кажи го.',
+        'НАУЧНИ ИЗТОЧНИЦИ (реални публикации, намерени за тази тема). Те са опората на разказа, а не неговото съдържание: зрителят чува факта, а изследването остава зад кадър, освен ако самото то е история с хора, залог и обрат. Подборът е по думи и не е карта на темата: най-силното може да го няма тук, тогава идва от установеното знание или от търсене, с точен източник. Не измисляй изследвания, автори и проценти. Когато факт в подготовката стъпва на източник оттук, номерът му стои при него: [3]; в самия разказ номера няма. Подбирай: което не е по темата, се пропуска. Колко уверено се казва нещо, зависи от силата на доказателството; когато то е слабо, личи от едно кратко уточнение. При хора, природа и опити: мета-анализ или систематичен преглед — най-силно; рандомизирано изпитване — силно, но едно; при животни или клетки — само предварително, „при мишки“. За минало и идеи: документ или находка от времето — силно; тълкуване на историк или философ — негово мнение, казано като такова. Ако изследванията се разминават или източникът казва и нещо срещу нашата теза — кажи го.',
         ...studies.map((r, i) => `[${i + 1}] ${typeOf(r)} — ${clean(r.title)} — ${cite(r)}, цитирано ${r.citedByCount || 0} пъти.\n${clean(r.abstractText).slice(0, 3000)}`),
         ...(articles.length ? ['ЕНЦИКЛОПЕДИЯ (Уикипедия — само за ориентир; важното твърдение иска източник отгоре или проверка):', ...articles.map((a, i) => `[${studies.length + i + 1}] ${a.title}: ${a.text.slice(0, 1500)}`)] : []),
-        ...(trials.length ? ['КЛИНИЧНИ ИЗПИТВАНИЯ (ClinicalTrials.gov):', ...trials.map((t) => `${t.id}: ${t.title} — ${t.phase || 'фаза ?'}, ${t.n || '?'} участници, статус ${t.status}`)] : []),
-        ...(foods.length ? ['ХРАНИТЕЛЕН СЪСТАВ на 100 г (USDA FoodData Central):', ...foods.map((f) => `${f.name} (${f.description}): ${f.nutrients.join(', ')}`)] : []),
+        ...(trials.length ? ['КЛИНИЧНИ ИЗПИТВАНИЯ (ClinicalTrials.gov):', ...trials.map((t, i) => `[${studies.length + articles.length + i + 1}] ${t.id}: ${t.title} — ${t.phase || 'фаза ?'}, ${t.n || '?'} участници, статус ${t.status}`)] : []),
+        ...(foods.length ? ['ХРАНИТЕЛЕН СЪСТАВ на 100 г (USDA FoodData Central):', ...foods.map((f, i) => `[${studies.length + articles.length + trials.length + i + 1}] ${f.name} (${f.description}): ${f.nutrients.join(', ')}`)] : []),
     ].join('\n\n');
     const sources = [
         ...studies.map((r, i) => ({ n: i + 1, title: `${clean(r.title)} — ${cite(r)}`, url: urlOf(r), note: typeOf(r) })),
-        ...trials.map((t) => ({ title: `${t.title} (${t.id})`, url: `https://clinicaltrials.gov/study/${t.id}`, note: 'Clinical trial' })),
+        ...trials.map((t, i) => ({ n: studies.length + articles.length + i + 1, title: `${t.title} (${t.id})`, url: `https://clinicaltrials.gov/study/${t.id}`, note: 'Clinical trial' })),
         ...articles.map((a, i) => ({ n: studies.length + i + 1, title: `${a.title} — Wikipedia`, url: a.url, note: 'Encyclopedia' })),
-        ...foods.map((f) => ({ title: `${f.description} — USDA FoodData Central`, url: `https://fdc.nal.usda.gov/food-details/${f.id}/nutrients`, note: 'Food data' })),
+        ...foods.map((f, i) => ({ n: studies.length + articles.length + trials.length + i + 1, title: `${f.description} — USDA FoodData Central`, url: `https://fdc.nal.usda.gov/food-details/${f.id}/nutrients`, note: 'Food data' })),
     ];
     const types = studies.reduce((a, r) => ({ ...a, [typeOf(r)]: (a[typeOf(r)] || 0) + 1 }), {});
     log(`Научни източници: ${studies.length} публикации (${Object.entries(types).map(([k, v]) => `${v} ${k}`).join(', ')}), ${trials.length} изпитвания, ${foods.length} храни, ${articles.length} енциклопедични статии (${Math.round((Date.now() - t0) / 1000)} с)`);
@@ -206,5 +208,5 @@ export async function findEvidence(topic, { generate, apiKey, model = 'gemini-3.
 export function usedSources(sources, facts) {
     const used = new Set((Array.isArray(facts) ? facts : []).flatMap((f) => [...`${f?.fact || ''} ${f?.source || ''}`.matchAll(/\[([\d,;\s]+)\]/g)].flatMap((m) => m[1].split(/\D+/).filter(Boolean).map(Number))));
     const kept = sources.filter((s) => used.has(s.n));
-    return (kept.length >= 3 ? sources.filter((s) => !s.n || used.has(s.n)) : sources).map(({ n, ...s }) => s);
+    return (kept.length >= 3 ? kept : sources).map(({ n, ...s }) => s);
 }

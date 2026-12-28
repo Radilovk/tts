@@ -11,10 +11,10 @@ async function run(opt, { failSearch = false, review = { edits: [{ old: WRONG, n
     globalThis.fetch = async (url, init) => {
         if (!init?.body) return new Response(JSON.stringify({ models: ['gemini-4-neon', 'gemini-4-hydrogen', 'gemini-3.8-flash'].map((n) => ({ name: `models/${n}`, supportedGenerationMethods: ['generateContent'] })) }));
         const b = JSON.parse(init.body), system = b.systemInstruction.parts[0].text, prompt = b.contents[0].parts[0].text;
-        const kind = prompt.includes('без да го пишеш') ? 'prepare' : system.includes('първият слушател') ? 'review' : system.includes('се съкрати') ? 'trim' : 'write';
+        const kind = prompt.includes('без да го пишеш') ? 'prepare' : system.includes('първият слушател') ? 'review' : system.includes('се съкрати') ? 'trim' : prompt.includes('Разкажи го в тази дължина') ? 'shorter' : 'write';
         seen.push({ kind, system, prompt, body: b });
         if (failSearch && b.tools) return new Response(JSON.stringify({ error: { code: 400, message: 'search is not supported' } }), { status: 400 });
-        const text = kind === 'prepare' ? JSON.stringify(plan) : kind === 'review' ? JSON.stringify(review) : kind === 'trim' ? '{"edits":[]}' : LINE.repeat(80) + WRONG;
+        const text = kind === 'prepare' ? JSON.stringify(plan) : kind === 'review' ? JSON.stringify(review) : kind === 'trim' ? '{"edits":[]}' : kind === 'shorter' ? LINE.repeat(60) : LINE.repeat(80) + WRONG;
         return new Response(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }], usageMetadata: {} })}\n\n`, { headers: { 'content-type': 'text/event-stream' } });
     };
     try { return { r: await writeNarration({ apiKey: 'k', mode: 'topic', input: 'чай', ...opt }), seen }; } finally { globalThis.fetch = real; }
@@ -52,4 +52,11 @@ test('the app listening while it is written: parts in order, nothing replaced af
     assert.deepEqual(got, [[0, 2], [1, 2]]);
     assert.deepEqual(seen.map((s) => s.kind), ['prepare', 'write', 'write']);
     assert.match(seen[2].prompt, /само част 2, „Две“/);
+});
+
+test('far too long: told again in the length of the film, before the review', async () => {
+    const { r, seen } = await run({ minChars: 2100 });                         // the fake story is about 2 900 characters
+    assert.deepEqual(seen.map((s) => s.kind), ['prepare', 'write', 'shorter', 'review']);
+    assert.ok(seen[2].prompt.includes('ЗАМИСЪЛЪТ') && seen[2].system === seen[1].system);
+    assert.ok(r.text.length < 2200, String(r.text.length));
 });
