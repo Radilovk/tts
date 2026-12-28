@@ -24,8 +24,8 @@ test('no bridge where the sentence is missing, repeated, a pause, or the insert 
     assert.equal(out, t);
 });
 
-test('the scenario is principles with a priority, one arc with forms, guides not laws (V10)', () => {
-    for (const w of ['по-горният печели', '1. Истината', '2. Една линия', '3. Обхват', '4. Познатото е вратата', '5. Разбираемост', '6. Любопитство', '7. Сила',
+test('the scenario is principles with a priority, one arc with forms, guides not laws (V10), revelations (V11)', () => {
+    for (const w of ['по-горният печели', '1. Истината', '2. Една линия', '3. Разкрития', '4. Обхват', '5. Познатото е вратата', '6. Разбираемост', '7. Любопитство и сила', 'на около минута', 'което никой не вярва',
         'Задълбочаващ се въпрос', 'Разследване', 'Мит и механизъм', 'неспециалистът', '„и после“', 'Обрат се прави само ако го има в данните',
         'движение на самия зрител', 'Не предполагай, че зрителят знае мита', '„…!“', 'Напишете А или Б', 'по целия свят', 'без калки'])
         assert.ok(SCENARIO.includes(w), w);

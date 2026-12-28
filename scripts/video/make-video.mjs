@@ -429,10 +429,11 @@ Rules:
 - "subject": when the narration in this scene names or plainly refers to ONE specific, real, identifiable thing — a person, a building or monument, an artwork, a coin or artifact, a book or document, a ship, machine or instrument, a historical event, an organisation, a place, a species, a named experiment or discovery — {"name": "its exact English Wikipedia title (e.g. Napoleon Hill, Parthenon, Rosetta Stone, Think and Grow Rich, Battle of Verdun)", "hint": "3–6 English words that tell it apart from namesakes (e.g. American self-help author; ancient Egyptian stele)", "type": "person|place|building|object|artwork|book|event|organisation|species|other", "label": "its name exactly as the narration says it (${LANG_NAME})", "role": "a person only: who they are in 2–5 words (${LANG_NAME}), only what the narration says or what is certain: profession and field"}; otherwise null. One subject per scene — the one the passage is about. Start a new scene where a specific thing is first named, so its picture comes with its name; every later scene that speaks about the same thing — by name OR by "she", "he", "his study", "her team" — repeats the same subject, so it too shows that thing (or, for a person with no picture, no stranger in their place). Never a subject for a generic thing ("a scientist", "a book about success", "the brain"), and never for an idea, movement, method, therapy, theory or field ("bibliotherapy", "New Thought", "cognitive therapy", "positive psychology") — those have no picture of their own. For a scene about a person, the queries never ask for people (a stranger would be taken for them): ask for their place, institution, instruments, papers or era ("university campus", "1930s printing press").
 - "field": the scene's subject area — one of history, biology, medicine, psychology, society, philosophy, math, physics, space.
 - "era": when what is shown happens, if it matters for the picture ("1914-1918", "ancient Greece", "1950s"); "any" when the shot is timeless (a microscope view, a heart beating, a galaxy, a forest). For an era, add the era to the queries ("ww1 …", "1920s …", "vintage …").
+- NEVER GIVE THE STORY AWAY. The picture may not tell the viewer what the narrator has not said yet. Before a question is answered, a myth broken or a twist told, the picture shows only what the viewer already knows or believes: the question itself, the familiar thing, the old belief, the person who does not know yet — never the answer, its substance, its object or its symbol ("what is really on that scale?" → the feet on the scale, never water; "medicine itself fell for it" → an old street, never the doctor or the operation still to come). The answer gets its OWN scene, starting exactly at the sentence that says it: never put the question and its answer in one scene. Read the whole script for this. For every scene give "hold": in a few words what its picture must not show yet, because the narrator reveals it only later ("water, salt"), or null; and "reveal": true when this scene is the one that says such an answer.
 - Keep a visual thread: a recurring subject looks consistent; avoid faces in close-up unless the text is about a person.
 - Also give "broad": 4 general footage terms for the WHOLE film (era, place, field: "ww1 soldiers", "vintage hospital", "old surgery", "microscope bacteria") — used when a scene finds nothing of its own.
 - "genre", once for the whole film: history | politics | society | philosophy | health | biology | psychology | physics | space | technology | nature. Every scene's "field" and its pictures stay within that genre: a war, an election or a revolution is told with pictures of its time and place, not with laboratories, microscopes or hospitals, unless the sentence itself is plainly about medicine; a health or biology film is not illustrated with battles or politicians.
-Return only JSON: {"genre":"biology","broad":["…"],"scenes":[{"from":0,"to":2,"visual":"…","queries":["neurons firing","brain cells signals","microscope cells"],"kind":"video","field":"biology","era":"any","subject":null}]}`;
+Return only JSON: {"genre":"biology","broad":["…"],"scenes":[{"from":0,"to":2,"visual":"…","queries":["neurons firing","brain cells signals","microscope cells"],"kind":"video","field":"biology","era":"any","subject":null,"hold":null,"reveal":false}]}`;
 
 // Strip camera / style words a model sometimes still slips into a query, and keep the noun
 const CAMERA = /\b(ultra|extreme|slow[- ]?motion|slow|motion|time[- ]?lapse|timelapse|high[- ]?speed|tracking|handheld|steadicam|dolly|pan(ning)?|zoom|aerial|drone|overhead|top[- ]?down|close[- ]?up|macro|wide|medium|establishing|cinematic|editorial|archival|footage|b[- ]?roll|4k|8k|hd|shot|clip|view|animation|visualization|visualisation|render|3d|still|photograph|photo|portrait|side|front|rear|dark|bright|minimalist|sudden|intense)\b/gi;
@@ -466,7 +467,7 @@ async function planScenes(first, last, depth = 0) {
         // (a Short shows what the line is about, not where it happened: a university, a city or a
         // journal behind a study is no picture for "they tested seven trackers" — SHORT_DIRECTION)
         const shortOff = SHORT && subject && /^(place|building|organisation|organization|event)$/.test(subject.type);
-        out.push({ ...s, from, to, queries, subject: shortOff ? null : subject, kind: s.kind === 'photo' ? 'photo' : 'video' });
+        out.push({ ...s, from, to, queries, hold: typeof s.hold === 'string' && s.hold.trim() && !/^(null|none)$/i.test(s.hold.trim()) ? s.hold.trim().slice(0, 160) : null, reveal: s.reveal === true, subject: shortOff ? null : subject, kind: s.kind === 'photo' ? 'photo' : 'video' });
         next = to + 1;
         if (next > last) break;
     }
@@ -695,7 +696,8 @@ if (pastKeys.size) log(`История на кадрите: ${pastKeys.size} к�
             exact = Array.from({ length: n }, (_, j) => e.items[(k * 2 + j) % e.items.length])
                 .map((c) => ({ ...c, exact: true, person: s.subject.type === 'person' ? s.subject.name.toLowerCase() : null }));
         }
-        const near = [scenes[i - 1], scenes[i + 1]].map((x) => x?.own?.[0]).filter(Boolean);
+        // (the next scene's picture is no candidate where it would give the answer away)
+        const near = [scenes[i - 1], s.hold || scenes[i + 1]?.reveal ? null : scenes[i + 1]].map((x) => x?.own?.[0]).filter(Boolean);
         s.cands = [...new Map([...exact, ...s.own, ...near].map((c) => [c.id, c])).values()].slice(0, 10);
     });
     log(`Събиране: ${scenes.reduce((a, s) => a + s.cands.length, 0)} кандидата за ${scenes.length} сцени (${Math.round((Date.now() - t) / 1000)} с, ${el()})`);
@@ -752,7 +754,7 @@ async function scoreGroup(items) {
     items.forEach(({ scene, cands }, n) => {
         const era = past(scene) ? ` Era: ${scene.era}.` : '';
         const sub = scene.subject ? ` It names: ${scene.subject.name} (${scene.subject.type}).` : '';
-        parts.push({ text: `\nScene ${L[n]} — narration (${LANG_NAME}): "${scene.text.slice(0, 500)}"\nIntended visual: ${scene.visual}.${era}${sub}` });
+        parts.push({ text: `\nScene ${L[n]} — narration (${LANG_NAME}): "${scene.text.slice(0, 500)}"\nIntended visual: ${scene.visual}.${era}${sub}${scene.hold ? ` MUST NOT SHOW YET (the narrator reveals it later; a candidate that shows or hints at it scores 0): ${scene.hold}.` : ''}` });
         cands.forEach((c, k) => parts.push({ text: `${L[n]}${k + 1} (${c.kind}${c.exact ? ', EXACT' : ''}):` }, { inline_data: { mime_type: c.t.mime, data: c.t.data } }));
     });
     try {
@@ -808,7 +810,7 @@ await voiceDone;
 scenes.forEach(timeScene);
 const { assemble } = await import('./assemble.mjs');
 const forAssembly = scenes.map((s) => ({
-    start: s.start, end: s.end, key: keyMoment(s), subject: s.subject || null,
+    start: s.start, end: s.end, key: keyMoment(s), subject: s.subject || null, hold: s.hold || null, reveal: !!s.reveal,
     starts: sentences.slice(s.from + 1, s.to + 1).map((x) => x.start),
     cands: s.cands.map((c) => ({ ...c, past: pastKeys.has(assetKey(c)) })),
 }));
@@ -867,7 +869,7 @@ const shots = built.shots.map((p) => {
 // a picture that repeats the one before, breaks the mood, or says nothing at a strong moment. Its
 // scores are the film's quality (plan.quality); its weak shots are then mended (mend, below) and what
 // is left is reported by check-plan.mjs — never a stop.
-const CRITIC = `You are the critic of a documentary before it is released. You see its shots in order, each with the line the narrator says over it. Score every shot 0–10 for how well the picture serves the film AT THAT MOMENT: it shows the meaning of the line (not a keyword in it), it fits the story's mood, it is not a near repeat of the shot before, and a strong moment (marked KEY: the opening, a line before a pause, the end) has a strong, telling image. 8+ a viewer feels it is exactly right; 6–7 good; 5 weak but acceptable; 4 or less a viewer would find it random, wrong or repetitive. Be strict and honest — the film is not released below the bar. Return only JSON: {"scores": [{"n": <shot number>, "score": <0-10>, "why": "<short, only when ≤ 5>"}]}`;
+const CRITIC = `You are the critic of a documentary before it is released. You see its shots in order, each with the line the narrator says over it. Score every shot 0–10 for how well the picture serves the film AT THAT MOMENT: it shows the meaning of the line (not a keyword in it), it fits the story's mood, it is not a near repeat of the shot before, and a strong moment (marked KEY: the opening, a line before a pause, the end) has a strong, telling image. 8+ a viewer feels it is exactly right; 6–7 good; 5 weak but acceptable; 4 or less a viewer would find it random, wrong or repetitive. A picture that gives away what the narrator says only in a LATER shot (the answer to a question still open, the twist, the thing that breaks the myth) scores at most 3, however good it is; where a shot is marked HOLD, that is what it must not show. Be strict and honest — the film is not released below the bar. Return only JSON: {"scores": [{"n": <shot number>, "score": <0-10>, "why": "<short, only when ≤ 5>"}]}`;
 async function critic() {
     const t = Date.now();
     const list = shots.map((sh, n) => ({ sh, n: n + 1 })).filter(({ sh }) => sh.assets[0]?.thumb);
@@ -880,7 +882,7 @@ async function critic() {
         for (const { sh, n } of g) {
             const th = await thumbOf(sh.assets[0].thumb);
             if (!th) continue;
-            parts.push({ text: `\n${n}${keyShot(sh) ? ' (KEY)' : ''} — ${(sh.end - sh.start).toFixed(0)} s, ${sh.assets[0].kind}: "${lineOf(sh)}"` }, { inline_data: { mime_type: th.mime, data: th.data } });
+            parts.push({ text: `\n${n}${keyShot(sh) ? ' (KEY)' : ''} — ${(sh.end - sh.start).toFixed(0)} s, ${sh.assets[0].kind}${sh.hold ? `, HOLD: ${sh.hold}` : ''}: "${lineOf(sh)}"` }, { inline_data: { mime_type: th.mime, data: th.data } });
         }
         try {
             const j = (await ask({ task: 'look', system: CRITIC, parts, json: true, maxTokens: 4096, what: `критик ${g[0].n}–${g[g.length - 1].n}` })).json;

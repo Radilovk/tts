@@ -26,7 +26,7 @@ if (!globalThis.localStorage) {
 const { narrateBlocks, geminiMaxBytes, RATE } = await import('../../js/narrate.js');
 const { GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_VOICE, geminiCost, NARRATION_STYLES } = await import('../../js/engines.js');
 import { closingStyle } from './edit.mjs';
-import { anchored, trimSentence, srt } from './retime.mjs';
+import { anchored, trimSentence, cutPoints, srt } from './retime.mjs';
 import { softEdges, TAIL } from './soften.mjs';
 const { findPauses, alignSentences } = await import('../../js/align.js');
 const { generate, parseJson, setWriterLog, setUsageHook, SPOKEN_RULES } = await import('../../js/writer.js');
@@ -188,6 +188,7 @@ export async function dub(dir, lang) {
             if (bad < 0) break;
             log(`  ⚠ глас ${lang}, част ${b + 1}: изречение звучи твърде дълго (повторение?) — озвучавам отново`);
         }
+        marks = cutPoints(res.pcm, marks, RATE);
         // the paragraphs of this block (a paragraph split over two blocks is two groups)
         let k = 0;
         while (k < idx.length) {
@@ -199,7 +200,7 @@ export async function dub(dir, lang) {
             // trim the silence at the ends only (the pauses inside stay)
             const thr = 500, edge = Math.round(RATE * 0.04);
             let lo = 0, hi = whole.length - 1;
-            while (lo < hi && Math.abs(whole[lo]) < thr) lo++;
+            while (lo < hi && Math.abs(whole[lo]) < 110) lo++;       // (a soft first consonant is far below thr)
             while (hi > lo && Math.abs(whole[hi]) < thr) hi--;
             const from = Math.max(0, lo - edge);
             // the end keeps the voice's natural decay (0.3 s past the last loud sample, faded out):

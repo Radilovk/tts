@@ -2,7 +2,7 @@
 // the picture's length kept, a pause for thought kept.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { layout, anchored, trimSentence, srt } from '../retime.mjs';
+import { layout, anchored, trimSentence, cutPoints, srt } from '../retime.mjs';
 
 const RATE = 1000;
 const tone = (sec) => Int16Array.from({ length: Math.round(sec * RATE) }, (_, i) => (i % 2 ? 4000 : -4000));
@@ -67,4 +67,14 @@ test('anchored: every sentence begins at its own picture (within 1 s), none over
     r.offsets.forEach((o, i) => assert.ok(Math.abs(o) <= 1.0, `sentence ${i}: ${o.toFixed(2)} s off its picture`));
     for (let i = 1; i < S.length; i++) assert.ok(r.times[i][0] >= r.times[i - 1][1] + 0.2, `sentence ${i} starts over the one before`);
     assert.ok(Math.abs(r.times[3][0] - 15) <= 1.0, 'the last one waits for its own picture');
+});
+
+test('a soft first consonant stays with its own sentence (cutPoints, trimSentence)', () => {
+    // 1 s of voice, 0.3 s of silence, a soft consonant (0.1 s at 1/20 of the voice), 1 s of voice: the mark is at the loud vowel
+    const R = 8000, p = new Int16Array(R * 2.4), put = (a, b, v) => { for (let i = Math.round(a * R); i < Math.round(b * R); i++) p[i] = i % 2 ? v : -v; };
+    put(0, 1, 4000); put(1.3, 1.4, 200); put(1.4, 2.4, 4000);
+    const [, m] = cutPoints(p, [0, 1.4], R);
+    assert.ok(m > 1 && m < 1.3, `cut in the pause: ${m}`);
+    const c = trimSentence(p.slice(Math.round(m * R)), R);
+    assert.ok(c.length > 1.1 * R, `the consonant is kept: ${c.length / R} s`);
 });

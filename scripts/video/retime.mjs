@@ -15,15 +15,33 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
 export const SLOW = 0.88, FAST = 1.12;
-const GAP = 0.4, GAP_MAX = 1.0, END = 0.6, LEAD_MAX = 1.0, THR = 500;
+const GAP = 0.4, GAP_MAX = 1.0, END = 0.6, LEAD_MAX = 1.0, THR = 500, THR_IN = 110;
 
-// one sentence: its sound without the silence at its ends (30 ms kept before, 0.22 s of decay after, faded)
+// Where to cut a take into sentences. A mark (js/align.js) is where the voice is already LOUD, so a
+// soft first consonant (с, х, ф, в, п) lies before it: cut at the mark, it stayed at the end of the
+// sentence before and was faded out there ("the first letters are eaten" — the owner, 28.12.2026).
+// The cut goes back into the pause: the quietest 20 ms within 0.35 s before the mark (the earliest of
+// those about as quiet: the middle of the pause, never the closure inside the consonant).
+export function cutPoints(pcm, marks, rate, back = 0.35) {
+    const w = Math.max(1, Math.round(rate * 0.02)), h = Math.max(1, Math.round(rate * 0.005));
+    return marks.map((m, i) => {
+        if (!i || !(m > 0)) return m;
+        const z = Math.min(pcm.length, Math.round(m * rate)), a = Math.max(0, Math.round((marks[i - 1] || 0) * rate), z - Math.round(back * rate));
+        const e = [];
+        for (let p = a; p + w <= z; p += h) { let s = 0; for (let q = p; q < p + w; q++) s += pcm[q] * pcm[q]; e.push([Math.sqrt(s / w), p + w / 2]); }
+        if (!e.length) return m;
+        const min = Math.min(...e.map((x) => x[0]));
+        return e.find((x) => x[0] <= min * 1.4 + 4)[1] / rate;
+    });
+}
+
+// one sentence: its sound without the silence at its ends (40 ms kept before, 0.22 s of decay after, faded)
 export function trimSentence(pcm, rate) {
     let lo = 0, hi = pcm.length - 1;
-    while (lo < hi && Math.abs(pcm[lo]) < THR) lo++;
+    while (lo < hi && Math.abs(pcm[lo]) < THR_IN) lo++;      // (a soft consonant is far below THR)
     while (hi > lo && Math.abs(pcm[hi]) < THR) hi--;
     if (hi <= lo) return new Int16Array(0);
-    const c = pcm.slice(Math.max(0, lo - Math.round(rate * 0.03)), Math.min(pcm.length, hi + Math.round(rate * 0.22)));
+    const c = pcm.slice(Math.max(0, lo - Math.round(rate * 0.04)), Math.min(pcm.length, hi + Math.round(rate * 0.22)));
     const fo = Math.min(c.length, Math.round(rate * 0.12)), fi = Math.min(c.length, Math.round(rate * 0.02));
     for (let q = 1; q <= fo; q++) c[c.length - q] = Math.round(c[c.length - q] * ((q - 1) / fo));
     for (let q = 0; q < fi; q++) c[q] = Math.round(c[q] * (q / fi));

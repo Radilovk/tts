@@ -309,6 +309,16 @@ async function renderCard(shot, out, a = {}) {
         '-vf', `vignette=PI/4,setsar=1${labelFilter(shot.label || a.label, shot.beat ? shot.beat.at : d, true)}${fades}${beatFilter(shot.beat, d)},${NORM}`, ...ENC, out]);
 }
 
+// A clip in which nothing moves (a sleeper, a static set, archive stills filmed): the share of the part
+// used that ffmpeg finds frozen. The viewer sees a frozen film (28.12.2026: 14 such stretches in one),
+// so such a clip gets a photo's slow push instead of standing still.
+export function stillShare(file, start, len) {
+    const r = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-ss', start.toFixed(3), '-t', len.toFixed(3), '-i', file, '-an', '-vf', 'fps=12,scale=320:-2,freezedetect=n=0.002:d=0.8', '-f', 'null', '-'], { encoding: 'utf8', timeout: 60000 });
+    const t = String(r.stderr || ''), nums = (k) => [...t.matchAll(new RegExp(`freeze_${k}: ([\\d.]+)`, 'g'))].map((m) => Number(m[1]));
+    const s = nums('start'), e = nums('end');
+    return s.reduce((a, x, i) => a + ((e[i] ?? len) - x), 0) / Math.max(0.1, len);
+}
+
 // One shot → an MP4 of exactly `frames` frames (the timeline is in frames, so nothing drifts)
 // at: a start time forced by the caller (a stand-in shot takes a part of the clip not yet shown)
 // fx: { beat, lead, end } — the pause for thought at the end of this shot (beatFilter), the seconds
@@ -326,7 +336,7 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null
         // A long shot (a scene with no second clip) is cut from several moments of the same
         // footage, ~8 s each — a sequence, not one take held for half a minute
         const head = Math.min(1.5, D * 0.1), avail = D - head - Math.min(4, D * 0.15);
-        const k = at == null && !beat && d > 13 && avail >= d ? Math.min(5, Math.ceil(d / 8)) : 1;
+        const k = at == null && !beat && d > 10.5 && avail >= d ? Math.min(5, Math.ceil(d / 8)) : 1;
         if (k > 1) {
             const parts = [];
             let done = 0;
@@ -355,8 +365,16 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null
         // input-side -t: the clip's tail (outro, logo) is never read; the last good frame is held —
         // which is also the freeze of a pause for thought (the clip is read only up to the last word)
         const read = beat ? Math.min(len, beat.at / slow) : len;
+        // (still, or shorter than its shot — the last frame would be held: a slow push, which comes to rest at a pause)
+        const until = beat ? beat.at : d;
+        const push = stillShare(file, start, read) > 0.35 || read * slow < until - 0.6;
+        const N = Math.max(1, Math.round(until * FPS));
+        const hold = `tpad=stop_mode=clone:stop_duration=${(d + 1).toFixed(3)}`;
+        const size = push
+            ? `scale=${W * 2}:${H * 2}:force_original_aspect_ratio=increase,crop=${W * 2}:${H * 2},fps=${FPS},${hold},zoompan=z='1+${Math.min(0.16, 0.06 + 0.012 * d).toFixed(3)}*min(on,${N})/${N}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${W}x${H}:fps=${FPS}`
+            : `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS}`;
         await ff(['-ss', start.toFixed(3), '-t', read.toFixed(3), '-i', file, '-an',
-            '-vf', `${bars}${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ''}scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=${(d + 1).toFixed(3)}${lab}${fades},${NORM}`,
+            '-vf', `${bars}${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ''}${size},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=${(d + 1).toFixed(3)}${lab}${fades},${NORM}`,
             '-frames:v', String(frames), ...ENC, out]);
     } else {
         // photos move (Ken Burns): 10–20 % over the shot, eased; drawn from a 2× canvas so the

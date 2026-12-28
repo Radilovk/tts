@@ -58,7 +58,8 @@ export function placeBeats(shots, sentences) {
         } else if (j + 1 < shots.length) { sh.end = back; shots[j + 1].start = back; }
         else { x.skipped = x.pause; x.pause = 0; return; }   // the voice's silence stays, over a moving picture
         const nx = shots[j + 1];
-        const lead = x.pauseStyle === 'accent' ? 0 : Math.min(0.8, x.pause * 0.4);
+        // (a picture that gives the answer comes with the voice, not before it)
+        const lead = x.pauseStyle === 'accent' ? 0 : Math.min(nx.reveal ? 0.2 : 0.8, x.pause * 0.4);
         if (lead) { sh.end = back - lead; nx.start = back - lead; nx.lead = lead; }
         sh.beat = { style: x.pauseStyle || 'reflect', stop, text: x.pauseStyle === 'accent' ? x.text : '' };
         nx.paraStart = false;

@@ -118,3 +118,14 @@ test('an own picture that fits nowhere (below 5) is left out and reported', () =
     assert.ok(!r.shots.some((s) => s.asset.id === 'mine-1'));
     assert.deepEqual(r.log.mineLeft, ['mine-1']);
 });
+
+test('the picture never tells the answer before the voice: nothing borrowed from a reveal ahead', () => {
+    const c = (id, score) => ({ id, kind: 'video', score, thumb: id, duration: 20 });
+    const film = (reveal) => assemble([
+        { start: 0, end: 6, cands: [c('scale', 8)], starts: [] },
+        { start: 6, end: 12, cands: [], starts: [] },                                  // the question: nothing fits
+        { start: 12, end: 18, reveal, cands: [c('water', 9), c('water2', 9)], starts: [] },   // the answer
+    ]).shots;
+    assert.ok(film(false).some((x) => x.asset.id.startsWith('water') && x.start < 12));
+    assert.ok(film(true).every((x) => !x.asset.id.startsWith('water') || x.start >= 12));
+});
