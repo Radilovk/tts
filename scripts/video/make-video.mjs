@@ -166,16 +166,16 @@ const { writeShort, cutShort, SHORT_MAX, SHORT_END, SHORT_DIRECTION, SHORT_RULES
 const END = SHORT ? SHORT_END : TAIL;
 // (a Short is upright from the start: upright stock first, render.mjs makes it 1080×1920)
 setUpright(SHORT);
-// The science first: for a biomedical topic (health, nutrition, biology, neuroscience, aging,
-// skin and beauty) real reviews and trials are found and the text is written FROM them; the
+// The sources first: for any topic real studies and books are found (evidence.mjs) and the text is written FROM them; the
 // description lists them. An approved script brings its sources along (--sources).
 let sources = [];
 if (opt.sources) { try { sources = JSON.parse(readFileSync(opt.sources, 'utf8')); } catch {} }
 let evidence = null;
-if (opt.topic && CATEGORY !== 'politics' && CATEGORY !== 'politics-bg') {
-    const { findEvidence } = await import('./evidence.mjs');
+const EVIDENCE = await import('./evidence.mjs');
+if (opt.topic && CATEGORY !== 'politics-bg') {
+    const { findEvidence } = EVIDENCE;
     evidence = await findEvidence(opt.topic, { generate, apiKey: KEY, log });
-    if (evidence) sources = evidence.sources;
+    if (evidence) sources = EVIDENCE.usedSources(evidence.sources);
 }
 const saveSources = (dir) => { if (sources.length) writeFileSync(join(dir, 'sources.json'), JSON.stringify(sources, null, 1)); };
 if (opt.topic) {
@@ -186,6 +186,7 @@ if (opt.topic) {
     process.stdout.write('\n');
     text = w.text;
     title ||= w.title;
+    if (evidence) sources = EVIDENCE.usedSources(evidence.sources, w.plan?.facts);
     // Written by our writer under the voice rules already: only paragraphs with leftovers
     // (digits, symbols, Latin) go through the editor — not the whole text again
     const ps = text.split(/\n\s*\n/);

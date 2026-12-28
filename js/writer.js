@@ -330,6 +330,7 @@ export function cleanNarration(t) {
         .replace(/^\s*#{1,6}\s+.*$/gm, '')
         .replace(/^\s*(?:\*\*)?(?:Пролог|Разгръщане|Откритие|Разширяване|Неочакван извод|Финал|Раздел \d+|Част \d+)(?:\*\*)?\s*[:.]?\s*$/gim, '')
         .replace(/^\s*\[[^\]]{0,60}\]\s*$/gm, '')          // [музика], [пауза]
+        .replace(/\s*\[\d[\d,;\s]*\]/g, '')                 // [3] — the number of a source is never read aloud
         .replace(/\*\*([^*]+)\*\*/g, '$1').replace(/(^|\s)\*([^*\n]+)\*/g, '$1$2').replace(/__([^_]+)__/g, '$1')
         .replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, '')
         .replace(/[ \t]+/g, ' ')
@@ -416,8 +417,13 @@ export async function writeNarration({ apiKey, model = '', mode, input, scenario
     const ask = async (o) => {
         const plain = async () => parseJson((await call({ ...o, json: true })).text);
         if (!search || mode !== 'topic') return plain();
-        try { return parseJson((await call({ ...o, json: true, search: true })).text); } catch (e) {
+        try {
+            const r = await call({ ...o, json: true, search: true });
+            if (!r.searches) log(`${o.what}: моделът не потърси в мрежата — стъпва на дадените източници и на знанията си`);
+            return parseJson(r.text);
+        } catch (e) {
             if (e.name === 'AbortError') throw e;
+            log(`${o.what}: с търсене не се получи (${e.message}) — повтарям без него`);
             return plain();
         }
     };
