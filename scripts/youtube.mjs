@@ -283,7 +283,10 @@ export async function addLine(id, line, { yes = false } = {}) {
     log(`--- сега\n${s.description}\n--- ще стане\n${snippet.description}\n---`);
     if (!yes) { log('Нищо не е променено (за запис: --yes).'); return; }
     await call('PUT', `${API}/videos?${q({ part: Object.keys(loc).length ? 'snippet,localizations' : 'snippet' })}`, { json: { id, snippet, ...(Object.keys(loc).length ? { localizations } : {}) } });
-    const n = await get(), nl = n.localizations || {};
+    // (YouTube shows the old text for some seconds after a write)
+    let n = await get();
+    for (let i = 0; i < 6 && [n.snippet, ...Object.values(n.localizations || {})].some((x) => !x.description.includes(line)); i++) { await new Promise((r) => setTimeout(r, 10000)); n = await get(); }
+    const nl = n.localizations || {};
     const kept = n.snippet.title === s.title && JSON.stringify([...(n.snippet.tags || [])].sort()) === JSON.stringify([...(s.tags || [])].sort()) && Object.keys(loc).every((l) => nl[l]?.title === loc[l].title);
     const done = [n.snippet, ...Object.values(nl)].filter((x) => x.description.includes(line)).length;
     log(`Записано: редът е в ${done} от ${1 + Object.keys(nl).length} описания; заглавия, етикети и преводи ${kept ? 'непроменени' : 'СЕ РАЗЛИЧАВАТ — провери'}`);
