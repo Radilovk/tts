@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { localize, describe, LOCALES, label } from '../locales.mjs';
 import { window, chunks, wrap } from '../shorts.mjs';
-import { matchShorts, retentionAt, soundRetention } from '../../youtube.mjs';
+import { matchShorts, retentionAt, soundRetention, withLine } from '../../youtube.mjs';
 
 test('the languages YouTube dubs English into are all there, with their Studio codes', () => {
     for (const c of ['de', 'es-US', 'fr', 'it', 'pt', 'nl', 'pl', 'ru', 'uk', 'id', 'ja', 'ko', 'hi', 'ar', 'iw', 'bn', 'pa', 'ta', 'te', 'ml']) assert.ok(LOCALES.includes(c), c);
@@ -105,4 +105,12 @@ test('the audience with music and with the voice alone', () => {
     assert.deepEqual([r.stops.map((x) => x.t), r.returns.map((x) => x.t)], [[300], [400]]);
     assert.ok(r.stops[0].perMin > 2 * r.returns[0].perMin);
     assert.equal(soundRetention([], 600, { music: [[0, 9]] }), null);
+});
+
+test('a line added to a live description: before the hashtags, once, the rest as it was', () => {
+    const t = 'Title #Shorts\n\nThe film: https://youtu.be/x\n\n#History #Shorts', line = 'Music: K';
+    const n = withLine(t, line);
+    assert.equal(n, 'Title #Shorts\n\nThe film: https://youtu.be/x\n\nMusic: K\n\n#History #Shorts');
+    assert.equal(withLine(n, line), n);
+    assert.equal(withLine('Only text', line), 'Only text\n\nMusic: K');
 });

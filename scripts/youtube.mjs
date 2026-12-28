@@ -258,6 +258,37 @@ export async function update(id, { title, descriptionFile, privacy, publishAt } 
     return r;
 }
 
+// A line missing from the description of a video already up (the music's author), in every language, before the
+// last line (the hashtags): everything else stays as it is on YouTube now, the owner's own changes too.
+// Without --yes only shows what would change.
+export function withLine(text, line) {
+    const t = String(text || '').trimEnd();
+    if (t.includes(line)) return t;
+    const parts = t.split(/\n{2,}/), tags = /^#\S+(\s+#\S+)*$/.test(parts.at(-1)) ? parts.pop() : null;
+    return [...parts, line, tags].filter(Boolean).join('\n\n');
+}
+export async function addLine(id, line, { yes = false } = {}) {
+    if (!id || !line) throw new Error('add-line <videoId> <ред> [--yes]');
+    const get = async () => (await call('GET', `${API}/videos?${q({ part: 'snippet,localizations', id })}`)).items?.[0];
+    const v = await get();
+    if (!v) throw new Error(`Няма видео ${id} в канала.`);
+    const s = v.snippet, loc = v.localizations || {};
+    const snippet = { title: s.title, description: withLine(s.description, line), categoryId: s.categoryId, ...(s.tags ? { tags: s.tags } : {}), ...(s.defaultLanguage ? { defaultLanguage: s.defaultLanguage } : {}), ...(s.defaultAudioLanguage ? { defaultAudioLanguage: s.defaultAudioLanguage } : {}) };
+    const localizations = Object.fromEntries(Object.entries(loc).map(([l, x]) => [l, { title: x.title, description: withLine(x.description, line) }]));
+    const long = [snippet, ...Object.values(localizations)].find((x) => Buffer.byteLength(x.description) > 5000);
+    if (long) throw new Error(`Описанието става над 5000 байта: „${long.title}“`);
+    const need = [s, ...Object.values(loc)].filter((x) => !String(x.description || '').includes(line)).length;
+    log(`${id} — „${s.title}“: редът липсва в ${need} от ${1 + Object.keys(loc).length} описания (${Object.keys(loc).join(', ') || 'без преводи'})`);
+    if (!need) return;
+    log(`--- сега\n${s.description}\n--- ще стане\n${snippet.description}\n---`);
+    if (!yes) { log('Нищо не е променено (за запис: --yes).'); return; }
+    await call('PUT', `${API}/videos?${q({ part: Object.keys(loc).length ? 'snippet,localizations' : 'snippet' })}`, { json: { id, snippet, ...(Object.keys(loc).length ? { localizations } : {}) } });
+    const n = await get(), nl = n.localizations || {};
+    const kept = n.snippet.title === s.title && JSON.stringify([...(n.snippet.tags || [])].sort()) === JSON.stringify([...(s.tags || [])].sort()) && Object.keys(loc).every((l) => nl[l]?.title === loc[l].title);
+    const done = [n.snippet, ...Object.values(nl)].filter((x) => x.description.includes(line)).length;
+    log(`Записано: редът е в ${done} от ${1 + Object.keys(nl).length} описания; заглавия, етикети и преводи ${kept ? 'непроменени' : 'СЕ РАЗЛИЧАВАТ — провери'}`);
+}
+
 export async function comments(videoId, n = 20) {
     const where = videoId ? { videoId } : { allThreadsRelatedToChannelId: (await myChannel()).id };
     const d = await call('GET', `${API}/commentThreads?${q({ part: 'snippet,replies', ...where, maxResults: Math.min(100, n), order: 'time', textFormat: 'plainText' })}`);
@@ -675,6 +706,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         else if (cmd === 'list') await list(Number(rest[0]) || 20);
         else if (cmd === 'upload') await upload(rest[0], { privacy: f.privacy || 'private', publishAt: f['publish-at'], lang: f.lang });
         else if (cmd === 'update') await update(rest[0], { title: f.title, descriptionFile: f['description-file'], privacy: f.privacy, publishAt: f['publish-at'] });
+        else if (cmd === 'add-line') await addLine(rest[0], rest.slice(1).join(' '), { yes: !!f.yes });
         else if (cmd === 'captions') await captions(rest[0], rest[1], rest[2]);
         else if (cmd === 'thumbnail') await thumbnail(rest[0], rest[1]);
         else if (cmd === 'comments') await comments(rest[0] && !/^\d+$/.test(rest[0]) ? rest[0] : undefined, Number(rest.find((x) => /^\d+$/.test(x))) || 20);

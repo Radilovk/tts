@@ -18,6 +18,7 @@ name: YouTube
 #   upload-shorts-run <run id of "Make video"> <film videoId> [--privacy …] — the run's Shorts uploaded, each with its texts, the film's link and comment
 #   upload <folder in the repo> [--privacy …] [--publish-at …] — a folder with video.mp4, description*.txt, plan.json
 #   gap <file of searches> — where demand is not met: the top 20 videos of each search (100 quota points a search)
+#   add-line <videoId> <a line> [--yes] — a line missing from a video's descriptions, in every language (without --yes only shown)
 #   captions <videoId> <srt in the repo> <lang> — a caption track (one already there in that language is replaced)
 #   thumbnail <videoId> <image in the repo> — a custom thumbnail (needs the phone-verified channel)
 #   delete <videoId> --yes
@@ -29,7 +30,7 @@ on:
       command:
         description: 'Команда'
         type: choice
-        options: [whoami, gap, upload, upload-shorts, thumbnail, captions, channel, channel-apply, meta-run, meta-shorts-run, meta, meta-shorts, upload-shorts-run, comment, languages, list, stats, report, comments, reply, remove-comment, update, upload-run, delete]
+        options: [whoami, gap, upload, upload-shorts, thumbnail, captions, channel, channel-apply, meta-run, meta-shorts-run, meta, meta-shorts, upload-shorts-run, comment, add-line, languages, list, stats, report, comments, reply, remove-comment, update, upload-run, delete]
         default: whoami
       args: { description: 'Аргументи (думи с интервал или JSON масив)', required: false, default: '' }
   # the channel settings (video/youtube-channel.json) are applied whenever they change
