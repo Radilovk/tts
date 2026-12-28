@@ -74,5 +74,5 @@ export function rhythm(turns, sentences, total, max = 90) {
     const at = [0, ...turns.map((t) => sentences[t.answer].start), total];
     const gaps = [];
     for (let i = 1; i < at.length; i++) if (at[i] - at[i - 1] > max) gaps.push({ from: at[i - 1], to: at[i] });
-    return { count: turns.length, perMin: total ? Math.round((turns.length / (total / 60)) * 10) / 10 : 0, gaps };
+    return { count: turns.length, big: turns.filter((t) => t.size >= 8).length, perMin: total ? Math.round((turns.length / (total / 60)) * 10) / 10 : 0, gaps };
 }

@@ -1060,7 +1060,7 @@ const clipsN = shots.filter((s) => s.assets[0]?.kind === 'video').length;
 log(`План: ${shots.length} кадъра (${clipsN} клипа, ${shots.length - clipsN} снимки), ${(total / 60).toFixed(1)} мин (${el()})`);
 if (turns.length) {
     const r = rhythm(turns, sentences, total), mm = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-    log(`Промени в представата на зрителя: ${r.count} (${r.perMin} на минута)${r.gaps.length ? `; празно над 90 с: ${r.gaps.map((g) => `${mm(g.from)}–${mm(g.to)}`).join(', ')}` : ''}`);
+    log(`Промени в представата на зрителя: ${r.count} (${r.perMin} на минута), големи ${r.big}${r.gaps.length ? `; празно над 90 с: ${r.gaps.map((g) => `${mm(g.from)}–${mm(g.to)}`).join(', ')}` : ''}`);
 }
 log(`Модели: ${llmStats()}`);
 // The cost of the plan (the voice and every model request), from the tokens Google reported
