@@ -41,8 +41,8 @@ test('the named thing is shown as itself; a person is not shown twice within 30 
     const p2 = c('p2', 7, { kind: 'photo', exact: true, person: 'carnegie' });
     const sub = { name: 'Andrew Carnegie', type: 'person' };
     const { shots } = assemble([
-        scene(0, 6, [p1, p2, c('steel', 7)], { subject: sub }),
-        scene(6, 12, [p1, p2, c('letters', 7)], { subject: sub }),
+        scene(30, 36, [p1, p2, c('steel', 7)], { subject: sub }),
+        scene(36, 42, [p1, p2, c('letters', 7)], { subject: sub }),
     ]);
     const ids = shots.map((s) => s.asset.id);
     assert.equal(ids.filter((x) => x.startsWith('p')).length, 1);
@@ -71,9 +71,9 @@ test('stand-ins are fitting, unused, and never shown elsewhere', () => {
 });
 
 test('an empty scene borrows a neighbour scene\'s unused fitting picture, not for a person', () => {
-    const r = assemble([scene(0, 6, [c('a', 8), c('a2', 7)]), scene(6, 12, [c('bad', 2)]), scene(12, 18, [c('b', 8)])]);
+    const r = assemble([scene(30, 36, [c('a', 8), c('a2', 7)]), scene(36, 42, [c('bad', 2)]), scene(42, 48, [c('b', 8)])]);
     assert.ok(r.shots.some((s) => s.scene === 1 && s.asset.id === 'a2' && s.borrowed));
-    const p = assemble([scene(0, 6, [c('a', 8), c('a2', 7)]), scene(6, 12, [c('bad', 2)], { subject: { name: 'X', type: 'person' } }), scene(12, 18, [c('b', 8)])]);
+    const p = assemble([scene(30, 36, [c('a', 8), c('a2', 7)]), scene(36, 42, [c('bad', 2)], { subject: { name: 'X', type: 'person' } }), scene(42, 48, [c('b', 8)])]);
     assert.ok(!p.shots.some((s) => s.scene === 1));
 });
 
@@ -128,4 +128,14 @@ test('the picture never tells the answer before the voice: nothing borrowed from
     ]).shots;
     assert.ok(film(false).some((x) => x.asset.id.startsWith('water') && x.start < 12));
     assert.ok(film(true).every((x) => !x.asset.id.startsWith('water') || x.start >= 12));
+});
+
+test('the first 15 s: short shots, clips first; the rest of the film as before', () => {
+    const cands = (n, k) => Array.from({ length: n }, (_, i) => c(`${k}${i}`, 7));
+    const { shots } = assemble([scene(0, 13, [c('photo', 8.5, { kind: 'photo' }), ...cands(5, 'a')]), scene(13, 40, cands(9, 'b'))]);
+    const open = shots.filter((s) => s.start < 12);
+    assert.ok(open.length >= 3 && open.every((s) => s.end - s.start <= 5.3), JSON.stringify(open.map((s) => [s.start, s.end])));
+    assert.equal(open[0].asset.kind, 'video');
+    assert.ok(shots.filter((s) => s.start > 15).some((s) => s.end - s.start > 6));
+    for (let i = 1; i < shots.length; i++) assert.equal(shots[i].start, shots[i - 1].end);
 });

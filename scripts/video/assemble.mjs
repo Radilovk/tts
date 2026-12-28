@@ -6,6 +6,7 @@
 //   · a picture does not look like one of the few just before or after it;
 //   · the named thing is shown as itself (its own picture, preferred), a person's portraits spaced out;
 //   · clips before photos; a photo holds ≤ maxPhoto s, a clip ≤ maxClip s;
+//   · the first 15 s (open) are cut faster, ≤ openShot s, and want clips more: a fifth of the viewers leaves there;
 //   · pictures from earlier films step back;
 //   · one shoot (a stock author) not twice within seriesGap, and rarely within seriesNear;
 //   · at most two portraits of one person within personGap;
@@ -14,7 +15,7 @@
 // strong picture is not spent on an easy scene.
 
 export const OK = 6, KEY_OK = 7;
-export const RULES = { maxPhoto: 7, maxClip: 8, minShot: 3, personGap: 30, seriesGap: 30, seriesNear: 90, alike: 0.78, near: 3, copy: 0.9 };
+export const RULES = { maxPhoto: 7, maxClip: 8, minShot: 3, personGap: 30, seriesGap: 30, seriesNear: 90, alike: 0.78, near: 3, copy: 0.9, open: 15, openShot: 4.5 };
 
 // one shoot: a stock library's clips by one author are mostly one actor in one setting (a check put one
 // author's man in a library on screen four times, and the critic saw each as a repeat)
@@ -31,10 +32,11 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
     // 1. the slots: a scene longer than one clip gets several, cut at a sentence start near the ideal
     const slots = [];
     scenes.forEach((s, i) => {
-        const dur = s.end - s.start;
-        const n = dur > R.maxClip * 1.15 ? Math.ceil(dur / R.maxClip) : 1;
-        const cuts = [s.start, ...splitAt(s, n, R), s.end];
-        for (let k = 0; k < n; k++) slots.push({ scene: i, start: cuts[k], end: cuts[k + 1], key: !!s.key });
+        const parts = (x, max) => { const dur = x.end - x.start, n = dur > max * 1.15 ? Math.ceil(dur / max) : 1; return splitAt(x, n, R); };
+        // (the opening's share of a scene in short shots, the rest of it as usual)
+        const fast = Math.min(R.openShot, R.maxClip), turn = s.start < R.open - R.minShot && s.end > R.open + R.minShot ? R.open : s.start < R.open - R.minShot ? s.end : s.start;
+        const cuts = [s.start, ...(turn > s.start ? parts({ ...s, end: turn }, fast) : []), ...(turn > s.start && turn < s.end ? [turn] : []), ...(turn < s.end ? parts({ ...s, start: turn }, R.maxClip) : []), s.end];
+        for (let k = 0; k + 1 < cuts.length; k++) slots.push({ scene: i, start: cuts[k], end: cuts[k + 1], key: !!s.key });
     });
     const used = [];                // chosen assets, with the slot each sits in
     const usedIds = new Set();
@@ -70,6 +72,7 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
         let v = c.score;
         if (c.exact && s.subject) v += 1;                       // the thing itself
         if (c.kind === 'video') v += 1;                         // clips before photos
+        if (c.kind === 'video' && slot.start < R.open - 1) v += 1;   // the opening moves
         if (c.kind === 'photo' && stillRun(slot) >= 2) v -= 1.5;   // a third still in a row
         if (c.past) v -= 1;                                     // shown in an earlier film
         if (slot.key && c.score < KEY_OK) v -= 1;

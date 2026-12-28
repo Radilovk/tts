@@ -11,6 +11,7 @@ import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { assetKey } from './edit.mjs';
+import { openingFaults } from './opening.mjs';
 
 const FPS = 25;
 // the bar a film must pass (the critic's scores 0–10): its average, and the share of weak shots (≤ 4)
@@ -90,6 +91,9 @@ export function checkPlan({ plan = null, scenes = null, history = null }) {
         });
         shots.forEach((s) => { if (s.lead && !shots[shots.indexOf(s) - 1]?.beat) err(s.start, 'изплуване без пауза преди него'); });
     }
+
+    // 4b. the first 15 seconds (opening.mjs)
+    if (plan?.sentences && plan.format !== 'short') for (const m of openingFaults({ sentences: plan.sentences, shots, title: plan.package?.titles?.[0]?.main || plan.title })) warn(0, `началото: ${m}`);
 
     // 5. pictures from earlier films: at most ~15 % of the stock shots (the exact thing is exempt)
     if (history?.videos?.length) {

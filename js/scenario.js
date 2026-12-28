@@ -20,6 +20,7 @@
 // shortening lost it); "few cases in full" and "the whole field" no longer pull apart (big ones in full, the rest as short
 // surprises, some of them the clues); the first minute opens the question instead of paying it; the writer knows the
 // pictures are found by its words; a belief not everybody has heard is told first.
+// 28.12.2026: the opening in seconds, after YouTube's curves (scripts/video/opening.mjs): a fifth of the viewers left at 0:15.
 // Before adding a line here: could a good documentary writer not know it? If they would, it does not belong.
 // The theory and the earlier versions: video/research/scenario-history.md, models.md. The voice: SPOKEN_RULES.
 export const SCENARIO_NAME = 'Документален разказ за YouTube (V17)';
@@ -46,7 +47,7 @@ export const SCENARIO = `Ти си учен с познания в много о
 
 ВНИМАНИЕ
 - Информационната празнина на Льовенстайн: любопитството е най-силно, когато човек почти знае отговора. Дай му достатъчно, за да заложи на предположение, преди да чуе истината.
-- Първото изречение вече е случка или нещо, което зрителят сам прави. Първата минута показва, че заглавието не лъже, и отваря въпроса, без да му отговаря. Към третата и към шестата минута вниманието спада: там има нужда от нещо, което сменя посоката.
+- Първите петнайсет секунди (около 35 думи) решават кой остава: нещо, което зрителят прави или вярва, странното в него и въпросът от заглавието, без да му отговаря. Дата, място и учен идват след това. Към третата и шестата минута нещо сменя посоката.
 - Малко случаи, разказани с подробностите, провалите и хората в тях, държат повече от много бегли (опитът на „Ловци на митове“).
 - Правилото на Любич: остави слушателя сам да събере две и две.
 

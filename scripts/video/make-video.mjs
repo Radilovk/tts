@@ -207,6 +207,7 @@ if (opt.topic) {
         // the writer's facts with their sources, its idea, and what the review changed and why
         if (w?.plan) writeFileSync(join(out, 'script-plan.json'), JSON.stringify(w.plan, null, 1));
         saveSources(out);
+        if (!SHORT) for (const m of (await import('./opening.mjs')).openingFaults({ sentences: splitSentences(text.slice(0, 2500), LANG, 450).map((x) => ({ text: x })), title })) log(`Началото: ${m}`);
         log(`Сценарий за одобрение: „${title}“, ${text.length} знака → ${join(out, 'script.txt')}`);
         writeCost(out);
         process.exit(0);
@@ -441,6 +442,7 @@ Rules:
 - "field": the scene's subject area — one of history, biology, medicine, psychology, society, philosophy, math, physics, space.
 - "era": when what is shown happens, if it matters for the picture ("1914-1918", "ancient Greece", "1950s"); "any" when the shot is timeless (a microscope view, a heart beating, a galaxy, a forest). For an era, add the era to the queries ("ww1 …", "1920s …", "vintage …").
 - NEVER GIVE THE STORY AWAY. The picture may not tell the viewer what the narrator has not said yet. Before a question is answered, a myth broken or a twist told, the picture shows only what the viewer already knows or believes: the question itself, the familiar thing, the old belief, the person who does not know yet — never the answer, its substance, its object or its symbol ("what is really on that scale?" → the feet on the scale, never water; "medicine itself fell for it" → an old street, never the doctor or the operation still to come). The answer gets its OWN scene, starting exactly at the sentence that says it: never put the question and its answer in one scene. Read the whole script for this. For every scene give "hold": in a few words what its picture must not show yet, because the narrator reveals it only later ("water, salt"), or null; and "reveal": true when this scene is the one that says such an answer.
+- THE FIRST 15 SECONDS decide who stays. Cut them fast: one sentence or one image a scene. Each shows a person or a thing in MOTION, close, doing exactly what the narrator says (hands, feet, a face, an object being used); never an establishing view, a building, a map, a document or a landscape.
 - Keep a visual thread: a recurring subject looks consistent; avoid faces in close-up unless the text is about a person.
 - Also give "broad": 4 general footage terms for the WHOLE film (era, place, field: "ww1 soldiers", "vintage hospital", "old surgery", "microscope bacteria") — used when a scene finds nothing of its own.
 - "genre", once for the whole film: history | politics | society | philosophy | health | biology | psychology | physics | space | technology | nature. Every scene's "field" and its pictures stay within that genre: a war, an election or a revolution is told with pictures of its time and place, not with laboratories, microscopes or hospitals, unless the sentence itself is plainly about medicine; a health or biology film is not illustrated with battles or politicians.
@@ -545,7 +547,8 @@ const CLIP_OK = 0.2;          // cosine similarity below which a picture is no f
 // may the next scene's picture come early? With the map every answer is marked as a reveal and that alone
 // stops it (nearly every scene has some secret still closed); without it the director's own note does.
 const closed = (s) => (turns.length ? null : s.hold || null);
-const keyMoment = (s) => s.idx < 2 || s.big || s.idx === scenes.length - 1 || sentences.slice(s.from, s.to + 1).some((x) => x.pause);
+const opens = (s) => !SHORT && s.start < 14;     // the first 15 s: short shots, so more pictures (assemble.mjs open)
+const keyMoment = (s) => s.idx < 2 || opens(s) || s.big || s.idx === scenes.length - 1 || sentences.slice(s.from, s.to + 1).some((x) => x.pause);
 
 // CLIP's ordering of a scene's search results, with what a real 40-min test taught it: colourful
 // abstractions, CGI and (in a past era) modern machines step back; archive material steps forward
@@ -807,7 +810,7 @@ async function look(list) {
     // (fewer than two fitting: one fitting picture is shown once, and a second slot or a pause then repeats
     // something like it — the critic's most common complaint)
     const fits = (s) => s.cands.filter((c) => c.score >= OK).length;
-    const again = scenes.filter((s) => best(s) < (keyMoment(s) ? KEY_OK : OK) || fits(s) < 2);
+    const again = scenes.filter((s) => best(s) < (keyMoment(s) ? KEY_OK : OK) || fits(s) < (opens(s) ? 4 : 2));
     await Promise.all([
         pool(again, 8, async (s) => {
             const more = await moreCandidates(s, terms.get(s) || [], new Set(s.cands.map((c) => c.id)));
