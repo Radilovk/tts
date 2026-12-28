@@ -46,8 +46,17 @@ async function upright(dir, plan, from, to, n, log) {
         const part = readdirSync(work).find((f) => /^part-\d+\.mp4$/.test(f));
         if (!part) throw new Error('няма рендирана част');
         const file = join(work, 'piece.mp4');
-        const mixed = existsSync(join(dir, 'mix.m4a'));
-        const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', join(work, part), '-ss', String(a), '-to', String(z), '-i', join(dir, mixed ? 'mix.m4a' : 'voice.wav'),
+        // the film's music comes and goes with the film's chapters: a Short gets its own, the same theme all
+        // the way (from the film, so its credit holds); if that fails, the film's mix as it is
+        let sound = null;
+        if (existsSync(join(dir, 'mix.m4a'))) {
+            const { mixSound, soundEvents } = await import('./sound.mjs');
+            const bed = soundEvents(plan).beds.find((b) => b.from <= a + 1 && b.to > a + 1), cut = join(work, 'cut.wav');
+            spawnSync('ffmpeg', ['-v', 'error', '-y', '-ss', String(a), '-to', String(z), '-i', join(dir, 'voice.wav'), cut]);
+            if (bed && await mixSound(work, { ...p, format: 'short', package: {}, bed: { mood: bed.mood, track: bed.track } }, cut, join(work, 'mix.wav'), { log: () => {} }).catch(() => null)) sound = ['-i', join(work, 'mix.wav')];
+        }
+        const mixed = !!sound || existsSync(join(dir, 'mix.m4a'));
+        const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', join(work, part), ...(sound || ['-ss', String(a), '-to', String(z), '-i', join(dir, mixed ? 'mix.m4a' : 'voice.wav')]),
             // (the film's sound designer's mix when there is one: the music fades out with the Short)
             '-filter_complex', `[1:a]aformat=channel_layouts=mono,afade=t=out:st=${(z - a - (mixed ? 0.8 : 0.05)).toFixed(3)}:d=${mixed ? 0.8 : 0.05},apad=pad_dur=${SHORT_END}[v]`, '-map', '0:v', '-map', '[v]', '-c:v', 'copy', '-c:a', 'pcm_s16le', '-shortest', file]);
         if (r.status) throw new Error(String(r.stderr).slice(0, 200));

@@ -568,7 +568,8 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     }
     const sub = plan.burnSubtitles ? ['-vf', `subtitles=${join(dir, 'captions.srt').replace(/[:\\']/g, '\\$&')}:force_style='FontSize=20,Outline=1,MarginV=40'`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(plan.crf || 21), '-pix_fmt', 'yuv420p'] : ['-c:v', 'copy'];
     await ff(['-f', 'concat', '-safe', '0', '-i', list, '-i', audio, '-map', '0:v', '-map', '1:a', ...sub,
-        '-c:a', 'aac', '-b:a', plan.res === 720 ? '80k' : '128k', '-ac', '1', '-ar', '48000', '-shortest', '-movflags', '+faststart',
+        // (the mix is stereo already: kept as it is; the voice alone stays mono)
+        ...(music ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', plan.res === 720 ? '80k' : '128k', '-ac', '1', '-ar', '48000']), '-shortest', '-movflags', '+faststart',
         '-metadata', `title=${plan.title}`, '-metadata', 'comment=Озвучено с изкуствен интелект, илюстрирано с истински кадри — Разказвач', video]);
     // Dubbed tracks (scripts/video/dub.mjs) stay separate files (dubs/audio-<lang>.m4a) for YouTube Studio
     // ("Languages"): the film itself carries only its main language, because a player picks an audio

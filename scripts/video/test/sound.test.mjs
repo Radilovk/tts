@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fitToVoice, pausesOf, LEAD } from '../fit.mjs';
-import { soundEvents, moods } from '../sound.mjs';
+import { soundEvents, moods, musicCues, BARE } from '../sound.mjs';
 
 test('the edit follows the real voice: freeze on the last word, dip through the silence, picture before the voice', () => {
     const fps = 25;
@@ -48,4 +48,26 @@ test('the sound designer: a bed per chapter by mood, an impact on an accent, a w
     assert.deepEqual(close.whooshes, []);
     // a Short: one tense bed
     assert.equal(soundEvents({ total: 50, format: 'short', shots: [] }, [], 50).beds[0].mood, 'tension');
+});
+
+test('the music comes and goes: in with a chapter, out before the line that matters, never missing for long', () => {
+    const total = 760, chapters = [0, 58, 145, 232, 402, 461, 604, 700].map((t) => ({ t, mood: 'mystery' }));
+    // the voice breathes every 6 s; two accents, each on a line that starts 6 s earlier
+    const gaps = Array.from({ length: 125 }, (_, i) => [i * 6 + 5.5, i * 6 + 6]);
+    const shots = [46.5, 495.2].map((t) => ({ start: t - 5, end: t + 3, frames: 200, beat: { style: 'accent', at: 5 } }));
+    const ev = soundEvents({ total, package: { chapters }, shots }, [], total), cues = musicCues(ev, gaps, total);
+    cues.forEach((c, i) => {
+        assert.ok(c.to - c.from >= 8, `${c.from}–${c.to}`);
+        assert.ok(c.from >= (cues[i - 1]?.to ?? 0), 'never over each other');
+        assert.ok(c.from - (cues[i - 1]?.to ?? 0) <= BARE + 20, `the voice alone ${cues[i - 1]?.to}–${c.from}`);
+    });
+    assert.equal(cues[0].from, 0);
+    assert.equal(cues.at(-1).to, total);
+    for (const t of ev.impacts) assert.ok(!cues.some((c) => c.from < t + 0.5 && c.to > t - 4), `silence before ${t}`);
+    const share = cues.reduce((a, c) => a + c.to - c.from, 0) / total;
+    assert.ok(share > 0.5 && share < 0.75, String(share));
+    // a Short keeps its music, open only for its accent
+    const s = musicCues(soundEvents({ total: 50, format: 'short', shots: [{ start: 20, end: 30, frames: 250, beat: { style: 'accent', at: 6 } }] }, [], 50), [], 50, { short: true });
+    assert.equal(s.length, 2);
+    assert.ok(s[0].from === 0 && s[1].to === 50 && s[1].from - s[0].to < 8);
 });
