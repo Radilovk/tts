@@ -20,7 +20,7 @@ test('a paragraph lost or merged: the text is refused', async () => {
 const dir = new URL('../../../video/scripts/', import.meta.url);
 for (const f of readdirSync(dir).filter((x) => x.endsWith('.json'))) {
     const j = JSON.parse(readFileSync(new URL(f, dir), 'utf8'));
-    if (!j.text_en) continue;
+    if (!j.text_en || !j.text) continue; // (no Bulgarian yet: nothing to compare, and video.yml refuses the request)
     test(`${f}: the two languages line up, no pause is cut`, () => {
         const [bg, en] = [j.text, j.text_en].map((x) => readFileSync(new URL(x, dir), 'utf8'));
         const [a, b] = [parsePauses(bg), parsePauses(en)];

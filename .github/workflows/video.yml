@@ -139,6 +139,7 @@ jobs:
               let own = {};
               if (/^video\/scripts\/[\w.-]+\.json$/.test(e.IN_TEXT.trim())) {
                 const j = JSON.parse(fs.readFileSync(e.IN_TEXT.trim(), "utf8")), file = (x) => fs.readFileSync("video/scripts/" + require("path").basename(x), "utf8");
+                if (!j.text) throw new Error("The script has no Bulgarian text yet.");
                 own = { text: file(j.text), text_main: j.text_en ? file(j.text_en) : "", title_main: j.title_en || "", sources: j.sources ? JSON.parse(file(j.sources)) : [], category: j.category || e.IN_CATEGORY, approved: true };
                 e.IN_TITLE = e.IN_TITLE || j.title;
               }
