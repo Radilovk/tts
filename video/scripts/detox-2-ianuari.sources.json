@@ -1,10 +1,5 @@
 [
  {
-  "title": "Physiological responses to maximal eating in men — Hengist et al. (2020), British Journal of Nutrition",
-  "url": "https://doi.org/10.1017/s0007114520001270",
-  "note": "Study"
- },
- {
   "title": "A Prospective Study of Holiday Weight Gain — Yanovski et al. (2000), New England Journal of Medicine",
   "url": "https://doi.org/10.1056/nejm200003233421206",
   "note": "Study"
@@ -30,43 +25,8 @@
   "note": "Study"
  },
  {
-  "title": "Colonic irrigation and the theory of autointoxication: a triumph of ignorance over science — Ernst (1997), Journal of Clinical Gastroenterology",
-  "url": "https://doi.org/10.1097/00004836-199706000-00002",
-  "note": "Study"
- },
- {
-  "title": "Objective assessment of an ionic footbath (IonCleanse) — Kennedy et al. (2012), Journal of Environmental and Public Health",
-  "url": "https://doi.org/10.1155/2012/258968",
-  "note": "Study"
- },
- {
-  "title": "Can Plasma Exchange Be Used to Lower the Circulating Burden of Microplastics in Human Patients? — Weinstein et al. (2026), Journal of Clinical Apheresis",
-  "url": "https://doi.org/10.1002/jca.70135",
-  "note": "Study"
- },
- {
   "title": "Health benefit of vegetable/fruit juice-based diet: Role of microbiome (2017), Scientific Reports",
   "url": "https://doi.org/10.1038/s41598-017-02200-6",
-  "note": "Study"
- },
- {
-  "title": "Depletion and disruption of dietary fibre — Haber et al. (1977), The Lancet",
-  "url": "https://doi.org/10.1016/s0140-6736(77)90494-9",
-  "note": "Study"
- },
- {
-  "title": "Role of fructose in glycation and cross-linking of proteins (1988), Biochemistry",
-  "url": "https://doi.org/10.1021/bi00406a016",
-  "note": "Study"
- },
- {
-  "title": "Formation of Fructose-Mediated Advanced Glycation End Products (2017), Advances in Nutrition",
-  "url": "https://doi.org/10.3945/an.116.013912",
-  "note": "Study"
- },
- {
-  "title": "Fructose: it's “alcohol without the buzz” — Lustig (2013), Advances in Nutrition",
-  "url": "https://doi.org/10.3945/an.112.002998",
   "note": "Study"
  },
  {
@@ -80,28 +40,8 @@
   "note": "Study"
  },
  {
-  "title": "The global epidemiology of NAFLD and NASH — Younossi et al. (2023), Hepatology",
-  "url": "https://doi.org/10.1097/hep.0000000000000004",
-  "note": "Study"
- },
- {
   "title": "Dietary fat and carbohydrates differentially alter insulin sensitivity during caloric restriction — Kirk et al. (2009), Gastroenterology",
   "url": "https://doi.org/10.1053/j.gastro.2009.01.048",
-  "note": "Study"
- },
- {
-  "title": "Effects of Dietary Fructose Restriction on Liver Fat in Children With Obesity — Schwarz et al. (2017), Gastroenterology",
-  "url": "https://doi.org/10.1053/j.gastro.2017.05.043",
-  "note": "Study"
- },
- {
-  "title": "Intermittent fasting strategies and their effects on body weight: network meta-analysis (2025), BMJ",
-  "url": "https://doi.org/10.1136/bmj-2024-082007",
-  "note": "Study"
- },
- {
-  "title": "Training state and skeletal muscle autophagy in response to 36 h of fasting (2018), Journal of Applied Physiology",
-  "url": "https://doi.org/10.1152/japplphysiol.01146.2017",
   "note": "Study"
  },
  {
@@ -110,8 +50,38 @@
   "note": "Study"
  },
  {
-  "title": "Urinary volume, water and recurrences in idiopathic calcium nephrolithiasis — Borghi et al. (1996), The Journal of Urology",
-  "url": "https://doi.org/10.1016/s0022-5347(01)66321-3",
+  "title": "A critical review of caffeine withdrawal — Juliano & Griffiths (2004), Psychopharmacology",
+  "url": "https://doi.org/10.1007/s00213-004-2000-x",
   "note": "Study"
+ },
+ {
+  "title": "Coffee consumption and the risk of cirrhosis: systematic review with meta-analysis — Kennedy et al. (2016), Alimentary Pharmacology & Therapeutics",
+  "url": "https://doi.org/10.1111/apt.13523",
+  "note": "Study"
+ },
+ {
+  "title": "Olestra increases faecal excretion of 2,3,7,8-TCDD — Geusau et al. (1999), The Lancet",
+  "url": "https://doi.org/10.1016/s0140-6736(99)04271-3",
+  "note": "Study"
+ },
+ {
+  "title": "Severe TCDD intoxication: kinetics and trials to enhance elimination in two patients — Geusau et al. (2002), Archives of Toxicology",
+  "url": "https://doi.org/10.1007/s00204-002-0345-7",
+  "note": "Study"
+ },
+ {
+  "title": "Increased blood levels of persistent organic pollutants after weight loss: a review — Jansen et al. (2017), Journal of Toxicology and Environmental Health B",
+  "url": "https://doi.org/10.1080/10937404.2016.1246391",
+  "note": "Study"
+ },
+ {
+  "title": "Effect of Plasma and Blood Donations on Levels of PFAS in Firefighters in Australia: a randomized clinical trial — Gasiorowski et al. (2022), JAMA Network Open",
+  "url": "https://doi.org/10.1001/jamanetworkopen.2022.6257",
+  "note": "Study"
+ },
+ {
+  "title": "Company verifies first microplastics detox procedure; results vary (2026), E&E News",
+  "url": "https://www.eenews.net/articles/company-verifies-first-microplastics-detox-procedure-results-vary/",
+  "note": "Article"
  }
 ]
