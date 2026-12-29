@@ -32,7 +32,8 @@ export function cutPlan(plan, from, to) {
         // (the film's pause for thought stays with its picture effect: its silence is in the voice)
         const { endFade, ...rest } = s;
         // the largest rendition of a Pixabay clip: its middle is what fills the upright frame
-        rest.assets = (s.assets || []).map((x) => (x.kind === 'video' && /cdn\.pixabay\.com\/video\/.*_(tiny|small|medium)\.mp4$/.test(x.url) ? { ...x, url: x.url.replace(/_(tiny|small|medium)\.mp4$/, '_large.mp4') } : x));
+        rest.assets = (s.assets || []).map((x) => (x.kind === 'diagram' ? { ...x, diagram: { ...x.diagram, t0: x.diagram.t0 - a } } : x.kind === 'video' && /cdn\.pixabay\.com\/video\/.*_(tiny|small|medium)\.mp4$/.test(x.url) ? { ...x, url: x.url.replace(/_(tiny|small|medium)\.mp4$/, '_large.mp4') } : x));
+        if (s.proof) rest.proof = { ...s.proof, at: s.proof.at - a };
         return { ...rest, start, end: next, frames: Math.max(2, fr(next) - fr(start)) };
     });
     out.at(-1).endFade = SHORT_END - 0.2;

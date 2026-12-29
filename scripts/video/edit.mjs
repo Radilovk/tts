@@ -83,6 +83,8 @@ export function noRepeat(shots, { pastKeys = new Set(), share = 0.15 } = {}) {
     let pastLeft = Math.floor(stock * share);
     for (const sh of shots) {
         const card = (a) => a.kind === 'card';
+        // (the film's own diagram is never a repetition, and its footage is only a stand-in)
+        if (sh.assets[0]?.kind === 'diagram') continue;
         // (a shot of the exact thing keeps to its exact pictures: its stock may show a stranger)
         const mine = sh.assets[0]?.exact && !card(sh.assets[0]) ? sh.assets.filter((a) => a.exact) : sh.assets;
         let fresh = mine.filter((a) => card(a) || !seen.has(assetKey(a)));
@@ -105,10 +107,12 @@ export function noRepeat(shots, { pastKeys = new Set(), share = 0.15 } = {}) {
     // after a pause, to the one after it — the pause's shot keeps its end where the voice returns)
     for (let i = shots.length - 1; i >= 0 && shots.length > 1; i--) {
         const sh = shots[i], a = sh.assets[0];
-        if (!a || a.kind === 'card' || shots.findIndex((x) => x !== sh && x.assets[0] && assetKey(x.assets[0]) === assetKey(a)) < 0) continue;
+        if (!a || a.kind === 'card' || a.kind === 'diagram' || shots.findIndex((x) => x !== sh && x.assets[0] && assetKey(x.assets[0]) === assetKey(a)) < 0) continue;
         const prev = shots[i - 1], next = shots[i + 1];
-        if (prev && !prev.beat && !sh.lead) { prev.end = sh.end; if (sh.beat) prev.beat = { ...sh.beat }; }
-        else if (next && !sh.beat && !next.lead) { next.start = sh.start; if (sh.lead) next.lead = sh.lead; next.paraStart ||= sh.paraStart; }
+        // (a diagram keeps its own time: it would stand there, finished)
+        const drawn = (x) => x?.assets[0]?.kind === 'diagram';
+        if (prev && !prev.beat && !sh.lead && !drawn(prev)) { prev.end = sh.end; if (sh.beat) prev.beat = { ...sh.beat }; }
+        else if (next && !sh.beat && !next.lead && !drawn(next)) { next.start = sh.start; if (sh.lead) next.lead = sh.lead; next.paraStart ||= sh.paraStart; }
         else continue;
         shots.splice(i, 1);
     }

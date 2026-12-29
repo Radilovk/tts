@@ -140,7 +140,7 @@ jobs:
               if (/^video\/scripts\/[\w.-]+\.json$/.test(e.IN_TEXT.trim())) {
                 const j = JSON.parse(fs.readFileSync(e.IN_TEXT.trim(), "utf8")), file = (x) => fs.readFileSync("video/scripts/" + require("path").basename(x), "utf8");
                 if (!j.text) throw new Error("The script has no Bulgarian text yet.");
-                own = { text: file(j.text), text_main: j.text_en ? file(j.text_en) : "", title_main: j.title_en || "", sources: j.sources ? JSON.parse(file(j.sources)) : [], category: j.category || e.IN_CATEGORY, approved: true };
+                own = { text: file(j.text), text_main: j.text_en ? file(j.text_en) : "", title_main: j.title_en || "", sources: j.sources ? JSON.parse(file(j.sources)) : [], ...(j.visuals ? { visuals: JSON.parse(file(j.visuals)) } : {}), category: j.category || e.IN_CATEGORY, approved: true };
                 e.IN_TITLE = e.IN_TITLE || j.title;
               }
               fs.writeFileSync("req/manual.json", JSON.stringify({ topic: e.IN_TOPIC, text: e.IN_TEXT, title: e.IN_TITLE,
@@ -264,6 +264,8 @@ jobs:
             if (r.text_main && main === "en") { fs.writeFileSync("req/main.txt", r.text_main); a.push("--main-text", "req/main.txt", ...(r.title_main ? ["--main-title", r.title_main] : [])); }
             // the sources of an approved script (found when it was written)
             if (Array.isArray(r.sources) && r.sources.length) { fs.writeFileSync("req/sources.json", JSON.stringify(r.sources)); a.push("--sources", "req/sources.json"); }
+            // the diagrams drawn for an approved script (diagrams.mjs); without them the model plans its own
+            if (r.visuals && main === "en") { fs.writeFileSync("req/visuals.json", JSON.stringify(r.visuals)); a.push("--visuals", "req/visuals.json"); }
             // the owner own clips and photos (links, or files uploaded from the app): scripts/video/media.mjs
             if (Array.isArray(r.media) && r.media.length) { fs.writeFileSync("req/media.json", JSON.stringify(r.media)); a.push("--media", "req/media.json"); }
             // an approved script is used exactly as approved (no second edit)

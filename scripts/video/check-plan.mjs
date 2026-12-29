@@ -49,7 +49,8 @@ export function checkPlan({ plan = null, scenes = null, history = null }) {
         if (!a || a.kind === 'card') return;
         const k = assetKey(a);
         if (!k) return;
-        if (at.has(k)) {
+        // (the same shot going on after the film's own diagram is no repetition: diagrams.mjs)
+        if (at.has(k) && !(i - at.get(k) > 1 && shots.slice(at.get(k) + 1, i).every((x) => first(x)?.kind === 'diagram'))) {
             const j = at.get(k);
             err(s.start, `${a.exact ? 'същата точна снимка' : 'повторен кадър'} (и в ${mmss(shots[j].start)}): ${k}`);
         }
@@ -62,7 +63,7 @@ export function checkPlan({ plan = null, scenes = null, history = null }) {
         shots.forEach((s, i) => {
             if (!(s.frames >= 2)) err(s.start, `кадър ${i + 1}: ${s.frames} кадъра`);
             if (s.frames / FPS < 1.2 && !(i > 0 && shots[i - 1].beat)) warn(s.start, `кадър ${i + 1} е само ${(s.frames / FPS).toFixed(1)} с`);
-            if (s.frames / FPS > 16) warn(s.start, `кадър ${i + 1} е ${(s.frames / FPS).toFixed(0)} с`);
+            if (s.frames / FPS > 16 && first(s)?.kind !== 'diagram') warn(s.start, `кадър ${i + 1} е ${(s.frames / FPS).toFixed(0)} с`);
             if (i && s.start + 0.05 < shots[i - 1].start) err(s.start, `кадър ${i + 1} започва преди предишния`);
             acc += s.frames || 0;
             if (!(s.assets || []).some((a) => a.url)) err(s.start, `кадър ${i + 1} без нито една картина`);

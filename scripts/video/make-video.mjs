@@ -144,13 +144,15 @@ const freeFirst = [KEY];      // (the paid key only — see the 402 check above)
 // Health topics (anti-aging, nutrition): the channel takes outdated health models apart, whoever
 // endorsed them (the owner's stance) — by stronger, newer evidence, named with its kind; it never gives
 // medical advice. (YouTube's medical misinformation policy, support.google.com/youtube/answer/13813322,
-// removes some contradictions of health authorities — the owner knows and decides.)
+// removes some contradictions of health authorities — the owner knows and decides.) Since July 2026 YouTube also does not
+// pay a channel whose AI voice "presents itself as a human expert" on health (answer/1311392): hence the third line.
 const CATEGORY = String(opt.category || '').toLowerCase();
 const HEALTH_RULES = `
 
 ЗДРАВНА ТЕМА:
 - Каквото е видяно само при животни, в клетки или при шепа хора, не звучи като доказано за всички.
-- Нищо не „лекува“ и не „гарантира“; без препоръки за лечение, дозировки и спиране на лекарства. Където е уместно — „обсъдете с лекар“.`;
+- Нищо не „лекува“ и не „гарантира“; без препоръки за лечение, дозировки и спиране на лекарства. Където е уместно — „обсъдете с лекар“.
+- Разказвачът не се представя за лекар, учен или пациент и не говори от свое име за практика и пациенти.`;
 // The channel's signature (video/channel.md, with the author's manifesto when written): every
 // script takes an oversimplified idea apart and shows the fuller truth — for every topic except
 // Bulgarian politics, which keeps the plain scenario
@@ -207,8 +209,8 @@ if (opt.topic) {
         // the writer's facts with their sources, its idea, and what the review changed and why
         if (w?.plan) writeFileSync(join(out, 'script-plan.json'), JSON.stringify(w.plan, null, 1));
         saveSources(out);
-        if (!SHORT) for (const m of (await import('./opening.mjs')).narrationFaults(splitSentences(text, LANG, 450))) log(`Разказът: ${m}`);
-        if (!SHORT) for (const m of (await import('./opening.mjs')).openingFaults({ sentences: splitSentences(text.slice(0, 2500), LANG, 450).map((x) => ({ text: x })), title })) log(`Началото: ${m}`);
+        if (!SHORT) for (const m of (await import('./opening.mjs')).narrationFaults(splitSentences(text, 'bg', 450))) log(`Разказът: ${m}`);
+        if (!SHORT) for (const m of (await import('./opening.mjs')).openingFaults({ sentences: splitSentences(text.slice(0, 2500), 'bg', 450).map((x) => ({ text: x })), title })) log(`Началото: ${m}`);
         log(`Сценарий за одобрение: „${title}“, ${text.length} знака → ${join(out, 'script.txt')}`);
         writeCost(out);
         process.exit(0);
@@ -865,6 +867,24 @@ const shots = built.shots.map((p) => {
     log(`Подреждане: ${shots.length} кадъра (${shots.length - photos} клипа, ${photos} снимки, ${Math.round((photos / shots.length) * 100)} %), точни ${shots.filter((sh) => sh.assets[0].exact).length}, със скромна оценка 5: ${built.log.weak}, от съседна сцена: ${built.log.borrowed || 0}, слети празни места: ${built.log.merged}${mine.length ? `, свои кадри: ${built.log.mine} от ${mine.length}${built.log.mineLeft.length ? ` (без място: ${built.log.mineLeft.map((id) => `№${id.replace('mine-', '')} — най-добра оценка ${Math.max(0, ...scenes.flatMap((x) => x.cands.filter((c) => c.id === id).map((c) => c.score ?? 0)))}`).join(', ')})` : ''}` : ''}`);
 }
 
+// ---------- 5b. THE FILM'S OWN DIAGRAMS and the names of its sources (diagrams.mjs) ----------
+// Where no camera could show it: the film draws it. The footage found for that time stays as the stand-in.
+if (!SHORT && opt.visuals !== 'off') {
+    const D = await import('./diagrams.mjs');
+    const list = sentences.map((x, i) => ({ text: x.text, start: x.start, end: sentEnd(i), pause: x.pause || 0, paraStart: !!x.paraStart }));
+    const own = opt.visuals ? JSON.parse(readFileSync(opt.visuals, 'utf8')) : await D.planVisuals({ sentences: list, title, sources, ask, log });
+    await D.locate(own.diagrams || [], { log });
+    const ready = [];
+    for (const d of own.diagrams || []) {
+        const r = D.timed(d, list);
+        if (r.error) log(`  схема (${d.kind}, „${String(d.from).slice(0, 40)}“): отпада — ${r.error}`); else ready.push(r);
+    }
+    const n = D.placeDiagrams(shots, ready, list);
+    for (const x of ready) if (!x.placed) log(`  схема (${x.spec.kind}): отпада — ${x.error || 'няма място'}`);
+    const p = D.placeProofs(shots, D.proofsAt(own.proofs, sources, list));
+    log(`Собствени схеми: ${n} от ${(own.diagrams || []).length} (${ready.filter((x) => x.placed).map((x) => x.spec.kind).join(', ') || '—'}); източници на екрана: ${p}`);
+}
+
 // The pauses for thought: a cut exactly where the voice comes back (render.mjs beatFilter). A pause
 // freezes only a picture worthy of it — the exact thing, or one scored ≥ KEY_OK for its line;
 // otherwise the voice's silence passes over the moving picture.
@@ -971,7 +991,7 @@ await mend();
 
 // this film's stock pictures join the history (not for a footage check: nothing is published)
 if (HISTORY_FILE && opt.stage !== 'footage') {
-    const keys = [...new Set(shots.flatMap((sh) => sh.assets.slice(0, 1)).filter((a) => !a.exact).map(assetKey).filter(Boolean))];
+    const keys = [...new Set(shots.flatMap((sh) => sh.assets.slice(0, 1)).filter((a) => !a.exact && a.kind !== 'diagram').map(assetKey).filter(Boolean))];
     const videos = [...(historyData.videos || []).filter((v) => v.title !== title), {     // a re-planned film replaces its own entry
          date: new Date().toISOString().slice(0, 10), title, keys }].slice(-40);
     try { mkdirSync(resolve(HISTORY_FILE, '..'), { recursive: true }); writeFileSync(HISTORY_FILE, JSON.stringify({ videos })); log(`История на кадрите: ${keys.length} кадъра записани (${videos.length} видеа)`); } catch (e) { log(`История на кадрите: ${e.message}`); }
@@ -985,7 +1005,7 @@ if (shots.length && !shots[shots.length - 1].beat) shots[shots.length - 1].endFa
 // a short dip through black where a new paragraph begins
 shots.forEach((s, i) => { s.dipIn = i > 0 && s.paraStart && !s.lead && !shots[i - 1].beat; if (i > 0 && s.dipIn) shots[i - 1].dipOut = true; });
 // a shot as the plan (and the rule check, check-plan.mjs) has it
-const planShot = (s, keep) => ({ start: s.start, end: s.end, frames: s.frames, dipIn: !!s.dipIn, dipOut: !!s.dipOut, visual: s.visual, label: s.label || null, ...(s.main ? { main: true } : {}),
+const planShot = (s, keep) => ({ start: s.start, end: s.end, frames: s.frames, dipIn: !!s.dipIn, dipOut: !!s.dipOut, visual: s.visual, label: s.label || null, ...(s.main ? { main: true } : {}), ...(s.proof ? { proof: s.proof } : {}),
     ...(Number.isFinite(s.critic) ? { critic: s.critic } : {}),
     ...(s.endFade ? { endFade: Math.round(s.endFade * 100) / 100 } : {}),
     ...(s.beat ? { beat: { style: s.beat.style, at: Math.round((s.beat.stop - s.start) * 100) / 100, text: s.beat.text } } : {}), ...(s.lead ? { lead: Math.round(s.lead * 100) / 100 } : {}),
@@ -1005,7 +1025,7 @@ if (FOOTAGE_ONLY) {
         const a = sh.assets[0];
         const f = join(dir, `f-${String(k++).padStart(4, '0')}.jpg`);
         const t = a?.thumb ? await thumbOf(a.thumb) : null;
-        const tag = `${Math.floor(sh.start / 60)}:${String(Math.floor(sh.start % 60)).padStart(2, '0')}${sh.label ? ` ${sh.label.name}` : ''}${a?.exact ? ' ✓' : ''}${a?.kind === 'card' ? ' [карта]' : ''}`;
+        const tag = `${Math.floor(sh.start / 60)}:${String(Math.floor(sh.start % 60)).padStart(2, '0')}${sh.label ? ` ${sh.label.name}` : ''}${a?.exact ? ' ✓' : ''}${a?.kind === 'card' ? ' [карта]' : a?.kind === 'diagram' ? ` [схема ${a.diagram.kind}]` : ''}`;
         const src = join(dir, 'src');
         if (t) writeFileSync(src, Buffer.from(t.data, 'base64'));
         const input = t ? ['-i', src] : ['-f', 'lavfi', '-i', 'color=c=0x14171c:s=384x216'];
@@ -1061,7 +1081,7 @@ if (pack) {
     }, { generate, parseJson, apiKey: KEY, log, codes });
 }
 // (thumb: the picture the Eye approved — the render takes the part of a clip that looks like it)
-const keep = (a) => ({ kind: a.kind, url: a.url, ...(a.kind === 'video' && /^https?:/.test(a.thumb || '') ? { thumb: a.thumb } : {}), duration: a.duration || 0, source: a.source, page: a.page, author: a.author, license: a.license, score: a.score, why: a.why, ok: !!a.ok, exact: !!a.exact, ...(a.label ? { label: a.label } : {}) });
+const keep = (a) => ({ kind: a.kind, url: a.url, ...(a.diagram ? { diagram: a.diagram } : {}), ...(a.kind === 'video' && /^https?:/.test(a.thumb || '') ? { thumb: a.thumb } : {}), duration: a.duration || 0, source: a.source, page: a.page, author: a.author, license: a.license, score: a.score, why: a.why, ok: !!a.ok, exact: !!a.exact, ...(a.label ? { label: a.label } : {}) });
 const plan = {
     category: CATEGORY, lang: LANG, source, ...(SHORT ? { format: 'short' } : {}), voice: gemini.voice, style: gemini.style, sources, package: pack,
     sentences: planSentences(), turns,

@@ -38,7 +38,7 @@ const PERSON = /\b(woman|man|girl|boy|person|people|smoking|eating|drinking|face
 // film's biggest question (turns.mjs): the thumbnail opens it.
 export function bestShot(plan) {
     const total = plan.total || plan.shots?.at(-1)?.end || 0;
-    const ok = (plan.shots || []).filter((s) => s.assets?.[0] && s.assets[0].kind !== 'card' && !s.main && s.start > total * 0.05 && s.end < total * 0.95);
+    const ok = (plan.shots || []).filter((s) => s.assets?.[0] && !/^(card|diagram)$/.test(s.assets[0].kind) && !s.main && s.start > total * 0.05 && s.end < total * 0.95);
     const words = subjectWords(plan);
     const rank = (list) => list.map((s) => ({ s, q: s.critic ?? s.assets[0].score ?? 5 }))
         .map((x) => ({ ...x, v: x.q + (x.s.assets[0].exact ? 0.5 : 0) + (PERSON.test(own(x.s)) ? 0.4 : 0) + (x.s.assets[0].kind === 'video' ? 0.2 : 0) }))

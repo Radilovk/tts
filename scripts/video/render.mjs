@@ -72,6 +72,20 @@ const log = (m) => console.log(m);
 const FONT = ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', '/usr/share/fonts/TTF/DejaVuSans.ttf'].find((f) => existsSync(f));
 const FONT_B = ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/TTF/DejaVuSans-Bold.ttf'].find((f) => existsSync(f)) || FONT;
 let labelN = 0;
+// the name of the source, small in the corner, while its fact is said (diagrams.mjs): 5 s at most. Not in an upright
+// Short: its subtitles stand there.
+export function proofFilter(proof, start, d) {
+    if (!proof?.text || !FONT || W < H) return '';
+    const t0 = Math.max(0.3, proof.at - start), t1 = Math.min(d - 0.2, t0 + 5);
+    if (t1 - t0 < 1.4) return '';
+    const dir = join(tmpdir(), `labels-${process.pid}`);
+    mkdirSync(dir, { recursive: true });
+    const f = join(dir, `${labelN++}-proof.txt`);
+    writeFileSync(f, String(proof.text));
+    const esc = (p) => p.replace(/[\\:',;\[\]]/g, '\\$&'), fs = Math.round(H * 0.026);
+    const a = `0.88*if(lt(t,${t0.toFixed(2)}),0,if(lt(t,${(t0 + 0.5).toFixed(2)}),(t-${t0.toFixed(2)})/0.5,if(lt(t,${(t1 - 0.5).toFixed(2)}),1,if(lt(t,${t1.toFixed(2)}),(${t1.toFixed(2)}-t)/0.5,0))))`;
+    return `,drawtext=fontfile=${esc(FONT)}:textfile=${esc(f)}:expansion=none:fontsize=${fs}:x=w-text_w-${Math.round(W * 0.035)}:y=${Math.round(H * 0.925)}:fontcolor=white:alpha='${a}':box=1:boxcolor=black@0.38:boxborderw=${Math.round(fs * 0.5)}:enable='between(t,${t0.toFixed(2)},${t1.toFixed(2)})'`;
+}
 export function labelFilter(label, d, card = false) {
     if (!label?.name || !FONT) return '';
     const t0 = card ? 0.3 : 0.5, t1 = card ? d - 0.2 : Math.min(d - 0.3, 6);
@@ -309,6 +323,17 @@ async function renderCard(shot, out, a = {}) {
         '-vf', `vignette=PI/4,setsar=1${labelFilter(shot.label || a.label, shot.beat ? shot.beat.at : d, true)}${fades}${beatFilter(shot.beat, d)},${NORM}`, ...ENC, out]);
 }
 
+// The film's own diagram (diagrams.mjs): the times in it are the film's, so it starts where the shot starts
+async function renderDrawn(shot, out, a) {
+    const { renderDiagram } = await import('./diagram-render.mjs');
+    const d = shot.frames / FPS, beat = shot.beat && shot.beat.at > 0 && shot.beat.at < d - 0.3 ? shot.beat : null;
+    const end = shot.endFade && !beat ? Math.min(shot.endFade, d) : 0, fo = FO(shot) && !beat ? foOf(FO(shot), d) : null, fi = FI(shot);
+    const fades = `${shot.lead ? `,fade=t=in:st=0:d=${shot.lead.toFixed(3)}` : fi ? `,fade=t=in:st=0:d=${finOf(fi)}` : ''}${end ? `,fade=t=out:st=${(d - end).toFixed(3)}:d=${end.toFixed(3)}` : fo ? `,fade=t=out:st=${fo.st.toFixed(3)}:d=${fo.d}` : ''}`;
+    // (a pause for thought: the drawing stops on the last word, like any picture)
+    await renderDiagram({ ...a.diagram, skip: (shot.start || 0) - a.diagram.t0, ...(beat ? { stopAt: beat.at } : {}) }, out,
+        { frames: shot.frames, fps: FPS, w: W, h: H, enc: ENC, vf: `setsar=1${proofFilter(shot.proof, shot.start || 0, d)}${fades}${beatFilter(beat, d)},${NORM}` });
+}
+
 // A clip in which nothing moves (a sleeper, a static set, archive stills filmed): the share of the part
 // used that ffmpeg finds frozen. The viewer sees a frozen film (28.12.2026: 14 such stretches in one),
 // so such a clip gets a photo's slow push instead of standing still.
@@ -325,9 +350,9 @@ export function stillShare(file, start, len) {
 // this shot rises out of black before the voice comes back after one, and (the film's last shot) the
 // seconds it slowly fades to black after the last word
 async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null, label = null, fx = {}) {
-    const d = frames / FPS;
+    const d = frames / FPS, proof = fx.proof ? proofFilter(fx.proof, fx.start || 0, d) : '';
     const beat = fx.beat && fx.beat.at > 0 && fx.beat.at < d - 0.3 ? fx.beat : null;
-    const lab = labelFilter(label, beat ? beat.at : d);
+    const lab = labelFilter(label, beat ? beat.at : d) + proof;
     const end = fx.end && !beat ? Math.min(fx.end, d) : 0;
     const fo = fadeOut && !beat ? foOf(fadeOut, d) : null;
     const fades = `${fx.lead ? `,fade=t=in:st=0:d=${fx.lead.toFixed(3)}` : fadeIn ? `,fade=t=in:st=0:d=${finOf(fadeIn)}` : ''}${end ? `,fade=t=out:st=${(d - end).toFixed(3)}:d=${end.toFixed(3)}` : fo ? `,fade=t=out:st=${fo.st.toFixed(3)}:d=${fo.d}` : ''}${beatFilter(beat, d)}`;
@@ -346,7 +371,7 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null
                 const len = f / FPS, slot = avail / k;
                 const st = head + j * slot + Math.max(0, (slot - len) / 2);
                 const sub = `${out}.p${j}.mp4`;
-                const fi = (j === 0 && (fadeIn || fx.lead) ? `,fade=t=in:st=0:d=${(fx.lead || finOf(fadeIn)).toFixed(3)}` : '') + (j === 0 ? labelFilter(label, len) : '');
+                const fi = (j === 0 && (fadeIn || fx.lead) ? `,fade=t=in:st=0:d=${(fx.lead || finOf(fadeIn)).toFixed(3)}` : '') + (j === 0 ? labelFilter(label, len) + (fx.proof ? proofFilter(fx.proof, fx.start || 0, len) : '') : '');
                 const fod = fadeOut ? Math.min(len - 0.1, foOf(fadeOut, d).d) : 0;
                 const fo = j === k - 1 && fadeOut ? `,fade=t=out:st=${(len - fod).toFixed(3)}:d=${fod.toFixed(3)}` : '';
                 await ff(['-ss', st.toFixed(3), '-t', (len + 0.5).toFixed(3), '-i', file, '-an',
@@ -443,6 +468,9 @@ export async function renderShard(dir, k, n) {
             if (a.kind === 'card') {
                 try { await renderCard(shot, out, a); files[j] = out; shot.used = a; shot.usedFile = null; break; } catch (e) { log(`  кадър ${shot.index + 1}: ${e.message}`); continue; }
             }
+            if (a.kind === 'diagram') {
+                try { await renderDrawn(shot, out, a); files[j] = out; shot.used = a; shot.usedFile = null; break; } catch (e) { log(`  кадър ${shot.index + 1}: схемата не стана (${e.message}) — кадър вместо нея`); continue; }
+            }
             try {
                 if (!(await download(a, f, shot.frames / FPS))) continue;
                 let at = null;
@@ -460,7 +488,7 @@ export async function renderShard(dir, k, n) {
                 // for "the calories on the label" IS the picture; refusing it held the shot before for 5 s)
                 } else if (!a.exact && (a.score ?? 0) < 7 && hasText(f)) { log(`  отхвърлена снимка (надписи): ${a.page}`); continue; }
                 // (the words name what the planned picture shows: a stand-in picture gets none)
-                await renderShot(a, f, out, shot.frames, shot.index, FI(shot), FO(shot), at, a.exact ? shot.label : null, { beat: shot.beat, lead: shot.lead, end: shot.endFade });
+                await renderShot(a, f, out, shot.frames, shot.index, FI(shot), FO(shot), at, a.exact ? shot.label : null, { beat: shot.beat, lead: shot.lead, end: shot.endFade, proof: shot.proof, start: shot.start });
                 files[j] = out;
                 shot.used = a;
                 shot.usedFile = f;
@@ -479,7 +507,8 @@ export async function renderShard(dir, k, n) {
     const again = async (x, frames, extra = {}) => {
         const sx = { ...shots[x], ...extra, frames };
         if (sx.used.kind === 'card') await renderCard(sx, files[x], sx.used);
-        else await renderShot(sx.used, sx.usedFile, files[x], frames, sx.index, FI(sx), FO(sx), null, sx.used.exact ? sx.label : null, { beat: sx.beat, lead: sx.lead, end: sx.endFade });
+        else if (sx.used.kind === 'diagram') await renderDrawn(sx, files[x], sx.used);
+        else await renderShot(sx.used, sx.usedFile, files[x], frames, sx.index, FI(sx), FO(sx), null, sx.used.exact ? sx.label : null, { beat: sx.beat, lead: sx.lead, end: sx.endFade, proof: sx.proof, start: sx.start });
     };
     for (let j = 0; j < shots.length; j++) {
         if (files[j]) continue;
@@ -504,12 +533,12 @@ export async function renderShard(dir, k, n) {
         if (files[j]) continue;
         const prev = j - 1, next = j + 1;
         try {
-            if (prev >= 0 && files[prev] && files[prev] !== 'merged' && shots[prev].used && (shots[prev].usedFile || shots[prev].used.kind === 'card') && !shots[prev].beat && !sh.lead) {
+            if (prev >= 0 && files[prev] && files[prev] !== 'merged' && shots[prev].used && (shots[prev].usedFile || /^(card|diagram)$/.test(shots[prev].used.kind)) && !shots[prev].beat && !sh.lead) {
                 await again(prev, shots[prev].frames + sh.frames, { beat: sh.beat ? { ...sh.beat, at: sh.beat.at + shots[prev].frames / FPS } : undefined, dipOut: sh.dipOut, fadeOut: sh.fadeOut, fadeOutAt: sh.fadeOutAt != null ? sh.fadeOutAt + shots[prev].frames / FPS : undefined, endFade: sh.endFade });
                 shots[prev].frames += sh.frames; files[j] = 'merged'; log(`  кадър ${sh.index + 1}: предишният продължава`); continue;
             }
-            if (next < shots.length && files[next] && files[next] !== 'merged' && shots[next].used && (shots[next].usedFile || shots[next].used.kind === 'card') && !sh.beat) {
-                await again(next, shots[next].frames + sh.frames, { lead: sh.lead, dipIn: sh.dipIn, fadeIn: sh.fadeIn, beat: shots[next].beat ? { ...shots[next].beat, at: shots[next].beat.at + d } : undefined, label: null });
+            if (next < shots.length && files[next] && files[next] !== 'merged' && shots[next].used && (shots[next].usedFile || /^(card|diagram)$/.test(shots[next].used.kind)) && !sh.beat) {
+                await again(next, shots[next].frames + sh.frames, { start: sh.start, lead: sh.lead, dipIn: sh.dipIn, fadeIn: sh.fadeIn, beat: shots[next].beat ? { ...shots[next].beat, at: shots[next].beat.at + d } : undefined, label: null });
                 shots[next].frames += sh.frames; files[j] = 'merged'; log(`  кадър ${sh.index + 1}: следващият започва по-рано`); continue;
             }
         } catch (e) { log(`  кадър ${sh.index + 1}: ${e.message}`); }
@@ -599,7 +628,7 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     const credits = new Map();
     for (const u of used) {
         const a = u.used;
-        if (a && a.kind !== 'card' && !credits.has(a.page || a.source)) credits.set(a.page || a.source, `${a.source}${a.author ? ` — ${a.author}` : ''}${a.license ? ` (${a.license})` : ''}${a.page ? `: ${a.page}` : ''}`);
+        if (a && !/^(card|diagram)$/.test(a.kind) && !credits.has(a.page || a.source)) credits.set(a.page || a.source, `${a.source}${a.author ? ` — ${a.author}` : ''}${a.license ? ` (${a.license})` : ''}${a.page ? `: ${a.page}` : ''}`);
     }
     if (plan.musicCredit) credits.set('music', plan.musicCredit);
     const creditLines = [...credits.values()].map((c) => `• ${c}`).join('\n');

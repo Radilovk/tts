@@ -13,6 +13,12 @@ export function fakeAnswer({ task, system = '', prompt = '', parts = null }) {
         const list = Array.from({ length: Math.floor(n / 8) }, (_, k) => ({ belief: k * 8, question: k * 8 + 3, answer: k * 8 + 6, was: 'fake belief', secret: 'fake secret', now: 'fake truth', size: k % 3 ? 5 : 9 }));
         return { turns: list, main: list.length - 1 };
     }
+    // the film's own diagrams (diagrams.mjs): one of the simplest, over the sentences at 40 % of the text; one that must be refused
+    if (/motion designer/.test(system)) {
+        const ss = all.split('The narration:\n')[1].split(/(?<=[.!?])\s+/).filter((x) => x.split(' ').length > 6 && !/PAUSE/.test(x));
+        const k = Math.floor(ss.length * 0.4), w = (s, a = 0, n = 5) => s.split(' ').slice(a, a + n).join(' ');
+        return { diagrams: [{ kind: 'zoom', from: w(ss[k]), to: w(ss[k + 1]), levels: [{ icon: 'body' }, { icon: 'liver', cue: w(ss[k + 1]) }] }, { kind: 'share', from: w(ss[2]), to: w(ss[3]), groups: [{ of: 77, lit: 13, cue: w(ss[2]) }] }], proofs: [{ cue: w(ss[k + 6]), source: 1 }] };
+    }
     if (task === 'scenes') {
         const m = all.match(/Sentences (\d+)–(\d+)/);
         const [a, b] = m ? [Number(m[1]), Number(m[2])] : [0, 0];

@@ -4,5 +4,6 @@
  "text": "",
  "text_en": "detox-2-ianuari.en.txt",
  "sources": "detox-2-ianuari.sources.json",
- "category": "health"
+ "category": "health",
+ "visuals": "detox-2-ianuari.visuals.json"
 }

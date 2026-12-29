@@ -1,0 +1,205 @@
+{
+ "diagrams": [
+  {
+   "kind": "flow",
+   "from": "What it sees are thousands",
+   "to": "sends them off through the kidneys",
+   "thing": "molecule",
+   "stations": [
+    {
+     "icon": "stomach"
+    },
+    {
+     "icon": "liver"
+    },
+    {
+     "icon": "heart"
+    }
+   ],
+   "events": [
+    {
+     "cue": "sticks a kind of tag on them",
+     "at": 1,
+     "does": "tag"
+    }
+   ]
+  },
+  {
+   "kind": "flow",
+   "from": "Pepper contains a substance",
+   "to": "went up by two thousand percent",
+   "thing": "molecule",
+   "stations": [
+    {
+     "icon": "stomach"
+    },
+    {
+     "icon": "liver"
+    },
+    {
+     "icon": "heart"
+    }
+   ],
+   "events": [
+    {
+     "cue": "Pepper contains",
+     "at": 1,
+     "does": "tag"
+    },
+    {
+     "cue": "blocks the very enzymes",
+     "at": 1,
+     "does": "off",
+     "with": "peppercorns"
+    },
+    {
+     "cue": "the curcumin in the volunteers' blood",
+     "at": 2,
+     "does": "fill",
+     "show": "+2000 %",
+     "showCue": "two thousand percent"
+    }
+   ]
+  },
+  {
+   "kind": "share",
+   "from": "In a group of ten patients",
+   "to": "one person in eight has",
+   "icon": "user",
+   "groups": [
+    {
+     "of": 10,
+     "lit": 7,
+     "cue": "seven carried"
+    },
+    {
+     "of": 8,
+     "lit": 1,
+     "cue": "one person in eight"
+    }
+   ]
+  },
+  {
+   "kind": "map",
+   "from": "Where the Yangtze River",
+   "to": "weren't even thirty-five",
+   "places": [
+    {
+     "name": "Qidong",
+     "wiki": "Qidong, Jiangsu",
+     "cue": "called Qidong"
+    }
+   ]
+  },
+  {
+   "kind": "flow",
+   "from": "It becomes dangerous when",
+   "to": "the second step comes after the first",
+   "thing": "molecule",
+   "stations": [
+    {
+     "icon": "grains"
+    },
+    {
+     "icon": "liver"
+    },
+    {
+     "icon": "gear"
+    },
+    {
+     "icon": "dna"
+    }
+   ],
+   "events": [
+    {
+     "cue": "make it reactive",
+     "at": 1,
+     "does": "arm"
+    },
+    {
+     "cue": "the tag comes quickly",
+     "at": 2,
+     "does": "tag"
+    },
+    {
+     "cue": "it's late",
+     "at": 2,
+     "does": "off"
+    },
+    {
+     "cue": "the molecule attacks",
+     "at": 3,
+     "does": "hit"
+    }
+   ]
+  },
+  {
+   "kind": "meet",
+   "from": "It keeps two substances",
+   "to": "enzymes that do the second step",
+   "a": "molecule",
+   "b": "molecule",
+   "by": "bug_beetle",
+   "breaks": "when something bites",
+   "burst": "the weapon goes off",
+   "target": "bell",
+   "hit": "the broccoli sets it off",
+   "makes": "shield_check",
+   "madeAt": "starts to build more"
+  }
+ ],
+ "proofs": [
+  {
+   "cue": "around thirty-eight million dollars",
+   "source": 1
+  },
+  {
+   "cue": "one step away from liver failure",
+   "source": 2
+  },
+  {
+   "cue": "the turmeric was really there",
+   "source": 3
+  },
+  {
+   "cue": "only about three percent",
+   "source": 5
+  },
+  {
+   "cue": "found almost nothing",
+   "source": 6
+  },
+  {
+   "cue": "Ninety-nine point nine nine",
+   "source": 7
+  },
+  {
+   "cue": "from seven percent to twenty",
+   "source": 4
+  },
+  {
+   "cue": "eight hundred milligrams",
+   "source": 8
+  },
+  {
+   "cue": "no clear difference",
+   "source": 9
+  },
+  {
+   "cue": "found the most in the ones with milk thistle",
+   "source": 10
+  },
+  {
+   "cue": "about sixty percent more of it",
+   "source": 13
+  },
+  {
+   "cue": "fell by more than half",
+   "source": 11
+  },
+  {
+   "cue": "their blood pressure went down",
+   "source": 17
+  }
+ ]
+}
