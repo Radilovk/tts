@@ -1,77 +1,87 @@
 [
  {
-  "title": "A Prospective Study of Holiday Weight Gain — Yanovski et al. (2000), New England Journal of Medicine",
-  "url": "https://doi.org/10.1056/nejm200003233421206",
+  "title": "Liver Cleansing Imposters: an analysis of popular online liver supplements (2026), The American Journal of Gastroenterology",
+  "url": "https://journals.lww.com/ajg/fulltext/2026/01000/liver_cleansing_imposters__an_analysis_of_popular.26.aspx",
   "note": "Study"
  },
  {
-  "title": "Relation of Constipation to Intestinal Intoxication — Donaldson (1922), JAMA",
-  "url": "https://gwern.net/doc/biology/1922-donaldson.pdf",
+  "title": "A woman hospitalized with liver damage from turmeric supplements (2025), NBC News",
+  "url": "https://www.nbcnews.com/health/health-news/liver-damage-turmeric-supplement-woman-hospitalized-rcna217578",
+  "note": "Article"
+ },
+ {
+  "title": "Liver Injury Associated with Turmeric, a Growing Problem: Ten Cases — Halegoua-DeMarzio et al. (2023), The American Journal of Medicine",
+  "url": "https://doi.org/10.1016/j.amjmed.2022.09.026",
   "note": "Study"
  },
  {
-  "title": "Intestinal autointoxication: a medical leitmotif — Chen & Chen (1989), Journal of Clinical Gastroenterology",
-  "url": "https://doi.org/10.1097/00004836-198908000-00017",
+  "title": "Liver injury from herbals and dietary supplements in the U.S. Drug-Induced Liver Injury Network — Navarro et al. (2014), Hepatology",
+  "url": "https://doi.org/10.1002/hep.27317",
   "note": "Study"
  },
  {
-  "title": "Glycogen storage: illusions of easy weight loss — Kreitzman et al. (1992), American Journal of Clinical Nutrition",
-  "url": "https://doi.org/10.1093/ajcn/56.1.292s",
+  "title": "Curcumin content of turmeric and curry powders — Tayyem et al. (2006), Nutrition and Cancer",
+  "url": "https://doi.org/10.1207/s15327914nc5502_2",
   "note": "Study"
  },
  {
-  "title": "When somebody loses weight, where does the fat go? — Meerman & Brown (2014), BMJ",
-  "url": "https://doi.org/10.1136/bmj.g7257",
+  "title": "Influence of piperine on the pharmacokinetics of curcumin — Shoba et al. (1998), Planta Medica",
+  "url": "https://doi.org/10.1055/s-2006-957450",
   "note": "Study"
  },
  {
-  "title": "Health benefit of vegetable/fruit juice-based diet: Role of microbiome (2017), Scientific Reports",
-  "url": "https://doi.org/10.1038/s41598-017-02200-6",
+  "title": "Dietary pesticides (99.99% all natural) — Ames et al. (1990), PNAS",
+  "url": "https://doi.org/10.1073/pnas.87.19.7777",
   "note": "Study"
  },
  {
-  "title": "Fructose- and sucrose- but not glucose-sweetened beverages promote hepatic de novo lipogenesis (2021), Journal of Hepatology",
-  "url": "https://doi.org/10.1016/j.jhep.2021.02.027",
+  "title": "Scientific opinion on the safety of green tea catechins — EFSA (2018)",
+  "url": "https://doi.org/10.2903/j.efsa.2018.5239",
   "note": "Study"
  },
  {
-  "title": "Dietary fat and carbohydrates differentially alter insulin sensitivity during caloric restriction — Kirk et al. (2009), Gastroenterology",
-  "url": "https://doi.org/10.1053/j.gastro.2009.01.048",
+  "title": "Milk thistle for alcoholic and/or hepatitis B or C virus liver diseases — Cochrane review (2007)",
+  "url": "https://doi.org/10.1002/14651858.CD003620.pub3",
   "note": "Study"
  },
  {
-  "title": "A critical review of caffeine withdrawal — Juliano & Griffiths (2004), Psychopharmacology",
-  "url": "https://doi.org/10.1007/s00213-004-2000-x",
+  "title": "Mycotoxins in Plant-Based Dietary Supplements — Veprikova et al. (2015), Journal of Agricultural and Food Chemistry",
+  "url": "https://doi.org/10.1021/acs.jafc.5b02105",
   "note": "Study"
  },
  {
-  "title": "Olestra increases faecal excretion of 2,3,7,8-TCDD — Geusau et al. (1999), The Lancet",
-  "url": "https://doi.org/10.1016/s0140-6736(99)04271-3",
+  "title": "Reduced aflatoxin exposure presages decline in liver cancer mortality in an endemic region of China — Chen et al. (2013), Cancer Prevention Research",
+  "url": "https://doi.org/10.1158/1940-6207.CAPR-13-0168",
   "note": "Study"
  },
  {
-  "title": "Severe TCDD intoxication: kinetics and trials to enhance elimination in two patients — Geusau et al. (2002), Archives of Toxicology",
-  "url": "https://doi.org/10.1007/s00204-002-0345-7",
+  "title": "Dietary modulation of the biotransformation and genotoxicity of aflatoxin B1 (2012), Toxicology",
+  "url": "https://doi.org/10.1016/j.tox.2012.05.016",
   "note": "Study"
  },
  {
-  "title": "Severe TCDD intoxication: clinical and laboratory effects — Geusau et al. (2001), Environmental Health Perspectives",
-  "url": "https://doi.org/10.1289/ehp.01109865",
+  "title": "Dose-dependent detoxication of the airborne pollutant benzene by broccoli sprout beverage in Qidong — Chen et al. (2019), The American Journal of Clinical Nutrition",
+  "url": "https://doi.org/10.1093/ajcn/nqz122",
   "note": "Study"
  },
  {
-  "title": "Increased blood levels of persistent organic pollutants after weight loss: a review — Jansen et al. (2017), Journal of Toxicology and Environmental Health B",
-  "url": "https://doi.org/10.1080/10937404.2016.1246391",
+  "title": "The glucosinolate-myrosinase system against herbivores and pathogens (2022), International Journal of Molecular Sciences",
+  "url": "https://doi.org/10.3390/ijms23031577",
   "note": "Study"
  },
  {
-  "title": "Effect of Plasma and Blood Donations on Levels of PFAS in Firefighters in Australia: a randomized clinical trial — Gasiorowski et al. (2022), JAMA Network Open",
-  "url": "https://doi.org/10.1001/jamanetworkopen.2022.6257",
+  "title": "Sulfhydryl groups of Keap1 are the sensors regulating induction of phase 2 enzymes — Dinkova-Kostova et al. (2002), PNAS",
+  "url": "https://doi.org/10.1073/pnas.172398899",
   "note": "Study"
  },
  {
-  "title": "Are temporal trends of persistent organochlorine compounds in Swedish breast milk slowing down? — Gyllenhammar et al. (2021), Environmental Research",
-  "url": "https://doi.org/10.1016/j.envres.2021.111117",
+  "title": "Xenohormesis mechanisms underlying effects of dietary phytochemicals (2011), Annals of the New York Academy of Sciences",
+  "url": "https://doi.org/10.1111/j.1749-6632.2011.06097.x",
+  "note": "Study"
+ },
+ {
+  "title": "Short-term abstinence from alcohol and changes in cardiovascular risk factors — Mehta et al. (2018), BMJ Open",
+  "url": "https://doi.org/10.1136/bmjopen-2017-020673",
   "note": "Study"
  }
 ]
