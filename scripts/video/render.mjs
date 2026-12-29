@@ -226,14 +226,23 @@ async function download(a, file, need) {
         return false;
     } finally { done(); }
 }
+// The window of a long film its shot is cut from: { at, len }. An Internet Archive thumbnail names its second
+// (…_000328.jpg) but not exactly (that frame stood at 302: the film showed soldiers where the model had seen farmers),
+// so the window is wide around it and thumbStart (below) finds the very moment the model looked at.
+export function windowOf(a, need) {
+    const m = String(a.thumb || '').match(/archive\.org\/.*_(\d{6})\.jpg$/);
+    const len = Math.min(a.duration, m && need <= 13 ? 70 : Math.min(120, need > 13 ? need * 2.5 : need) + 4);
+    const at = m ? Number(m[1]) - (need > 13 ? len * 0.3 : 40) : a.duration * (need > 13 ? 0.35 : 0.45);
+    return { at: Math.max(0, Math.min(at, a.duration - len)), len };
+}
 async function downloadOnce(a, file, need) {
     // a local file (the render test, scripts/video/test/render-smoke.mjs)
     if (a.url.startsWith('file://')) { copyFileSync(fileURLToPath(a.url), file); if (a.kind === 'video' && !a.duration) a.duration = probeDuration(file); return true; }
     if (a.kind === 'video' && !a.duration) a.duration = Math.round(probeDuration(a.url)) || 0;
     if (a.kind === 'video' && a.duration > 120) {
         // a long shot takes a wider window, so it can be cut from several moments of the film
-        const win = Math.min(120, need > 13 ? need * 2.5 : need) + 4;
-        await ff(['-user_agent', UA, '-ss', (a.duration * (need > 13 ? 0.35 : 0.45)).toFixed(1), '-i', a.url, '-t', win.toFixed(1), '-an',
+        const w = windowOf(a, need);
+        await ff(['-user_agent', UA, '-ss', w.at.toFixed(1), '-i', a.url, '-t', w.len.toFixed(1), '-an',
             '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '18', '-f', 'mp4', file]);
         return statSync(file).size > 10000;
     }
@@ -416,13 +425,20 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null
         // (shown whole when its shape is far from the frame's: upright in a wide film, wide in a Short)
         const fit = shot.exact && w0 && h0 && (W > H ? w0 / h0 < 1.6 : w0 / h0 > 0.75);
         const W2 = W * 2, H2 = H * 2;
-        const base = fit
+        // (a cut-out picture stands on white, as its thumbnail did: its hidden pixels are black and torn)
+        const white = hasAlpha(file) ? 'format=rgba,split[o][w];[w]lutrgb=r=255:g=255:b=255:a=255[w1];[w1][o]overlay,format=rgb24,' : '';
+        const base = white + (fit
             ? `split[a][b];[a]scale=${W2}:${H2}:force_original_aspect_ratio=increase,crop=${W2}:${H2},boxblur=40:3,eq=brightness=-0.18:saturation=0.7[bg];[b]scale=${W2}:${Math.round(H2 * 0.92)}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2`
-            : `scale=${W2}:${H2}:force_original_aspect_ratio=increase,crop=${W2}:${H2}`;
+            : `scale=${W2}:${H2}:force_original_aspect_ratio=increase,crop=${W2}:${H2}`);
         await ff(['-loop', '1', '-i', file, '-frames:v', String(frames),
             '-filter_complex', `${base},zoompan=z='${z}':x='${x}':y='${y}':d=${frames}:s=${W}x${H}:fps=${FPS},setsar=1,${GRADE}${lab}${fades},${NORM}`,
             ...ENC, out]);
     }
+}
+
+function hasAlpha(file) {
+    const r = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=pix_fmt', '-of', 'csv=p=0', file], { encoding: 'utf8' });
+    return /rgba|bgra|argb|abgr|ya8|ya16|yuva|gbrap|pal8/.test(r.stdout || '');
 }
 
 // The shots of part k of n: contiguous, about the same number of frames each

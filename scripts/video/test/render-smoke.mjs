@@ -125,6 +125,15 @@ if (existsSync(video)) {
     const l2 = (t) => Math.round(Number((spawnSync('ffmpeg', ['-hide_banner', '-ss', t.toFixed(2), '-i', v2, '-frames:v', '1', '-vf', 'signalstats,metadata=print', '-f', 'null', '-'], { encoding: 'utf8' }).stderr.match(/YAVG=([\d.]+)/) || [])[1]));
     expect(existsSync(v2) && l2(5) > 40 && l2(7) > 40, `две изгубени картини подред: без черно (${existsSync(v2) ? `${l2(5)}, ${l2(7)}` : 'няма видео'})`);
 }
+// A cut-out picture (a PNG with a transparent ground, black and torn pixels hidden under it) stands on white
+{
+    const O4 = join(OUT, 'alpha');
+    mkdirSync(O4, { recursive: true });
+    ff('-f', 'lavfi', '-i', 'color=black@0:s=1600x900,format=rgba,drawbox=x=600:y=300:w=400:h=300:color=red@1:t=fill:replace=1', '-frames:v', '1', join(O4, 'cut.png'));
+    writeFileSync(join(O4, 'plan.json'), JSON.stringify({ title: 'Изрязана', lang: 'bg', res: 720, crf: 26, total: 2, fit: false, package: null, sources: [], sentences: [], shots: [{ start: 0, end: 2, frames: 50, visual: 'a', dipIn: false, dipOut: false, label: null, assets: [{ kind: 'photo', url: pathToFileURL(join(O4, 'cut.png')).href, page: 'test:cut', source: 'test' }] }] }));
+    const px = spawnSync('ffmpeg', ['-v', 'error', '-ss', '1', '-i', await renderShard(O4, 0, 1), '-frames:v', '1', '-vf', 'crop=80:80:20:20,scale=1:1,format=gray', '-f', 'rawvideo', '-']).stdout[0];
+    expect(px > 200, `изрязана снимка: на бяло, не на черно (${px})`);
+}
 // No neighbour can take over (the one before ends in a pause for thought, the one after has no picture
 // either): the last resort is a still from the nearest shot, never a dark screen.
 {
