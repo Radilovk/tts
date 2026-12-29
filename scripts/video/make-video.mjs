@@ -272,7 +272,8 @@ if (LANG !== 'bg' && opt['main-text']) {
         console.error(`Двата текста не съвпадат: ${paras.length} абзаца и ${pauseAfter.size} паузи на български, ${own.paras.length} и ${own.pauseAfter.size} на основния език.`);
         process.exit(1);
     }
-    source = { lang: 'bg', title, paragraphs: paras };
+    // (no Bulgarian text yet: the English stands for both, and is no Bulgarian original for a later dub)
+    source = paras.join('\n') === own.paras.join('\n') ? null : { lang: 'bg', title, paragraphs: paras };
     paras = own.paras;
     title = opt['main-title'] || title;
     log(`Готов текст на ${LANG_NAME}: ${paras.length} абзаца — без превод`);
