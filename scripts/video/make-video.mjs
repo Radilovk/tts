@@ -207,6 +207,7 @@ if (opt.topic) {
         // the writer's facts with their sources, its idea, and what the review changed and why
         if (w?.plan) writeFileSync(join(out, 'script-plan.json'), JSON.stringify(w.plan, null, 1));
         saveSources(out);
+        if (!SHORT) for (const m of (await import('./opening.mjs')).narrationFaults(splitSentences(text, LANG, 450))) log(`Разказът: ${m}`);
         if (!SHORT) for (const m of (await import('./opening.mjs')).openingFaults({ sentences: splitSentences(text.slice(0, 2500), LANG, 450).map((x) => ({ text: x })), title })) log(`Началото: ${m}`);
         log(`Сценарий за одобрение: „${title}“, ${text.length} знака → ${join(out, 'script.txt')}`);
         writeCost(out);

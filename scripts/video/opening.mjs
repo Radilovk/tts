@@ -10,6 +10,20 @@ const STOP = new Set('what when where which that this with from your you the and
 const stem = (w) => w.toLowerCase().slice(0, 5);
 const words = (t) => String(t || '').toLowerCase().match(/\p{L}{4,}/gu) || [];
 
+// The whole text, for free (the owner on the detox script, 29.12.2026): study after study told as a reference, and
+// chopped sentences (that draft: 9 words on average, eight studies cited in passing). Counted, not understood: a warning.
+const STUDY = /(?<!\p{L})(researchers|scientists|doctors|a team|(?:in|after) (?:one|a|another) (?:study|trial|experiment)|\p{L}+ studies|one trial|a study|учени(?:те)?|изследовател(?:и|ите)|лекари(?:те)?|екип|(?:в|според) (?:едно |друго )?(?:изследване|проучване|изпитване|опит)|\p{L}+ (?:изследвания|проучвания))(?!\p{L})/iu;
+const COUNTED = /(?<!\p{L})(people|men|women|participants|volunteers|patients|души|мъже|жени|участници|доброволци|пациенти|хиляди|put|asked|gave|took|weighed|found|showed|взеха|дадоха|помолиха|попитаха|претеглиха|откриха|показа|установиха)(?!\p{L})/iu;
+export function narrationFaults(sentences) {
+    const text = sentences.map((x) => x.text ?? x).filter((x) => /\p{L}/u.test(x)), out = [];
+    if (text.length < 40) return out;
+    const cited = text.map((x, i) => (STUDY.test(x) && COUNTED.test(x) ? i : -1)).filter((i) => i >= 0);
+    if (cited.length > 4) out.push(`${cited.length} изследвания, споменати като справка: „${cited.slice(0, 3).map((i) => text[i].slice(0, 45)).join('…“, „')}…“`);
+    const words = text.reduce((n, x) => n + x.split(/\s+/).length, 0) / text.length;
+    if (words < 10) out.push(`накъсано: средно ${words.toFixed(1)} думи в изречение`);
+    return out;
+}
+
 // sentences: [{ text, start? }]; shots: the plan's, or none → what loses the viewer, in words
 export function openingFaults({ sentences = [], shots = [], title = '' }) {
     const out = [];
