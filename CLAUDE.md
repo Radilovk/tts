@@ -15,5 +15,8 @@
 - **A script you write is written in English** (the owner, 28.12.2026); that is the original the film speaks. Its Bulgarian is made by
   the Google model from the English — said anew, not translated word for word ("a head stuffed with cotton" is an English idiom and
   a wrong picture in Bulgarian): `scripts/video/polish.mjs`, a paid run of a few cents, or by the owner.
+- **Every script first finds today's belief** (the owner, 29.12.2026): what most people do, believe and pay for now, what marketing, services
+  and business promise them (looked up, not from memory), and refutes that, in its strongest form, where it is simplified or harmful;
+  never a straw man, a fashion of years ago or a settled principle. The viewer is not given an action most people do not do.
 - No workflow may start a paid run on push or on a timer (the night studio is the owner's own, paid by
   each book's key).
