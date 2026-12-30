@@ -1,71 +1,80 @@
 <!doctype html><meta charset=utf-8><style>body{margin:0;background:#000}@font-face{font-family:O;font-weight:600;src:url(outfit-latin-600-normal.woff2)}</style><script>
-const W=1920,H=1080,D=5.0,HIT=2.5;
+const W=1920,H=1080,D=7.0,HIT=4.5;
 const VS=`attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}`;
-const FS=`precision highp float;uniform vec2 R;uniform float T0,T1,Q0,Q1,burst,lit;uniform sampler2D A;
+const FS=`precision highp float;uniform vec2 R;uniform vec4 A0,A1;uniform vec2 L;uniform float burst,lit,pull,web1;uniform sampler2D A,Z;
 #define TAU 6.2831853
-const float LG=1.02;const float N=11.;
+const float LG=1.02;const float N=8.;const float K1=.62,K2=.13;const float K0=1.;
 float h(float n){return fract(sin(n*127.1)*43758.5453);}vec2 h2(vec2 p){return fract(sin(vec2(dot(p,vec2(127.1,311.7)),dot(p,vec2(269.5,183.3))))*43758.5453);}
 float vor(vec2 x){vec2 n=floor(x),f=fract(x);float a=8.,b=8.;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec2 g=vec2(float(i),float(j));vec2 o=h2(n+g);float d=length(g+o-f);if(d<a){b=a;a=d;}else if(d<b)b=d;}return b-a;}
-vec3 sc(vec2 p,float z,float rot){
- float r=length(p),th=atan(p.y,p.x)+rot;float U=log(max(r,1e-5))/LG-z;
- float a=U-th/TAU,ai=floor(a),af=a-ai;float Ph=th+TAU*ai;
- float c=N*Ph/TAU+1.15*af*af+.25*af;float ci=floor(c),cf=c-ci;
- vec3 gold=vec3(1.,.56,.13),teal=vec3(.18,.80,.84);float mixer=smoothstep(-.35,.35,sin(Ph*.5+1.2));vec3 col=mix(gold,teal,mixer);
- vec2 q=vec2((cf-.5)*1.15,(af-.52));float ro=length(q*vec2(1.62,1.86));
- float dArm=min(af,1.-af),dSep=min(cf,1.-cf);
+float cur(float x){return K1*x*x+K2*x;}
+// scr: the screen point; C: where the camera looks (in units of its own height), lnS: how near it is, q: its roll
+vec4 sc(vec2 scr,vec2 C,float lnS,float q){
+ float cq=cos(q),sq=sin(q);vec2 w=vec2(scr.x*cq-scr.y*sq,scr.x*sq+scr.y*cq)+C;vec2 p=vec2(-w.x,w.y);
+ float r=length(p),th=atan(p.y,p.x);float U=(log(max(r,1e-6))+lnS)/LG;
+ float a=U-th/TAU,ai=floor(a),af=a-ai;float Ph=th+TAU*ai;float c=N*Ph/TAU+cur(af);float ci=floor(c),cf=c-ci;
+ vec3 gold=vec3(1.,.56,.13),teal=vec3(.18,.80,.84);vec3 col=mix(gold,teal,smoothstep(-.35,.35,sin(Ph*.5+2.2)));
+ vec2 bq=vec2((cf-.5)*1.10,(af-.5));vec2 bz=pow(abs(bq)*vec2(1.80,1.98),vec2(2.7));float ro=pow(bz.x+bz.y,1./2.7);
+ float dArm=min(af,1.-af);
+ float inside=1.-smoothstep(.90,.955,ro);float edge=exp(-pow((ro-.955)/.022,2.));float glow=smoothstep(.55,.955,ro)*step(ro,.955);
+ float me=1.-step(.5,abs(ci-K0));float has=max(me,step(.5,mod(ci+1.,5.)));float id=mod(ci*3.+3.,16.);
+ // where this chamber's middle is, seen from here; its picture lies flat and upright on the screen
+ float Pc=(ci+.5-cur(.5))*TAU/N;float rc=exp(LG*(.5+Pc/TAU)-lnS);vec2 pc=rc*vec2(cos(Pc),sin(Pc));vec2 d=w-vec2(-pc.x,pc.y);d=vec2(d.x*cq+d.y*sq,-d.x*sq+d.y*cq);
+ vec2 uv=clamp(vec2(d.x,-d.y)/(1.16*rc)+.5,.006,.994);vec2 at=(vec2(mod(id,4.),floor(id/4.))+uv)/4.;
+ vec3 im=texture2D(A,at).rgb;im=im*(.62+.55*im)*1.12;im*=1.-me;
  float web=vor(vec2(c*2.3,af*3.6)+ci*3.7);float fil=smoothstep(.075,.0,web);float fine=smoothstep(.05,.0,vor(vec2(c*6.1,af*9.3)+ci*1.3));
- float inside=1.-smoothstep(.86,.97,ro);float edge=exp(-pow((ro-.97)/.030,2.));float glow=smoothstep(.45,.97,ro)*step(ro,.97);
- float has=step(.52,h(ci*1.7+9.));float id=mod(ci*4.,9.);
- // the picture lies undistorted (log-polar is conformal) and upright on the screen
- float Pc=(ci+.5-(1.15*.2704+.25*.52))*TAU/N,dT=Ph-Pc,dL=(af-.52+dT/TAU)*LG;float an=Pc-rot-TAU*.25;
- vec2 e=vec2(-dT,dL);e=vec2(e.x*cos(an)-e.y*sin(an),e.x*sin(an)+e.y*cos(an));
- vec2 uv=clamp(vec2(-e.x,-e.y)/.98+.5,.012,.988);vec2 at=(vec2(mod(id,3.),floor(id/3.))+uv)/3.;
- vec3 im=texture2D(A,at).rgb;im=mix(im,vec3(dot(im,vec3(.3,.55,.15)))*(col+.25),.22);im*=im*.55+.55;
  vec3 o=vec3(.004,.008,.012);
- o+=im*has*inside*(1.-.55*glow)*1.25;
+ o+=im*has*inside*(1.-.45*glow);
  o+=(col*.16*glow+col*.035)*inside*(1.-has*.6);
- o+=mix(gold,col,.25)*(fil*.55+fine*.10)*inside*(1.-has*.85);
+ o+=mix(gold,col,.25)*(fil*.55+fine*.10)*inside*(1.-has*.97);
  o+=(col+.12)*edge*.95;
  float gap=(1.-inside);o+=col*gap*(.10+.35*exp(-dArm*9.)+.22*fine);
- o+=(col*.55+.55)*(.0042/(dArm+.0030))*.62;o+=col*exp(-dArm*16.)*.34;
- vec2 s=vec2(c*9.,af*12.);vec2 si=floor(s),sf=fract(s)-.5;float sp=step(.88,h(dot(si,vec2(1.,57.))));o+=mix(gold,vec3(1.),.35)*sp*.006/(dot(sf,sf)+.006)*(1.-has*.7);
- o*=1.-.45*smoothstep(.7,1.5,r);
- o+=vec3(1.,.66,.26)*(.0022/(r*r+.0022))*1.5+vec3(1.,.55,.15)*exp(-r*7.)*.35;
- return o;}
-void main(){vec2 p=(gl_FragCoord.xy-.5*R)/R.y*2.;p.x=-p.x;vec3 o=vec3(0.);float j=fract(sin(dot(gl_FragCoord.xy,vec2(12.9,78.2)))*43758.5);
- for(int i=0;i<6;i++){float k=(float(i)+j)/6.;float z=mix(T0,T1,k),q=mix(Q0,Q1,k);o+=sc(p,z,q);}o/=6.;
- float r=length(p);o*=lit;o+=vec3(1.,.80,.50)*burst*(.10+1.15*exp(-r*2.1));
- o=o/(1.+.45*o)*1.25;o=pow(max(o,0.),vec3(1.06));gl_FragColor=vec4(o,1.);}`;
+ o+=(col*.55+.55)*(.0042/(dArm+.0030))*.62;o+=col*exp(-dArm*16.)*.30;
+ vec2 s=vec2(c*9.,af*12.);vec2 si=floor(s),sf=fract(s)-.5;float sp=step(.88,h(dot(si,vec2(1.,57.))));o+=mix(gold,vec3(1.),.35)*sp*.006/(dot(sf,sf)+.006)*(1.-has*.9);
+ float rs=length(w);
+ o+=(vec3(1.,.66,.26)*(.0022/(rs*rs+.0022))*1.5+vec3(1.,.55,.15)*exp(-rs*7.)*.35);
+ o=o/(1.+.45*o)*1.25;o=pow(max(o,0.),vec3(1.06));
+ // the film's own last picture, exactly as it was on the screen, in the chamber the camera comes out of
+ vec2 fv=d/rc/(2.*SFIT*(1.+.95*web1))*vec2(1./1.77778,1.)+.5;fv=1.-abs(1.-mod(fv,2.));
+ vec3 fz=texture2D(Z,fv).rgb;o=mix(o,mix(fz,o,glow*.55*web1),me*inside);
+ return vec4(o,1.);}
+void main(){vec2 p=(gl_FragCoord.xy-.5*R)/R.y*2.;vec3 o=vec3(0.);float j=fract(sin(dot(gl_FragCoord.xy,vec2(12.9,78.2)))*43758.5);
+ for(int i=0;i<5;i++){float k=(float(i)+j)/5.;vec4 a=mix(A0,A1,k);o+=sc(p,a.xy,a.z,a.w).rgb;}o/=5.;
+ float r=length(p);o*=1.-.40*smoothstep(1.,2.1,r)*web1;o*=lit;vec3 b=vec3(1.,.80,.50)*burst*(.10+1.15*exp(-r*2.1));o=1.-(1.-min(o,1.))*exp(-b*1.3);
+ gl_FragColor=vec4(o,1.);}`.replaceAll('SFIT','.185');
 const cv=document.createElement('canvas');cv.width=W;cv.height=H;const g=cv.getContext('2d');
 const gc=document.createElement('canvas');gc.width=W;gc.height=H;const gl=gc.getContext('webgl',{preserveDrawingBuffer:true});
 const sm=document.createElement('canvas');sm.width=W/4;sm.height=H/4;const sg=sm.getContext('2d');
-let U={},emb,ok;
+let U={},emb,nextI;
 const cl=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),es=x=>{x=cl(x);return x*x*(3-2*x)},eo=(x,n=3)=>1-(1-cl(x))**n;
 const img=s=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.src=s});
-// how deep the camera is at t: from rest, faster and faster, braked into the hit
-const V=t=>{if(t<0)return 0;const a=Math.min(t,HIT-.35);let z=.35*a+.40*a**2.6;const v=.35+.40*2.6*a**1.6;if(t>HIT-.35){const u=cl((t-HIT+.35)/.5);z+=v*.5*(u-u*u/2)}return z};
+// the camera: out of the film's last picture (a chamber of the spiral), a quiet look at the whole, then in, faster and faster
+const LG=1.02,NN=8,PC=(1+.5-(.62*.25+.13*.5))*2*Math.PI/NN,RC=Math.exp(LG*(.5+PC/2/Math.PI)),PX=-RC*Math.cos(PC),PY=RC*Math.sin(PC),S0=.185*RC,S1=1.42*RC,OUT=2.1,IN=2.35;
+const V=a=>a<=0?0:.05*a+.24*a**3.1;
+const cam=t=>{const u=cl(t/OUT),e=u*u*u*(u*(u*6-15)+10);const s=S0*(S1/S0)**(1-(1-e)**1.25);const g=(s-S0)/(S1-S0);let l=Math.log(s);
+ const a=Math.min(t,HIT-.3)-IN;let z=V(a);if(t>HIT-.3){const v=.05+.24*3.1*(HIT-.3-IN)**2.1,k=cl((t-HIT+.3)/.45);z+=v*.45*(k-k*k/2)}
+ l-=LG*z;const S=Math.exp(l);return[PX*(1-g)/S,PY*(1-g)/S,l,-.10*es(t/OUT)*1-.05*Math.max(0,t-1)-.24*z]};
 window.init=async()=>{
- const at=document.createElement('canvas');at.width=at.height=2048;const a=at.getContext('2d'),c=2048/3;
- const crop=[[.5,.5,.97],[.5,.5,.85],[.52,.55,.62],[.4,.5,.55],[.5,.55,.8],[.47,.27,.42],[.46,.40,.50],[.52,.26,.50],[.36,.45,.80]];
- for(let i=0;i<9;i++){const m=await img(`0${i+1}.jpg`),[fx,fy,k]=crop[i],s=Math.min(m.width,m.height)*k;const x=cl(m.width*fx-s/2,0,m.width-s),y=cl(m.height*fy-s/2,0,m.height-s);a.drawImage(m,x,y,s,s,(i%3)*c,(i/3|0)*c,c,c)}
+ const at=document.createElement('canvas');at.width=at.height=4096;const a=at.getContext('2d'),c=1024;
+ const crop=[[.4,.5,.6],[.5,.32,.98],[.52,.55,.8],[.5,.5,1],[.47,.27,.62],[.5,.55,.95],[.46,.42,.72],[.50,.36,.80],[.36,.45,.95],[.5,.5,1],[.42,.42,.98],[.52,.34,.98],[.5,.5,1],[.5,.5,.95],[.5,.42,.80],[.5,.5,1]];
+ for(let i=0;i<16;i++){const m=await img(String(i+1).padStart(2,'0')+'.jpg'),[fx,fy,k]=crop[i],s=Math.min(m.width,m.height)*k;const x=cl(m.width*fx-s/2,0,m.width-s),y=cl(m.height*fy-s/2,0,m.height-s);a.drawImage(m,x,y,s,s,(i%4)*c,(i/4|0)*c,c,c)}
  const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o};
  const P=gl.createProgram();gl.attachShader(P,sh(gl.VERTEX_SHADER,VS));gl.attachShader(P,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(P);gl.useProgram(P);
  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.bindAttribLocation(P,0,'p');const l=gl.getAttribLocation(P,'p');gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,2,gl.FLOAT,false,0,0);
- gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,at);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
- for(const n of ['R','T0','T1','Q0','Q1','burst','lit'])U[n]=gl.getUniformLocation(P,n);gl.uniform2f(U.R,W,H);gl.viewport(0,0,W,H);
+ const last=await img('last.jpg');nextI=await img('next.jpg');const lz=document.createElement('canvas');lz.width=2048;lz.height=1024;lz.getContext('2d').drawImage(last,0,0,2048,1024);[[at,'A'],[lz,'Z']].forEach(([c,n],k)=>{gl.activeTexture(gl.TEXTURE0+k);gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,k===1);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,c);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.uniform1i(gl.getUniformLocation(P,n),k)});
+ for(const n of ['R','A0','A1','burst','lit','web1'])U[n]=gl.getUniformLocation(P,n);gl.uniform2f(U.R,W,H);gl.viewport(0,0,W,H);
  // the emblem without its white paper: white → nothing, by a circle
  const av=await img('av.jpg');emb=document.createElement('canvas');emb.width=emb.height=900;const e=emb.getContext('2d');e.drawImage(av,0,0);const d=e.getImageData(0,0,900,900);
  for(let y=0;y<900;y++)for(let x=0;x<900;x++){const k=(y*900+x)*4,r=Math.hypot(x-444,y-449);let A=cl((432-r)/14);if(r>330){const w=Math.min(d.data[k],d.data[k+1],d.data[k+2]);A*=1-cl((w-120)/110)*cl((r-330)/60)}d.data[k+3]=A*255}
  e.putImageData(d,0,0);await document.fonts.load('600 100px O');return gl.getParameter(gl.RENDERER)};
 window.draw=(t)=>{
  const f=1/25,s=.6;const b=t<HIT?Math.exp(-(((t-HIT)/.13)**2)):Math.exp(-(t-HIT)/.20);
- const lit=es(t/.45)*(t<HIT?1:1-es((t-HIT)/.55)*.93);
- gl.uniform1f(U.T0,V(t));gl.uniform1f(U.T1,V(t+f*s));const rot=x=>.20*x+.30*V(x);gl.uniform1f(U.Q0,rot(t));gl.uniform1f(U.Q1,rot(t+f*s));gl.uniform1f(U.burst,b*1.5);gl.uniform1f(U.lit,lit);gl.drawArrays(gl.TRIANGLES,0,3);
+ const lit=(t<HIT?1:1-es((t-HIT)/.55)*.93);
+ gl.uniform4f(U.A0,...cam(t));gl.uniform4f(U.A1,...cam(t+f*s));const seen=es((t-.05)/.9);gl.uniform1f(U.web1,seen);gl.uniform1f(U.burst,b*1.5);gl.uniform1f(U.lit,lit);gl.drawArrays(gl.TRIANGLES,0,3);
  g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';g.fillStyle='#000';g.fillRect(0,0,W,H);
  const u=t-HIT;
  g.drawImage(gc,0,0);
  // bloom
- sg.filter='blur(9px) brightness(.9)';sg.drawImage(gc,0,0,W/4,H/4);g.globalCompositeOperation='screen';g.globalAlpha=.55;g.drawImage(sm,0,0,W,H);g.globalAlpha=1;g.globalCompositeOperation='source-over';
+ sg.filter='blur(9px) brightness(.9)';sg.drawImage(gc,0,0,W/4,H/4);g.globalCompositeOperation='screen';g.globalAlpha=.42*seen;g.drawImage(sm,0,0,W,H);g.globalAlpha=1;g.globalCompositeOperation='source-over';
  if(u>0){
   const k=eo(u/.9,4),cx=W/2,dv=Math.max(0,(t-(D-.42))/.42)**2.2,sz=mix(3200,540,k)*(1+.02*u)*(1+7*dv),ox=(543-450)/900*sz,oy=(588-450)/900*sz,ex=mix(cx,cx+93/900*540,k),ey=mix(H/2,H*.375+138/900*540,k);
   g.save();g.translate(ex,ey);g.rotate(1.3*(1-k)+.05*u);g.globalAlpha=es(u/.22);g.shadowColor='rgba(255,170,70,.55)';g.shadowBlur=70;g.drawImage(emb,-sz/2-ox,-sz/2-oy,sz,sz);g.restore();
@@ -78,8 +87,11 @@ window.draw=(t)=>{
   g.restore();
  }
  // vignette, and the way out: a dip to black under the first word of the story
- const vg=g.createRadialGradient(W/2,H/2,H*.45,W/2,H/2,W*.62);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,.6)');g.fillStyle=vg;g.fillRect(0,0,W,H);
- const out=es((t-(D-.30))/.27);if(out>0){g.fillStyle=`rgba(0,0,0,${out})`;g.fillRect(0,0,W,H)}
+ const vg=g.createRadialGradient(W/2,H/2,H*.45,W/2,H/2,W*.62);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,`rgba(0,0,0,${.6*seen})`);g.fillStyle=vg;g.fillRect(0,0,W,H);
+ const q=cl((t-(D-.50))/.48);if(q>0){const e=q**2.6,cx=W/2+93/900*540,cy=H*.375+138/900*540,rad=6+e*1250,c1=es(rad/600),x=mix(cx,W/2,c1),y=mix(cy,H/2,c1),z=cl(rad/540*1.03+.02);
+  g.save();g.shadowColor='rgba(255,180,80,.95)';g.shadowBlur=90*(1-e)+10;g.fillStyle='#ffce86';g.beginPath();g.arc(x,y,rad+5*(1-e),0,7);g.fill();g.restore();
+  g.save();g.beginPath();g.arc(x,y,rad,0,7);g.clip();g.translate(x,y);g.scale(z,z);g.drawImage(nextI,-W/2,-H/2,W,H);g.restore();
+  if(e<.6){g.fillStyle=`rgba(255,214,150,${.8*(1-e/.6)})`;g.beginPath();g.arc(x,y,rad,0,7);g.fill()}}
 };
 function mix(a,b,x){return a+(b-a)*x}
 window.shot=t=>{draw(t);return cv.toDataURL('image/jpeg',.95).slice(23)};
