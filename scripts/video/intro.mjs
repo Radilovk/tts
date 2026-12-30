@@ -11,11 +11,9 @@
 //   renderIdent(...)   its picture, from the last frame before it and the first after it (render.mjs)
 //   identSound(...)    its music and the ringing word, put into the finished mix (sound.mjs)
 //   node scripts/video/intro.mjs <dir>     the first one by hand
-import { createServer } from 'node:http';
-import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
-import { basename, dirname, join } from 'node:path';
-import { cpus } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HOME = join(dirname(fileURLToPath(import.meta.url)), '../../video/brand/intro');
@@ -104,47 +102,93 @@ export function introduce(dir, { log = console.log } = {}) {
     return plan.ident;
 }
 
-const run = (args, input) => new Promise((res, rej) => {
-    const p = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args], { stdio: ['pipe', 'inherit', 'inherit'] });
-    p.on('error', rej); p.on('exit', (c) => (c ? rej(new Error(`ffmpeg ${c}`)) : res()));
-    p.stdin.on('error', () => {}); p.stdin.end(input);
-});
+// Its picture. All that is the same in every film was drawn once (video/brand/intro/src/bake.js): base.mp4, black where the film's
+// two pictures come, and matte.mp4, how much of them each point shows. Here each film's own go in: before (a JPEG of the
+// last frame before it) in the chamber the camera leaves, after in the emblem's heart. No browser, half a minute.
+const W0 = 1920, H0 = 1080, HOLD = 160, OPEN = 217;     // before HOLD the first picture is seen, from OPEN the second
+const cl = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), es = (v) => { const x = cl(v); return x * x * (3 - 2 * x); }, mix = (a, b, x) => a + (b - a) * x;
+// where the first picture is at t: { cx, cy, s } — its middle and size on the screen (1: it fills it), as ident.html's camera sees it
+const LG = 1.02, AWAY = 1.0, OUT = 3.3, IN = 4.55, HIT = 6.7, PC = (1.5 - (0.62 * 0.25 + 0.13 * 0.5)) * Math.PI / 4, RC = Math.exp(LG * (0.5 + PC / 2 / Math.PI));
+const PX = -RC * Math.cos(PC), PY = RC * Math.sin(PC), S0 = 0.185 * RC, S1 = 1.42 * RC;
+export function chamber(t) {
+    const u = cl((t - AWAY) / OUT), e = u ** 3 * (u * (u * 6 - 15) + 10), s = S0 * (S1 / S0) ** (1 - (1 - e) ** 1.25), g = (s - S0) / (S1 - S0);
+    const a = Math.min(t, HIT - 0.3) - IN, z = a <= 0 ? 0 : 0.05 * a + 0.24 * a ** 3.1;
+    const l = Math.log(s) + 0.018 * es(t / (AWAY + OUT * 0.6)) - LG * z, S = Math.exp(l), q = -0.10 * es((t - AWAY) / OUT) - 0.02 * Math.max(0, t - AWAY - 1.2) ** 1.3 - 0.24 * z;
+    const x = (PX * (1 - g) - PX) / S, y = (PY * (1 - g) - PY) / S, c = Math.cos(q), n = Math.sin(q);
+    return { cx: -(x * c + y * n), cy: -(-x * n + y * c), s: (RC / S) * 0.185 * (1 + 0.95 * es((t - AWAY - 0.25) / 1.5)) };
+}
+// raw frames out of a file, one at a time
+async function* framesOf(file, fmt, size) {
+    const p = spawn('ffmpeg', ['-v', 'error', '-i', file, '-pix_fmt', fmt, '-f', 'rawvideo', 'pipe:1'], { stdio: ['ignore', 'pipe', 'inherit'] });
+    let buf = Buffer.allocUnsafe(size), n = 0;
+    for await (const d of p.stdout) for (let o = 0; o < d.length;) { const k = Math.min(size - n, d.length - o); d.copy(buf, n, o, o + k); n += k; o += k; if (n === size) { yield buf; buf = Buffer.allocUnsafe(size); n = 0; } }
+}
+const picture = (f) => { const r = spawnSync('ffmpeg', ['-v', 'error', '-i', f, '-frames:v', '1', '-vf', `scale=${W0}:${H0}:force_original_aspect_ratio=increase,crop=${W0}:${H0}`, '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1'], { maxBuffer: 1e8 }); if (r.status || r.stdout.length !== W0 * H0 * 3) throw new Error(`интро: кадърът ${f} не се прочете`); return r.stdout; };
 
-// before, after: JPEGs of the film's frames around it → its clip. Drawn in a headless Chrome (GitHub's machines have one), about
-// a minute; where that fails, the ready-made one (its chamber holds another picture) with the film's own frames over its two ends
-export async function renderIdent(before, after, out, { w = 1920, h = 1080, enc = [], vf = '', work, log = console.log }) {
-    const size = `scale=${w}:${h},setsar=1${vf ? `,${vf}` : ''}`, frames = join(work, 'ident');
-    const close = [];
-    try {
-        const { openChrome } = await import('./diagram-render.mjs');
-        const files = { 'last.jpg': before, 'next.jpg': after };
-        const srv = createServer((q, r) => { const n = basename(q.url); try { r.end(readFileSync(files[n] || join(HOME, 'src', n))); } catch { r.statusCode = 404; r.end(); } });
-        await new Promise((r) => srv.listen(0, '127.0.0.1', r)); close.push(() => srv.close());
-        mkdirSync(frames, { recursive: true });
-        // (each browser draws on about one core)
-        const n = Math.max(1, Math.min(4, cpus().length - 1)), t0 = Date.now();
-        await Promise.all(Array.from({ length: n }, async (_, k) => {
-            const b = await openChrome(['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']); close.push(b.close);
-            const { targetId } = await b.send('Target.createTarget', { url: `http://127.0.0.1:${srv.address().port}/ident.html` });
-            const { sessionId } = await b.send('Target.attachToTarget', { targetId, flatten: true });
-            const js = async (expression) => {
-                const r = await b.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
-                if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description?.split('\n')[0] || r.exceptionDetails.text);
-                return r.result.value;
-            };
-            for (let q = 0; !(await js("document.readyState==='complete'&&typeof init==='function'").catch(() => false)); q++) { if (q > 200) throw new Error('страницата не се отвори'); await new Promise((r) => setTimeout(r, 100)); }
-            await js('Promise.resolve(init()).then(()=>1)');
-            for (let i = k; i < FRAMES; i += n) writeFileSync(join(frames, `${String(i).padStart(4, '0')}.jpg`), Buffer.from(await js(`shot(${i / FPS})`), 'base64'));
-        }));
-        await run(['-framerate', String(FPS), '-i', join(frames, '%04d.jpg'), '-frames:v', String(FRAMES), '-vf', size, ...enc, out]);
-        log(`  интро: нарисувано за ${Math.round((Date.now() - t0) / 1000)} с`);
-    } catch (e) {
-        log(`  интро: рисуването не стана (${e.message}) — готовото`);
-        const still = (f) => ['-loop', '1', '-framerate', String(FPS), '-t', String(FRAMES / FPS), '-i', f];
-        await run(['-i', join(HOME, 'godeeper-intro.mp4'), ...still(before), ...still(after), '-filter_complex',
-            `[1:v]scale=1920:1080,format=yuva420p,fade=t=out:st=1.5:d=0.7:alpha=1[a];[2:v]scale=1920:1080,format=yuva420p,fade=t=in:st=8.75:d=0.4:alpha=1[b];[0:v]scale=1920:1080[m];[m][a]overlay=eof_action=pass[x];[x][b]overlay=eof_action=pass,${size}[v]`,
-            '-map', '[v]', '-frames:v', String(FRAMES), ...enc, out]);
-    } finally { for (const c of close.reverse()) await c(); rmSync(frames, { recursive: true, force: true }); }
+// out[p] += matte × the picture, scaled by z about its middle at (mx, my); several places in one frame blur its movement
+function lay(out, matte, pic, places) {
+    const n = places.length, last = W0 - 1.001, low = H0 - 1.001, fold = (v, m) => { let a = Math.abs(v) % (2 * m); return a > m ? 2 * m - a : a; };
+    for (let y = 0, p = 0; y < H0; y++) for (let x = 0; x < W0; x++, p++) {
+        const m = matte[p];
+        if (m < 2) continue;
+        let r = 0, g = 0, b = 0;
+        for (const { mx, my, z } of places) {
+            const u = fold((x + 0.5 - mx) / z + W0 / 2 - 0.5, last), v = fold((y + 0.5 - my) / z + H0 / 2 - 0.5, low), i = u | 0, j = v | 0, fx = u - i, fy = v - j;
+            const a = (j * W0 + i) * 3, c = a + W0 * 3, w0 = (1 - fx) * (1 - fy), w1 = fx * (1 - fy), w2 = (1 - fx) * fy, w3 = fx * fy;
+            r += pic[a] * w0 + pic[a + 3] * w1 + pic[c] * w2 + pic[c + 3] * w3;
+            g += pic[a + 1] * w0 + pic[a + 4] * w1 + pic[c + 1] * w2 + pic[c + 4] * w3;
+            b += pic[a + 2] * w0 + pic[a + 5] * w1 + pic[c + 2] * w2 + pic[c + 5] * w3;
+        }
+        const k = m / 255 / n, q = p * 3;
+        out[q] = Math.min(255, out[q] + r * k + 0.5); out[q + 1] = Math.min(255, out[q + 1] + g * k + 0.5); out[q + 2] = Math.min(255, out[q + 2] + b * k + 0.5);
+    }
+}
+// the bloom and the vignette of the page, over the picture too
+const w4 = W0 / 4, h4 = H0 / 4, dark = (() => { const v = new Float32Array(W0 * H0); for (let y = 0, p = 0; y < H0; y++) for (let x = 0; x < W0; x++, p++) v[p] = 0.6 * cl((Math.hypot(x + 0.5 - W0 / 2, y + 0.5 - H0 / 2) - H0 * 0.45) / (W0 * 0.62 - H0 * 0.45)); return v; });
+function finishFrame(o, seen, vig) {
+    const small = new Float32Array(w4 * h4 * 3), tmp = new Float32Array(w4 * h4 * 3);
+    for (let y = 0; y < H0; y++) for (let x = 0; x < W0; x++) { const a = (y * W0 + x) * 3, b = ((y >> 2) * w4 + (x >> 2)) * 3; small[b] += o[a]; small[b + 1] += o[a + 1]; small[b + 2] += o[a + 2]; }
+    // (three box blurs: a Gaussian of 9)
+    const box = (src, dst, len, lines, step, line) => { const R = 8; for (let l = 0; l < lines; l++) for (let c = 0; c < 3; c++) { const s0 = l * line + c; let sum = 0; for (let i = -R; i <= R; i++) sum += i < 0 || i >= len ? 0 : src[s0 + i * step]; for (let i = 0; i < len; i++) { dst[s0 + i * step] = sum / (2 * R + 1); const p = i + R + 1, q = i - R; sum += (p < len ? src[s0 + p * step] : 0) - (q >= 0 ? src[s0 + q * step] : 0); } } };
+    let a = small, b = tmp;
+    for (let k = 0; k < 3; k++) { box(a, b, w4, h4, 3, w4 * 3); box(b, a, h4, w4, w4 * 3, 3); }
+    const gain = (0.42 * seen * 0.9) / 16;
+    for (let y = 0, p = 0; y < H0; y++) {
+        const v = Math.max(0, Math.min(h4 - 1.001, (y + 0.5) / 4 - 0.5)), j = v | 0, fy = v - j;
+        for (let x = 0; x < W0; x++, p++) {
+            const u = Math.max(0, Math.min(w4 - 1.001, (x + 0.5) / 4 - 0.5)), i = u | 0, fx = u - i, n = (j * w4 + i) * 3, d = n + w4 * 3, k = 1 - vig[p] * seen, q = p * 3;
+            for (let c = 0; c < 3; c++) {
+                const gl = (a[n + c] * (1 - fx) * (1 - fy) + a[n + c + 3] * fx * (1 - fy) + a[d + c] * (1 - fx) * fy + a[d + c + 3] * fx * fy) * gain, w = o[q + c];
+                o[q + c] = (w + gl * (1 - w / 255)) * k + 0.5;
+            }
+        }
+    }
+}
+export async function renderIdent(before, after, out, { w = W0, h = H0, enc = [], vf = '', log = console.log }) {
+    const t0 = Date.now(), one = picture(before), two = picture(after), vig = dark(), size = W0 * H0;
+    const ff = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${W0}x${H0}`, '-framerate', String(FPS), '-i', 'pipe:0', '-vf', `scale=${w}:${h},setsar=1${vf ? `,${vf}` : ''}`, ...enc, out], { stdio: ['pipe', 'inherit', 'inherit'] });
+    const done = new Promise((res, rej) => { ff.on('error', rej); ff.on('exit', (c) => (c ? rej(new Error(`ffmpeg ${c}`)) : res())); });
+    done.catch(() => {}); ff.stdin.on('error', () => {});
+    const mattes = framesOf(join(HOME, 'matte.mp4'), 'gray', size);
+    let i = 0;
+    for await (const o of framesOf(join(HOME, 'base.mp4'), 'rgb24', size * 3)) {
+        const m = (await mattes.next()).value, t = i / FPS;
+        if (i < HOLD) {
+            // (five moments of the shutter, as the page has them; a picture that stands still needs one)
+            const at = (x) => { const c = chamber(x); return { mx: W0 / 2 + c.cx * H0 / 2, my: H0 / 2 - c.cy * H0 / 2, z: c.s }; }, a = at(t), b = at(t + 0.024), still = Math.hypot(a.mx - b.mx, a.my - b.my) + Math.abs(a.z - b.z) * 1000 < 1;
+            lay(o, m, one, still ? [a] : [0.1, 0.3, 0.5, 0.7, 0.9].map((k) => ({ mx: mix(a.mx, b.mx, k), my: mix(a.my, b.my, k), z: mix(a.z, b.z, k) })));
+            const seen = es((t - AWAY - 0.25) / 1.5);
+            if (seen > 0) finishFrame(o, seen, vig);
+        } else if (i >= OPEN) {
+            const e = cl((t - 8.7) / 0.48) ** 2.6, r = 6 + e * 1250, k = es(r / 600);
+            lay(o, m, two, [{ mx: mix(W0 / 2 + 55.8, W0 / 2, k), my: mix(H0 * 0.375 + 82.8, H0 / 2, k), z: cl((r / 540) * 1.03 + 0.02) }]);
+        }
+        if (!ff.stdin.write(o)) await Promise.race([new Promise((r) => ff.stdin.once('drain', r)), done]);
+        i++;
+    }
+    ff.stdin.end(); await done;
+    if (i !== FRAMES) throw new Error(`интро: ${i} кадъра вместо ${FRAMES}`);
+    log(`  интро: сглобено за ${Math.round((Date.now() - t0) / 1000)} с`);
     return out;
 }
 

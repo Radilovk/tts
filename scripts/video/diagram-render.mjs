@@ -21,11 +21,11 @@ ${readFileSync(join(HERE, 'page.js'), 'utf8')}</script>`;
 
 // one browser for the process, closed when nobody draws any more
 let live = null, users = 0;
-export async function openChrome(flags = ['--disable-gpu']) {
+async function browser() {
     const bin = CHROME();
     if (!bin) throw new Error('няма браузър за схемите (CHROME)');
     const dir = mkdtempSync(join(tmpdir(), 'diagram-'));
-    const p = spawn(bin, ['--headless=new', '--no-sandbox', ...flags, '--hide-scrollbars', '--no-first-run', '--disable-dev-shm-usage', '--remote-debugging-port=0', `--user-data-dir=${dir}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    const p = spawn(bin, ['--headless=new', '--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--disable-dev-shm-usage', '--remote-debugging-port=0', `--user-data-dir=${dir}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
     const url = await new Promise((res, rej) => {
         let s = '';
         const t = setTimeout(() => { p.kill('SIGKILL'); rej(new Error('браузърът не тръгна')); }, 90000);
@@ -48,7 +48,7 @@ export async function openChrome(flags = ['--disable-gpu']) {
 // spec: a diagram with its times in seconds from the shot's start (diagrams.mjs timed); vf: filters after the drawing
 export async function renderDiagram(spec, out, { frames, fps = 25, w = 1920, h = 1080, vf = '', enc = [], at = null }) {
     users++;
-    live ||= openChrome();
+    live ||= browser();
     let target = null, b = null;
     try {
         b = await live.catch((e) => { live = null; throw e; });

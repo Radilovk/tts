@@ -6,14 +6,14 @@ the picture turns out to be one chamber of the channel's spiral; the whole is se
 the hit at 6.7 s, the emblem and the name; from 8.7 s the first picture of the story opens out of the emblem's heart.
 Every film with a teaser gets it by itself: `scripts/video/intro.mjs`.
 
-It is made for each film: `src/last.jpg` is the teaser's frame on which its last word ends, `src/next.jpg` the first frame of
-the story (here the detox film's; the pipeline puts each film's own). The ident starts on the frame after `last.jpg`, the film goes on from
-`next.jpg`. `ident.flac` is its music, `hall-*.flac` the hall in which the last word and its blow ring out (`hall.json`: how loud).
-`godeeper-intro.mp4` is the ready-made one, with a neutral picture in the chamber: a sample, and the stand-in where no browser can draw.
+What is the same in every film was drawn once: `base.mp4` (black where the film's two pictures come) and `matte.mp4` (how much of them each
+point shows). `scripts/video/intro.mjs` puts each film's own in — its last frame before the intro, its first after it — in half a minute, with
+no browser. `ident.flac` is the music, `hall-*.flac` the hall in which the last word and its blow ring out (`hall.json`: how loud).
 
-Rebuild by hand (free, about 2 minutes; needs fluidsynth and fluid-soundfont-gm): in `src/` —
-`node run.js frames all 0 2` and `node run.js frames all 1 2` side by side, `python3 snd.py`, then
-`ffmpeg -framerate 25 -i frames/%04d.jpg -i ident.wav -af volume=-5dB -vf scale=in_range=full:out_range=tv,setsar=1 -c:v libx264 -crf 17 -pix_fmt yuv420p -c:a aac -b:a 256k my-intro.mp4`
+To change the drawing (`src/ident.html`; needs Playwright), draw it again: `node bake.js work 0 3`, `… 1 3`, `… 2 3` side by side (a few
+minutes), then `node bake.js work join`. The camera is in both `ident.html` and `intro.mjs` (`chamber`): change them together. For a look at
+single moments: `node run.js frames 0 2.5 6.7` (`src/last.jpg` and `src/next.jpg` are the detox film's two pictures). The music: `python3 snd.py`
+(needs fluidsynth and fluid-soundfont-gm).
 
 Sound: our own cue for a sampled orchestra (FluidR3 GM soundfont); its sign is three notes, A–F♯–D, on the name.
 `python3 snd.py cue.wav out.wav` puts a ready piece of music (its hit at 4.5 s of the cue) in the orchestra's place.

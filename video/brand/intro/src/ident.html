@@ -1,5 +1,5 @@
 <!doctype html><meta charset=utf-8><style>body{margin:0;background:#000}@font-face{font-family:O;font-weight:600;src:url(outfit-latin-600-normal.woff2)}</style><script>
-const W=1920,H=1080,D=9.2,HIT=6.7;
+const W=1920,H=1080,D=9.2,HIT=6.7,T1=6.4;
 const VS=`attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}`;
 const FS=`precision highp float;uniform vec2 R;uniform vec4 A0,A1;uniform vec2 L;uniform float burst,lit,pull,web1;uniform sampler2D A,Z;
 #define TAU 6.2831853
@@ -73,6 +73,7 @@ window.draw=(t)=>{
  g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';g.fillStyle='#000';g.fillRect(0,0,W,H);
  const u=t-HIT;
  g.drawImage(gc,0,0);
+ if(window.BAKE&&t<T1)return;   // (the bake: before the bloom and the vignette, which intro.mjs adds after the film's picture)
  // bloom
  sg.filter='blur(9px) brightness(.9)';sg.drawImage(gc,0,0,W/4,H/4);g.globalCompositeOperation='screen';g.globalAlpha=.42*seen;g.drawImage(sm,0,0,W,H);g.globalAlpha=1;g.globalCompositeOperation='source-over';
  if(u>0){
@@ -94,5 +95,5 @@ window.draw=(t)=>{
   if(e<.6){g.fillStyle=`rgba(255,214,150,${.8*(1-e/.6)})`;g.beginPath();g.arc(x,y,rad,0,7);g.fill()}}
 };
 function mix(a,b,x){return a+(b-a)*x}
-window.shot=t=>{draw(t);return cv.toDataURL('image/jpeg',.95).slice(23)};
+window.shot=t=>{draw(t);return cv.toDataURL('image/jpeg',.95).slice(23)};window.png=t=>{draw(t);return cv.toDataURL('image/png').slice(22)};
 </script>

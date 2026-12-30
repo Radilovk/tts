@@ -618,7 +618,7 @@ export async function renderShard(dir, k, n) {
         const black = (f) => ff(['-f', 'lavfi', '-i', `color=black:s=${W}x${H}`, '-frames:v', '1', f]);
         await (p ? ff(['-sseof', '-0.3', '-i', p, '-update', '1', '-q:v', '1', a]) : black(a));
         await (q ? ff(['-i', q, '-frames:v', '1', '-q:v', '1', b]) : black(b));
-        await renderIdent(a, b, files[j], { w: W, h: H, enc: ENC, vf: NORM, work, log });
+        await renderIdent(a, b, files[j], { w: W, h: H, enc: ENC, vf: NORM, log });
     }
     files.splice(0, files.length, ...files.filter((f) => f !== 'merged'));
     const list = join(work, 'list.txt');
