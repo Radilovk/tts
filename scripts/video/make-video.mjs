@@ -9,6 +9,8 @@
 //                      (така GitHub Actions рендира на няколко машини наведнъж)
 //   --shards N         при пълен локален ход: на колко части да се рендира (по подразбиране 1)
 //   --stage script     само текстът по темата → <out>/script.txt (+ script-title.txt) — за одобрение преди видеото
+//   --stage ideas      само подборът: догадките с намерените им източници → <out>/ideas.md + ideas.json, за рязане от собственика
+//   --ideas файл.json  сценарият по вече орязан подбор ("keep": false маха догадка)
 //   --stage footage    само подборът на кадри за даден текст (без писане, без глас, без рендиране) →
 //                      <out>/footage-*.jpg + scenes.json — евтина проверка на кадрите (~10–20× по-евтино от видео)
 //   --category health|science|politics|politics-bg   темата (правила за писане, езици за дублаж)
@@ -172,11 +174,26 @@ setUpright(SHORT);
 // description lists them. An approved script brings its sources along (--sources).
 let sources = [];
 if (opt.sources) { try { sources = JSON.parse(readFileSync(opt.sources, 'utf8')); } catch {} }
-let evidence = null;
+let evidence = null, ideas = null;
 const EVIDENCE = await import('./evidence.mjs');
 if (opt.topic && CATEGORY !== 'politics-bg') {
     const { findEvidence } = EVIDENCE;
-    evidence = await findEvidence(opt.topic, { generate, apiKey: KEY, log });
+    // first the thinking, then the search (ideas.mjs); --ideas <file>: the list the owner has already cut
+    const { findIdeas, cleanIdeas, ideasMaterial, ideasList } = await import('./ideas.mjs');
+    if (opt.format !== 'short') ideas = opt.ideas ? cleanIdeas(JSON.parse(readFileSync(opt.ideas, 'utf8'))) : await findIdeas(opt.topic, { generate, apiKey: KEY, log });
+    evidence = await findEvidence(opt.topic, { generate, apiKey: KEY, log, ideas });
+    if (ideas && evidence) evidence.material = `${ideasMaterial(ideas, evidence.support)}\n\n${evidence.material}`;
+    // --stage ideas: only the list, for the owner to cut before a script is paid for
+    if (opt.stage === 'ideas') {
+        if (!ideas) { log('Няма подбор.'); process.exit(1); }
+        const out = resolve(opt.out || join('out', 'ideas'));
+        mkdirSync(out, { recursive: true });
+        writeFileSync(join(out, 'ideas.json'), JSON.stringify(ideas, null, 1));
+        writeFileSync(join(out, 'ideas.md'), ideasList(opt.topic, ideas, evidence?.support, evidence?.sources));
+        log(`Подбор за одобрение: ${ideas.ideas.length} догадки → ${join(out, 'ideas.md')}`);
+        writeCost(out);
+        process.exit(0);
+    }
     if (evidence) sources = EVIDENCE.usedSources(evidence.sources);
 }
 const saveSources = (dir) => { if (sources.length) writeFileSync(join(dir, 'sources.json'), JSON.stringify(sources, null, 1)); };
@@ -208,6 +225,7 @@ if (opt.topic) {
         writeFileSync(join(out, 'script-title.txt'), String(title || '').trim() + '\n');
         // the writer's facts with their sources, its idea, and what the review changed and why
         if (w?.plan) writeFileSync(join(out, 'script-plan.json'), JSON.stringify(w.plan, null, 1));
+        if (ideas) writeFileSync(join(out, 'ideas.json'), JSON.stringify(ideas, null, 1));
         saveSources(out);
         if (!SHORT) for (const m of (await import('./opening.mjs')).narrationFaults(splitSentences(text, 'bg', 450))) log(`Разказът: ${m}`);
         if (!SHORT) for (const m of (await import('./opening.mjs')).openingFaults({ sentences: splitSentences(text.slice(0, 2500), 'bg', 450).map((x) => ({ text: x })), title })) log(`Началото: ${m}`);

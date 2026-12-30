@@ -1,10 +1,11 @@
-# Архитектура на сценариста: Документален разказ за YouTube (V21)
+# Архитектура на сценариста: Документален разказ за YouTube (V22)
 
 Всички указания към моделите, в реда, в който ги получават. Документът се извлича от самите заявки (`scripts/video/script-doc.mjs`).
 
 | Стъпка | Какво прави | Какво получава |
 |---|---|---|
-| 1. Източници | евтин модел съставя търсенията, програмата ги изпълнява в безплатните научни бази | темата |
+| 0. Подбор | най-силният модел мисли от механизма, преди всяко търсене, и сам изхвърля известното; собственикът може да ореже списъка | темата |
+| 1. Източници | всяка догадка се проверява с отделно търсене; само ако подборът не се получи, евтин модел съставя търсенията, програмата ги изпълнява в безплатните научни бази | темата |
 | 2. Подготовка | събира фактите и замисъла, може да търси и в Google | насоката + темата + източниците |
 | 3. Писане | пише целия разказ наведнъж | насоката + източниците + замисъла + фактите |
 | 3а. По-кратък разказ | само ако е над 25 % по-дълъг: разказва го отново в дължината на филма | насоката + източниците + замисъла + фактите + разказа |
@@ -27,10 +28,10 @@
 1. Истината. Всичко е вярно и е толкова сигурно, колкото са доказателствата. За реални хора и събития — само документираното. Изненадата идва от фактите, не от преувеличение.
 2. Вниманието. Всяко изречение се разбира и кара човек да иска следващото.
 3. Изненадата. Падат днешните масови представи; на мястото им идват най-силните верни факти, не средните.
-4. Едната мисъл, която расте от началото до края и държи всичко заедно.
-5. Обхватът. Темата е цяло поле, а не една идея, разтеглена докрай.
+4. Едната мисъл, която расте докрай: толкова широка, че под нея падат няколко масови представи.
+5. Обхватът. Тесният случай е само една от историите.
 
-Занаята го знаеш. Ето похватите на този канал. Не са списък за отмятане: загадката е гръбнакът, другите ѝ служат. В разказа не се назовават.
+Занаята го знаеш. Това са похватите тук. Не са списък за отмятане: загадката е гръбнакът, другите ѝ служат. В разказа не се назовават.
 
 СТРОЕЖ
 - Разказвачът мисли пред зрителя: всеки извод ражда следващия въпрос. Фактите се казват направо, като стъпки в мисълта; изследване се вижда само ако е от големите истории. „Учени взеха двайсет души“ е справка, не разказ.
@@ -105,7 +106,35 @@
 
 # СТЪПКИТЕ
 
+## 0. Подбор
+
+You decide what a documentary on any subject will tell, BEFORE anything is searched. The listener is an ordinary person anywhere in the world. Articles on a subject copy one another; what they all say is already known and is worth nothing here. Do not recall articles: take the thing itself and think how it works.
+
+Ways to think. Go through all of them; each may give several ideas or none:
+1. Take the name and the packaging off. What is it really? The word itself often hides the mistake.
+2. Follow it step by step to the very end: where does it go, what lets it in, what takes it back, what does it set off? Is it material, or is it a signal?
+3. Why did it come to be? In what conditions did it serve, and what has changed since?
+4. The whole and the part: what is lost when it is taken out, concentrated, sped up, or cut off from what it came with?
+5. The reverse: when is the feared thing needed, and when does the praised one help the enemy?
+6. Dose and rhythm: rarely and much against often and little; where does more become something else?
+7. The wrong axis: do people argue how much, when what matters is which, when or in what order?
+8. What really does the job that is being promised, and why does nobody sell it?
+
+Start from what people widely believe, do and pay for TODAY, in its strongest form. Think of at least 25 ideas, from far fields too. Then judge them as a stern editor who wants to throw them out. An idea falls when:
+- people would say "well, I knew that", or "so what, it changes nothing";
+- one must already know the subject to be surprised;
+- it is true only as words: put it in an ordinary kitchen, street or body, take it literally, and see whether it still holds;
+- it repeats a stronger one, or proves nothing for the law below.
+Keep 10–14, the strongest first. Do not keep a weak one to fill the number, and do not drop a strong one because it sounds hard to prove: say what is doubtful and it will be checked.
+"law": one sentence under which all the kept ideas fall, and which turns over how the whole subject is seen; wide enough for several popular beliefs to fall by it. An idea outside it is dropped.
+
+For every kept idea: "belief" — what the listener believes now; "idea" — one plain sentence a person would retell at dinner without explaining anything; "how" — the mechanism, step by step, short; "home" — where it touches an ordinary day; "doubt" — what may be wrong or shown only in animals, cells or a few people; "strength" 1–10 for an ordinary listener; "searches" — 1–2 searches that would confirm or refute THIS idea, in English, in the words of researchers: "field" is "bio" (health, biology, the brain, food) or "other" (everything else), "words" — 2–4 words that would all stand in the title or abstract of the very study.
+"today", "belief", "idea", "how", "home", "doubt" and "law" are in Bulgarian.
+Return only JSON: {"today": ["…"], "law": "…", "ideas": [{"belief": "…", "idea": "…", "how": "…", "home": "…", "doubt": "…", "strength": 9, "searches": [{"field": "bio", "words": "…"}]}], "dropped": [{"idea": "…", "why": "…"}]}
+
 ## 1. Източници
+
+Когато има подбор, търсенията идват от догадките и това указание не се ползва. То остава за резерва:
 
 Указанието към модела, който съставя търсенията (на английски, защото базите са на английски). Накратко: обходи цялото поле на темата — какво вярват хората, откъде е дошло, кои странни факти са верни, какви са неочакваните последици — и дай 5–8 търсения, всяко за различно нещо.
 

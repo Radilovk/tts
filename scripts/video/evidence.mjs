@@ -5,6 +5,7 @@
 //
 //   Europe PMC (no key; all of PubMed + open full texts): health, biology, the brain — reviews, meta-analyses,
 //     randomized trials; the main concept searched in titles, ranked by study type, citations and recency
+//   PubMed (no key): each idea's own search by relevance, no limit of years or kinds
 //   OpenAlex (no key: 100 searches a day for a network; a free key in OPENALEX_API_KEY gives ten times more): history,
 //     philosophy, physics, psychology, society — scholarly articles and books with their abstracts
 //   Crossref (no key): in its place when OpenAlex refuses
@@ -12,7 +13,8 @@
 //   ClinicalTrials.gov (no key): trials that are running or finished
 //   USDA FoodData Central (api.data.gov key — the Smithsonian one works; DEMO_KEY otherwise): what a food contains
 //
-// One cheap Flash request turns the Bulgarian topic into English searches over the whole field of the topic.
+// The searches come from the ideas thought out before (ideas.mjs), one or two for each: old studies, mice and mechanisms count
+// too. Without ideas one cheap Flash request turns the Bulgarian topic into English searches over the whole field of the topic.
 // → { biomedical, plan, studies: [...], trials: [...], foods: [...], articles: [...], material: text for the writer,
 //     sources: [{ title, url, note }] for the description } — or null when nothing is found.
 
@@ -93,7 +95,7 @@ async function scholarly(text, log) {
     let find = openAlex, list;
     try { list = await openAlex(t); } catch (e) { log(`  ${e.message}`); find = crossref; list = await crossref(t); }
     // every word must be there: too many words find nothing, so once more with the first two
-    if (list.length < 2 && t.split(' ').length > 2) list = [...list, ...await find(t.split(' ').slice(0, 2).join(' '))];
+    if (list.length < 2 && t.split(' ').length > 2) list = [...list, ...await find(t.split(' ').slice(0, 2).join(' ')).catch(() => [])];
     const good = list.filter((r) => r.title && clean(r.abstractText).length >= 200);
     // work nobody has cited gives way where there is enough of the rest ("quantum mysticism" brought esoteric papers)
     const cited = good.filter((r) => (r.citedByCount || 0) >= 3);
@@ -104,6 +106,35 @@ async function medical(x, log) {
     let list = [];
     try { list = await europePmc(x); } catch (e) { log(`  ${e.message} — търся в общата база`); }
     return list.length ? [...list].sort((a, b) => rank(b) - rank(a)) : scholarly((x.main || [])[0], log);
+}
+// One idea's own search. No limit of years or kinds: the reviews of the last twelve years never held the apples of 1977, the
+// resurrected enzyme or the mouse in which the mechanism was seen. All the words must stand there; one fewer when none does.
+// PubMed's own search by relevance (it knows "fibre" and "fiber", "uricase" and "uricases"; Europe PMC with the same words
+// found nothing or furfural), then the abstracts from Europe PMC. Three requests a second without a key: one after another.
+let turn = Promise.resolve();
+const patient = async (url) => {
+    for (let i = 0; ; i++) {
+        try { return await getJson(url); } catch (e) { if (i > 2 || !/HTTP (429|5\d\d)/.test(e.message)) throw e; await new Promise((r) => setTimeout(r, 1000 * (i + 1))); }
+    }
+};
+const pubmedIds = (text) => (turn = turn.catch(() => {}).then(async () => {
+    const d = await patient(`https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?${new URLSearchParams({ db: 'pubmed', retmode: 'json', retmax: '6', sort: 'relevance', term: text })}`);
+    await new Promise((r) => setTimeout(r, 350));
+    return d.esearchresult?.idlist || [];
+}));
+async function forIdea(x, log) {
+    const w = String(x.words).replace(/["():,]/g, ' ').split(/\s+/).filter(Boolean).slice(0, 6);
+    if (x.field === 'bio') try {
+        let ids = await pubmedIds(w.join(' '));
+        if (!ids.length && w.length > 2) ids = await pubmedIds(w.slice(0, -1).join(' '));
+        if (ids.length) {
+            const query = `(${ids.map((i) => `EXT_ID:${i}`).join(' OR ')}) AND SRC:MED`;
+            const d = await patient(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?${new URLSearchParams({ query, format: 'json', resultType: 'core', pageSize: '10' })}`);
+            const list = (d.resultList?.result || []).filter((r) => r.title && clean(r.abstractText).length >= 200).sort((p, r) => ids.indexOf(String(p.pmid)) - ids.indexOf(String(r.pmid)));
+            if (list.length) return list;
+        }
+    } catch (e) { log(`  ${e.message} — търся в общата база`); }
+    return scholarly(w.join(' '), log);
 }
 // (by exact title: a free search for "medieval people never bathed" gave the Order of the Bath)
 async function encyclopedia(titles) {
@@ -153,10 +184,11 @@ async function foodFor(name, key) {
     return { name, description: f.description, id: f.fdcId, nutrients: n };
 }
 
-export async function findEvidence(topic, { generate, apiKey, model = 'gemini-3.8-flash', log = () => {}, max = 16 } = {}) {
+export async function findEvidence(topic, { generate, apiKey, model = 'gemini-3.8-flash', log = () => {}, max = 16, ideas = null } = {}) {
     const t0 = Date.now();
     let plan;
-    try {
+    if (ideas) plan = { searches: ideas.ideas.flatMap((x, i) => x.searches.map((y) => ({ ...y, idea: i }))) };
+    else try {
         const r = await generate({ apiKey, task: 'translate', model, system: PLAN_SYSTEM, prompt: `Topic: ${topic}`, json: true, maxTokens: 8192, what: 'научни търсения' });
         plan = JSON.parse(String(r.text).replace(/^```(?:json)?|```$/g, '').trim());
     } catch (e) {
@@ -164,11 +196,12 @@ export async function findEvidence(topic, { generate, apiKey, model = 'gemini-3.
         return null;
     }
     // (an answer without "field" is an older, biomedical one)
-    const searches = (plan?.searches || []).filter(Boolean).slice(0, 8);
+    const searches = (plan?.searches || []).filter(Boolean).slice(0, ideas ? 28 : 8);
+    if (ideas) max = 24;
     const bio = (x) => (x.field ? x.field === 'bio' : !!x.main);
     const failed = (what) => (e) => { log(`  ${what}: ${e.message}`); return []; };
     const [lists, trials, foods, articles] = await Promise.all([
-        Promise.all(searches.map((x) => (bio(x) ? medical(x, log) : scholarly(x.words, log)).catch(failed('търсене')))),
+        Promise.all(searches.map((x) => (ideas ? forIdea(x, log) : bio(x) ? medical(x, log) : scholarly(x.words, log)).catch(failed('търсене')))),
         Promise.all((plan?.trials || []).slice(0, 2).map((t) => trialsFor(t).catch(() => []))).then((l) => [...new Map(l.flat().map((x) => [x.id, x])).values()].slice(0, 4)),
         Promise.all((plan?.foods || []).slice(0, 4).map((f) => foodFor(f, process.env.DATA_GOV_API_KEY || process.env.SMITHSONIAN_API_KEY || 'DEMO_KEY').catch(() => null))).then((l) => l.filter(Boolean)),
         encyclopedia((plan?.encyclopedia || []).filter(Boolean).map(String).slice(0, 6)).catch(failed('енциклопедия')),
@@ -176,7 +209,9 @@ export async function findEvidence(topic, { generate, apiKey, model = 'gemini-3.
     // the best of each search first (every claim gets its evidence), then each search's next
     const seen = new Set(), studies = [];
     const take = (r) => { const id = String(r.doi || r.pmid || r.id).toLowerCase(); if (!seen.has(id) && studies.length < max) { seen.add(id); studies.push(r); } };
-    for (let i = 0; i < 15; i++) for (const l of lists) if (l[i]) take(l[i]);
+    for (let i = 0; i < (ideas ? 2 : 15); i++) for (const l of lists) if (l[i]) take(l[i]);
+    // (each idea with the numbers of its own sources: what has none must be found or falls)
+    const support = ideas ? ideas.ideas.map((_, k) => studies.flatMap((r, n) => (searches.some((x, j) => x.idea === k && lists[j].slice(0, 2).includes(r)) ? [n + 1] : []))) : null;
     if (!studies.length && !trials.length && !foods.length && !articles.length) { log('Научни източници: нищо не беше намерено'); return null; }
 
     const cite = (r) => `${clean(r.authorString).split(',')[0] || ''}${(r.authorString || '').includes(',') ? ' et al.' : ''} (${r.pubYear}), ${clean(r.journalInfo?.journal?.isoabbreviation || r.journalInfo?.journal?.title || '')}`;
@@ -200,7 +235,7 @@ export async function findEvidence(topic, { generate, apiKey, model = 'gemini-3.
     ];
     const types = studies.reduce((a, r) => ({ ...a, [typeOf(r)]: (a[typeOf(r)] || 0) + 1 }), {});
     log(`Научни източници: ${studies.length} публикации (${Object.entries(types).map(([k, v]) => `${v} ${k}`).join(', ')}), ${trials.length} изпитвания, ${foods.length} храни, ${articles.length} енциклопедични статии (${Math.round((Date.now() - t0) / 1000)} с)`);
-    return { biomedical: searches.some(bio), plan, studies, trials, foods, articles, material, sources };
+    return { biomedical: searches.some(bio), plan, support, studies, trials, foods, articles, material, sources };
 }
 
 // The description lists only what the film's facts stand on (the numbers the writer put beside them); the wide
