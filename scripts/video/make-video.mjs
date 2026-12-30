@@ -535,6 +535,10 @@ const timeScene = (s) => { s.start = sentences[s.from].start; s.end = sentEnd(s.
 // the teaser, if the script has one: its sentences are scenes of their own (teaser.mjs)
 const { teaserLast, teaserScenes, cutTeaser, TEASE } = await import('./teaser.mjs');
 const ownVisuals = !SHORT && opt.visuals && opt.visuals !== 'off' ? JSON.parse(readFileSync(opt.visuals, 'utf8')) : null;
+for (const o of (ownVisuals?.teaser || []).filter((x) => x.url)) {
+    const m = (await import('./media.mjs')).mediaList([o.url])[0];
+    if (m && !m.error) o.url = m.url; else { log(`  тийзър: „${o.cue}“ — ${m?.error || 'не е връзка'}`); o.url = ''; }
+}
 {
     const last = SHORT ? -1 : teaserLast(sentences, TEASE + 6);      // (estimated times)
     if (last >= 0) scenes.splice(0, scenes.length, ...teaserScenes(scenes, last, ownVisuals?.teaser, sentences));

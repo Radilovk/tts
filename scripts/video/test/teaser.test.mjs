@@ -38,7 +38,7 @@ test('the teaser is cut anew: a picture about every second, no picture twice, th
     assert.ok(shots.slice(n).every((x) => !x.tease));          // the story has its own light
     const tease = shots.slice(0, n), pages = shots.map((x) => x.assets[0].page);
     assert.equal(new Set(pages).size, pages.length);
-    assert.equal(shots[n].assets[0].page, 'story');              // a1 was shown in the teaser
+    assert.equal(shots[n].assets[0].page, 'a1');                 // the story keeps its own picture
     assert.ok(tease.every((x) => x.tease && x.end - x.start >= 0.3 && (x.beat || x.end - x.start < 1.7 || x.end === 13)));
     const chips = tease.find((x) => x.start === 4.62), wrong = tease.at(-1);
     assert.deepEqual([chips.strike, chips.assets[0].kind, chips.assets[0].url], [0, 'photo', 'https://x/chips.jpg']);

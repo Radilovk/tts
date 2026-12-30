@@ -8,6 +8,7 @@
 //   · on the last word everything stops: the picture freezes and dims (never to black), the sound is cut;
 //   · no words on the screen.
 // The pictures are the ones the Eye approved for each sentence; a script's own `visuals` may pin some:
+// (a clip or photo by its address, or a file of the repository: video/media/…)
 //   "teaser": [{ "cue": "potato chips", "url": "https://…mp4", "at": 3, "page": "…", "source": "…", "license": "…" },
 //              { "cue": "A zoo bans bananas", "visual": "a monkey eating", "queries": ["monkey eating"] }]
 import { assetKey } from './edit.mjs';
@@ -69,6 +70,9 @@ export function cutTeaser(shots, sentences, last, { pauses = [], cands = () => [
         if (ok) parts.push({ i, start: h.t, end: b, strike: true, word: h.word });
         else parts.at(-1).end = b;
     }
+    // (what the story itself shows stays its own: a picture in both would be taken for a mistake, edit.mjs noRepeat)
+    const story = new Set(shots.filter((s) => s.end > back + 0.05 && (s.start >= back - 0.05 || s.assets.length < 2)).map((s) => assetKey(s.assets[0])));
+    const list = (i) => cands(i).filter((c) => !story.has(assetKey(c)));
     const used = new Set(), take = (a) => { used.add(assetKey(a)); return { ...a, ok: true }; };
     // the pinned clips first, each on its words: on the strike if the cue is said there, else by its place in the sentence
     for (const o of own.filter((x) => x.url)) {
@@ -83,7 +87,7 @@ export function cutTeaser(shots, sentences, last, { pauses = [], cands = () => [
     for (const p of [...parts].sort((a, b) => (b.strike ? 1 : 0) - (a.strike ? 1 : 0) || a.start - b.start)) {
         if (p.asset) continue;
         // (each piece of a sentence from another of its searches, while there is one)
-        const free = cands(p.i).filter((c) => !used.has(assetKey(c))), had = new Set(parts.filter((x) => x.i === p.i && x.asset?.q).map((x) => x.asset.q));
+        const free = list(p.i).filter((c) => !used.has(assetKey(c))), had = new Set(parts.filter((x) => x.i === p.i && x.asset?.q).map((x) => x.asset.q));
         const c = free.find((x) => x.kind === 'video' && x.q && !had.has(x.q)) || free.find((x) => x.kind === 'video') || free[0];
         if (c) p.asset = take(c);
     }
@@ -104,7 +108,7 @@ export function cutTeaser(shots, sentences, last, { pauses = [], cands = () => [
     rest[0] = { ...rest[0], start: back, paraStart: false };
     // (a strike with no other picture is the same shot going on, closer)
     const all = parts.filter((p) => !p.same), made = all.map((p, k) => {
-        const spare = cands(p.i).filter((c) => !used.has(assetKey(c))).slice(0, 2).map(take);
+        const spare = list(p.i).filter((c) => !used.has(assetKey(c))).slice(0, 2).map(take);
         const end = k + 1 < all.length ? all[k + 1].start : back, late = parts.find((q) => q.same && q.start > p.start && q.start < end);
         return { start: p.start, end, text: sentences[p.i].text, visual: '', assets: [p.asset, ...spare], label: null, paraStart: false, tease: true, ...(p.strike ? { strike: 0 } : late ? { strike: late.start - p.start } : {}) };
     });
