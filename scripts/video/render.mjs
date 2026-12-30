@@ -736,7 +736,7 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     if (!bgText.includes(creditLines.slice(0, 200))) writeFileSync(join(dir, 'credits.txt'), `${creditLines}\n`);
     // Each dubbed language: its own description (title, text, the AI disclosure, the same credits)
     // and its subtitles, plus youtube.txt — everything to paste into YouTube Studio in one place
-    const LBL = { titles: 'Заглавия за A/B тест', thumbs: 'Текст за миниатюри', chapters: 'Глави', pinned: 'Закрепен коментар', poll: 'Анкета (Community)', shorts: 'Моменти за Shorts' };
+    const LBL = { titles: 'Заглавия за A/B тест', thumbs: 'Идеи за корица (без текст)', chapters: 'Глави', pinned: 'Закрепен коментар', poll: 'Анкета (Community)', shorts: 'Моменти за Shorts' };
     // when to publish: film on Monday evening, its Shorts spread over the week (package.mjs uploadSchedule)
     const when = plan.format === 'short' ? '\n== ГРАФИК ==\nShort: в ден без друго качване, в 19:00 (София); в Studio „Свързано видео“ → филм по същата тема.\n' : `\n== ГРАФИК (YouTube Studio → Насрочване) ==\n${scheduleText(uploadSchedule(new Date(), P.shorts?.length || 3))}\nСлед качване: на всеки Short „Свързано видео“ → филмът; на филма краен екран и 1–2 карти.\n`;
     const pkgBlock = (plan.package ? `\n== ПАКЕТ ЗА ПУБЛИКУВАНЕ — ${NAME_OF[main] || main} ==\n${packageText(plan.package, 'main', LBL)}\n${main !== 'bg' ? `\n== ПАКЕТ ЗА ПУБЛИКУВАНЕ — Български ==\n${packageText(plan.package, 'bg', LBL)}\n` : ''}` : '') + when;

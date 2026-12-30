@@ -78,7 +78,7 @@ export async function shorts(dir, { log = console.log } = {}) {
     if (standalone && existsSync(join(dir, 'shorts', 'short-1.mp4')) && existsSync(join(dir, 'shorts', 'short-1', 'plan.json'))) { log('Short: вече е готов'); return [join(dir, 'shorts', 'short-1.mp4')]; }
     const length = () => Number(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', join(dir, 'video.mp4')]).stdout?.toString()) || 0;
     const list = standalone && existsSync(join(dir, 'video.mp4'))
-        ? [{ start: 0.15, end: length() - 0.3, hook: P.thumbs?.[0] || P.titles?.[0] || { main: plan.title }, title: P.titles?.[0] || { main: plan.title }, line: P.hook }]
+        ? [{ start: 0.15, end: length() - 0.3, hook: P.titles?.[0] || { main: plan.title }, title: P.titles?.[0] || { main: plan.title }, line: P.hook }]
         : P.shorts || [];
     if (!list.length || !existsSync(join(dir, 'video.mp4'))) { log('Shorts: няма моменти или видео'); return []; }
     const main = plan.lang || 'en';
