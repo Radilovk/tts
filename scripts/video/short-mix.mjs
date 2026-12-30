@@ -65,6 +65,8 @@ const srt = (l) => l.map((s, i) => `${i + 1}\n${ts(s.a)} --> ${ts(s.z)}\n${s.tex
 
 export function mix(dir, out, spec, texts, gap = 0.2) {
     const plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8'));
+    // a sentence without its first word ("So…", "But…"), which leans on the film: { "79": { by: 0.32, text, bg } }
+    for (const [n, x] of Object.entries(texts.trim || {})) Object.assign(plan.sentences[n], { start: plan.sentences[n].start + x.by, text: x.text });
     const m = repaint(mixPlan(plan, runs(spec), gap), texts.pictures);
     mkdirSync(join(out, 'dubs'), { recursive: true });
     const cut = (from, to, codec) => {
@@ -78,7 +80,7 @@ export function mix(dir, out, spec, texts, gap = 0.2) {
     const bg = join(dir, 'captions-bg.srt');
     if (existsSync(bg)) {
         const B = readSrt(bg);
-        if (B.length === plan.sentences.length) writeFileSync(join(out, 'captions-bg.srt'), srt(m.sentences.map((s) => ({ a: s.start, z: s.end - 0.05, text: B[s.from].text }))));
+        if (B.length === plan.sentences.length) writeFileSync(join(out, 'captions-bg.srt'), srt(m.sentences.map((s) => ({ a: s.start, z: s.end - 0.05, text: texts.trim?.[s.from]?.bg || B[s.from].text }))));
     }
     writeFileSync(join(out, 'video.mp4'), '');   // (the Short is made from the shots, not from the film's picture)
     const { mood = 'mystery', title, line, i18n = {} } = texts;
