@@ -1,0 +1,271 @@
+{
+ "diagrams": [
+  {
+   "kind": "share",
+   "from": "Without it, four out of six",
+   "to": "four out of six did",
+   "icon": "user",
+   "groups": [
+    {
+     "of": 6,
+     "lit": 4,
+     "cue": "four out of six"
+    }
+   ]
+  },
+  {
+   "kind": "flow",
+   "from": "The bile waits in a small bag",
+   "to": "fat has arrived",
+   "thing": "molecule",
+   "stations": [
+    {
+     "icon": "liver"
+    },
+    {
+     "icon": "gallbladder"
+    },
+    {
+     "icon": "intestine"
+    }
+   ],
+   "events": [
+    {
+     "cue": "The bile waits",
+     "at": 1,
+     "does": "stop"
+    },
+    {
+     "cue": "fat has arrived",
+     "at": 1,
+     "does": "pass",
+     "with": "drop"
+    }
+   ]
+  },
+  {
+   "kind": "map",
+   "from": "In Vienna, a young woman",
+   "to": "how it got there",
+   "places": [
+    {
+     "name": "Vienna",
+     "wiki": "Vienna",
+     "cue": "In Vienna"
+    }
+   ]
+  },
+  {
+   "kind": "scale",
+   "from": "Half of the whole apple",
+   "to": "It took forty-one",
+   "items": [
+    {
+     "value": 65,
+     "show": "65",
+     "icon": "fruits",
+     "cue": "sixty-five minutes"
+    },
+    {
+     "value": 38,
+     "show": "38",
+     "icon": "drop",
+     "cue": "thirty-eight"
+    },
+    {
+     "value": 41,
+     "show": "41",
+     "icon": "bowl_food",
+     "cue": "forty-one"
+    }
+   ]
+  },
+  {
+   "kind": "flow",
+   "from": "When it comes slowly",
+   "to": "It makes fat",
+   "thing": "cube",
+   "stations": [
+    {
+     "icon": "mouth"
+    },
+    {
+     "icon": "intestine"
+    },
+    {
+     "icon": "liver"
+    }
+   ],
+   "events": [
+    {
+     "cue": "the wall of the gut",
+     "at": 1,
+     "does": "break"
+    },
+    {
+     "cue": "run the guard over",
+     "at": 1,
+     "does": "off"
+    },
+    {
+     "cue": "straight to the liver",
+     "at": 2,
+     "does": "fill"
+    }
+   ]
+  },
+  {
+   "kind": "flow",
+   "from": "When a cell starts to go bad",
+   "to": "the sick cell carries on",
+   "thing": "fire",
+   "stations": [
+    {
+     "icon": "circle"
+    },
+    {
+     "icon": "bell_ringing"
+    }
+   ],
+   "events": [
+    {
+     "cue": "sets off an alarm",
+     "at": 1,
+     "does": "hit"
+    },
+    {
+     "cue": "the alarm goes quiet",
+     "at": 1,
+     "does": "off",
+     "with": "syringe"
+    }
+   ]
+  },
+  {
+   "kind": "flow",
+   "from": "They pour out nearly everything",
+   "to": "for years",
+   "thing": "molecule",
+   "stations": [
+    {
+     "icon": "blood_drop"
+    },
+    {
+     "icon": "kidneys"
+    },
+    {
+     "icon": "blood_vessel"
+    }
+   ],
+   "events": [
+    {
+     "cue": "They pour out",
+     "at": 1,
+     "does": "tag",
+     "show": "180",
+     "showCue": "one hundred and eighty"
+    },
+    {
+     "cue": "take back whatever",
+     "at": 1,
+     "does": "pass"
+    },
+    {
+     "cue": "take those back too",
+     "at": 2,
+     "does": "fill"
+    }
+   ]
+  }
+ ],
+ "proofs": [
+  {
+   "cue": "In these there was none",
+   "source": 1
+  },
+  {
+   "cue": "four out of six did",
+   "source": 3
+  },
+  {
+   "cue": "ninety-five percent",
+   "source": 4
+  },
+  {
+   "cue": "highest level ever recorded",
+   "source": 5
+  },
+  {
+   "cue": "They were made with an artificial fat",
+   "source": 7
+  },
+  {
+   "cue": "lower some of the forever",
+   "source": 8
+  },
+  {
+   "cue": "no longer get bananas",
+   "source": 9
+  },
+  {
+   "cue": "sixty-five minutes",
+   "source": 10
+  },
+  {
+   "cue": "run the guard over",
+   "source": 11
+  },
+  {
+   "cue": "fat twice as fast",
+   "source": 12
+  },
+  {
+   "cue": "One explanation is",
+   "source": 14
+  },
+  {
+   "cue": "A woman of sixty-five",
+   "source": 15
+  },
+  {
+   "cue": "more than half of the drip spas",
+   "source": 16
+  },
+  {
+   "cue": "eighteen percent more",
+   "source": 17
+  },
+  {
+   "cue": "found in mice",
+   "source": 18
+  },
+  {
+   "cue": "breast tumors are full",
+   "source": 19
+  },
+  {
+   "cue": "that benefit is gone",
+   "source": 20
+  },
+  {
+   "cue": "thirteen percent less fat",
+   "source": 21
+  },
+  {
+   "cue": "sixty-one percent more benzene",
+   "source": 22
+  },
+  {
+   "cue": "making formaldehyde",
+   "source": 23
+  },
+  {
+   "cue": "ninety-four percent less",
+   "source": 26
+  },
+  {
+   "cue": "two hundred and forty thousand",
+   "source": 27
+  }
+ ]
+}
