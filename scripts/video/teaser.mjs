@@ -11,7 +11,7 @@
 // (a clip or photo by its address, or a file of the repository: video/media/…)
 //   "teaser": [{ "cue": "potato chips", "url": "https://…mp4", "at": 3, "page": "…", "source": "…", "license": "…" },
 //              { "cue": "A zoo bans bananas", "visual": "a monkey eating", "queries": ["monkey eating"] }]
-import { assetKey, voiced, VOICED } from './edit.mjs';
+import { assetKey, voiced, VOICED, cutWords } from './edit.mjs';
 import { pausesOf } from './fit.mjs';
 
 export const TEASE = 30;         // a pause this early ends a teaser
@@ -60,6 +60,7 @@ export function hushes(pcm, rate) {
 // after the two seconds instead of before them). wav: the samples' bytes. → [what is wrong]
 export function voiceFaults(wav, rate, sentences) {
     const out = [], pcm = new Int16Array(wav.buffer.slice(wav.byteOffset, wav.byteOffset + (wav.byteLength & ~1)));
+    for (const t of cutWords(pcm, rate)) out.push(`отрязана дума на ${t.toFixed(1)} с, в „${(sentences.filter((x) => x.start <= t).at(-1)?.text || '').slice(-50)}“`);
     const last = teaserLast(sentences);
     if (last >= 0) {
         const back = sentences[last + 1].start, pauses = hushes(pcm.subarray(0, Math.round(rate * (back + 1))), rate);

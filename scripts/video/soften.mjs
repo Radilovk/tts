@@ -67,6 +67,29 @@ export function softEdges(pcm, rate, { tail = 0 } = {}) {
     return { pcm: y, outs, ins };
 }
 
+// The voice's mouth clicks: a tick of a few ms alone in a pause (a film had one at -12 dB in the quiet before a line).
+// Quieted in place: pcm is changed. A consonant is not one: "t", "k" lie next to their word or last longer. → [seconds]
+export function unclick(pcm, rate) {
+    const F = Math.round(rate * 0.005), n = Math.floor(pcm.length / F), out = [];
+    const top = new Float64Array(n), e = new Float64Array(n);
+    for (let f = 0; f < n; f++) for (let i = f * F; i < (f + 1) * F; i++) { top[f] = Math.max(top[f], Math.abs(pcm[i])); e[f] += pcm[i] * pcm[i] / F; }
+    const quiet = (a, b, ref) => { for (let f = Math.max(0, a); f < Math.min(n, b); f++) if (top[f] > ref) return false; return true; };
+    for (let f = 1; f < n - 1; f++) {
+        if (top[f] < 1000 || top[f] < top[f - 1] || top[f] < top[f + 1]) continue;
+        const ref = Math.min(top[f] / 4, 700);
+        // at most 3 frames (15 ms) of it, 150 ms of quiet before, 80 ms after (nearer, it may be how the word begins)
+        if (!quiet(f - 31, f - 1, ref) || !quiet(f + 2, f + 18, ref)) continue;
+        const a = (f - 1) * F, b = Math.min(pcm.length, (f + 2) * F);
+        let first = b, last = a;
+        for (let i = a; i < b; i++) if (Math.abs(pcm[i]) > top[f] / 4) { first = Math.min(first, i); last = i; }
+        if (last - first > rate * 0.006) continue;
+        const from = Math.max(0, first - Math.round(rate * 0.002)), to = Math.min(pcm.length, last + Math.round(rate * 0.006));
+        for (let i = from; i < to; i++) pcm[i] = Math.round(pcm[i] * Math.min(1, 25 / top[f]));
+        out.push(first / rate);
+    }
+    return out;
+}
+
 function readPcm(file, rate) {
     const r = spawnSync('ffmpeg', ['-v', 'error', '-i', file, '-ac', '1', '-ar', String(rate), '-f', 's16le', 'pipe:1'], { maxBuffer: 1 << 30 });
     if (r.status !== 0) throw new Error(`ffmpeg: ${String(r.stderr).slice(-300)}`);

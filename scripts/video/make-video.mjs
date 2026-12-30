@@ -36,7 +36,7 @@
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { parsePauses, pauseOf, placeBeats, noRepeat, assetKey, insertSilences, closingStyle } from './edit.mjs';
-import { softEdges, TAIL } from './soften.mjs';
+import { softEdges, unclick, TAIL } from './soften.mjs';
 import { join, resolve, basename, extname } from 'node:path';
 
 globalThis.window ??= globalThis;
@@ -435,6 +435,7 @@ const voiceDone = FOOTAGE_ONLY ? Promise.resolve() : (async () => {
     }
     // no hard stop before a silence, no hard start after one, and TAIL seconds of quiet after the last
     // word while the picture fades to black (soften.mjs; the times do not move)
+    { const c = unclick(voice, RATE); if (c.length) log(`Щракания с уста в паузите, заглушени: ${c.length} (${c.slice(0, 8).map((t) => t.toFixed(1)).join(', ')} с)`); }
     voice = softEdges(voice, RATE, { tail: END }).pcm;
     writeFileSync(join(OUT, 'voice.wav'), Buffer.from(await pcmToWav(voice, RATE).arrayBuffer()));
     log(`Глас готов: ${(total / 60).toFixed(1)} мин, ${sentences.length} изречения (${el()})`);

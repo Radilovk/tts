@@ -195,9 +195,30 @@ export function afterTail(pcm, next, rate) {
         if (f - g < 40 && g - q >= 12 && q >= 0 && f < n - 1 && voiced(pcm, from + (g + 1) * F, from + (f + 1) * F, rate) < VOICED) { f = g; continue; }
         break;
     }
-    const end = from + (f + 1) * F + Math.round(rate * 0.25);
-    return Math.min(next, end);
+    // (never into the sound that follows: 0.25 s after "all" lay in the middle of "three", and the film's two seconds of
+    // silence split that word)
+    let k = f + 1;
+    while (k < n && quiet(k)) k++;
+    const end = from + (f + 1) * F + Math.round(rate * 0.25), sound = k < n ? from + Math.max(f + 1, k - 2) * F : next;
+    return Math.min(next, end, sound);
 }
+
+// Words cut while the voice was still loud: a stretch of pure silence (≥ 0.1 s of zeros) that begins, or ends, within 60 ms of
+// full voice. A word that ends by itself falls for longer than that. (Even after softEdges' 50 ms fall it is found.)
+// → [seconds]
+export function cutWords(pcm, rate) {
+    const out = [], w = Math.round(rate * 0.02), min = Math.round(rate * 0.1);
+    const db = (a, b) => { let q = 0; a = Math.max(0, a); b = Math.min(pcm.length, b); for (let i = a; i < b; i++) q += pcm[i] * pcm[i]; return 10 * Math.log10(q / Math.max(1, b - a) / 32768 ** 2 + 1e-12); };
+    for (let i = 0; i < pcm.length;) {
+        if (Math.abs(pcm[i]) > 1) { i++; continue; }
+        let j = i;
+        while (j < pcm.length && Math.abs(pcm[j]) <= 1) j++;
+        if (j - i >= min && i > 0 && db(i - 3 * w, i - 2 * w) > CUT_DB) out.push(i / rate);
+        i = j;
+    }
+    return out;
+}
+const CUT_DB = -24;             // 40–60 ms before pure silence a word that ends by itself is at -34 or lower; the cut "three" was at -17
 
 // The pauses put into the voice: holes = [{ next, len }] (samples), in order. Each silence goes after
 // the line's natural tail (afterTail), the sound fading out over 40 ms before it and back in after,
