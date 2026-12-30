@@ -72,6 +72,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      # a film over GitHub's 100 MB a file: video.mp4.part-NN in its folder, joined and checked here
+      - name: A film sent in parts
+        if: inputs.command == 'upload'
+        run: |
+          d=$(node -e 'const a=(process.env.YT_ARGS||"").trim(); console.log((a.startsWith("[")?JSON.parse(a):a.split(/\s+/))[0])')
+          [ -f "$d/video.mp4.part-00" ] || exit 0
+          cat "$d"/video.mp4.part-* > "$d/video.mp4" && rm "$d"/video.mp4.part-*
+          (cd "$d" && sha256sum -c video.sha256)
       - name: Video of a "Make video" run
         if: inputs.command == 'upload-run' || inputs.command == 'meta-run' || inputs.command == 'meta-shorts-run' || inputs.command == 'upload-shorts-run'
         env:
