@@ -51,10 +51,10 @@ async function pixabayTurn() {
     }
 }
 
-async function getJson(url, headers = {}) {
-    for (let i = 0; i < 4; i++) {
+async function getJson(url, headers = {}, tries = 4) {
+    for (let i = 0; i < tries; i++) {
         const r = await fetch(url, { headers: { 'User-Agent': UA, ...headers }, signal: AbortSignal.timeout(20000) });
-        if (r.status === 429) { await sleep(5000 * (i + 1)); continue; }
+        if (r.status === 429) { if (i + 1 < tries) await sleep(5000 * (i + 1)); continue; }
         if (!r.ok) throw new Error(`${new URL(url).host}: HTTP ${r.status}`);
         const j = await r.json();
         // Wikimedia says "too busy" with a 200 and an error in the body (a check lost Andrew Carnegie's
@@ -444,8 +444,13 @@ export async function nasa(query) {
 }
 
 // ---- Openverse (no key): free-licensed images from many collections ----
+// Without a key it allows few searches a day from one address, and a build machine's address is shared: once it says
+// "too many", waiting does not help. A film's preparation spent most of its 18 minutes of second searches in 77 such
+// waits (50 s each, every other library standing by). So: no waiting, and after the second refusal it is not asked again.
+let openverseNo = 0;
 export async function openverse(query) {
-    const d = await getJson(`https://api.openverse.org/v1/images/?${new URLSearchParams({ q: query, license_type: 'commercial', aspect_ratio: UPRIGHT ? 'tall' : 'wide', size: 'large', page_size: '15' })}`);
+    if (openverseNo >= 2) return [];
+    const d = await getJson(`https://api.openverse.org/v1/images/?${new URLSearchParams({ q: query, license_type: 'commercial', aspect_ratio: UPRIGHT ? 'tall' : 'wide', size: 'large', page_size: '15' })}`, {}, 1).catch((e) => { if (/лимит/.test(e.message)) openverseNo++; throw e; });
     return (d.results || []).filter((r) => !r.width || (UPRIGHT ? r.height >= W * 0.8 : r.width >= W * 0.8)).map((r) => ({
         id: `openverse-${r.id}`, source: `Openverse/${r.source || r.provider || ''}`, kind: 'photo', url: r.url, thumb: r.thumbnail || r.url,
         width: r.width || 0, height: r.height || 0, author: r.creator || '', page: r.foreign_landing_url || '', license: `${(r.license || '').toUpperCase()} ${r.license_version || ''}`.trim(),

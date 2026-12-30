@@ -68,3 +68,18 @@ test('everything down: what an earlier run found; and if nothing ever: a reporte
     assert.equal(await lookup(), null);
     assert.ok(S.entityErrors.has('Andrew Carnegie'), 'reported as an error');
 });
+
+test('Openverse: a refusal is not waited for, and after two it is not asked again', async () => {
+    const { openverse } = await import('../sources.mjs?openverse');
+    const real = globalThis.fetch;
+    let asked = 0;
+    globalThis.fetch = async () => { asked++; return new Response('', { status: 429 }); };
+    try {
+        const t = Date.now();
+        await assert.rejects(openverse('one'), /лимит/);
+        await assert.rejects(openverse('two'), /лимит/);
+        assert.deepEqual(await openverse('three'), []);
+        assert.equal(asked, 2);
+        assert.ok(Date.now() - t < 1000);
+    } finally { globalThis.fetch = real; }
+});
