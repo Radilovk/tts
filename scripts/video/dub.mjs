@@ -164,9 +164,11 @@ function strikeOf(plan, i) {
     return h ? h.start + h.strike : null;
 }
 // what is laid over the picture one by one: the sentences, and a striking word on its own, on its picture to the frame
-export function unitsOf(plan, text) {
+// late: { "<sentence, from 1>": seconds } — it begins this much after its picture (a number said when the diagram shows it)
+export function unitsOf(plan, text, late = {}) {
     const U = [];
-    plan.sentences.forEach((s, i) => {
+    plan.sentences.forEach((x, i) => {
+        const s = late[i + 1] ? { ...x, start: x.start + late[i + 1] } : x;
         const t = strikeOf(plan, i), m = t != null && text[i].match(/^(.*?\S\s*…)\s*(\S.*)$/s);
         if (!m) { U.push({ ...s, text: text[i], i }); return; }
         U.push({ ...s, end: t, pause: 0, text: m[1], i, exact: true }, { ...s, start: t, para: false, text: m[2], i, exact: true });
@@ -242,12 +244,13 @@ async function layDub({ plan, lang, S, told, out, takes }) {
     // every sentence at its own picture (retime.mjs anchored): on the film of 10.12.2026 the paragraph
     // layout left 25 Bulgarian sentences 0.7–2.4 s off the shot made for them; anchored: 5, at most 1 s
     const laid = anchored(clips, S, total, { rate: RATE, tempo });
+    writeFileSync(join(out, 'laid.json'), JSON.stringify(S.map((s, k) => ({ i: s.i, picture: s.start, start: laid.times[k][0], end: laid.times[k][1], tempo: laid.speed[k], text: s.text }))));
     { const o = laid.offsets.map(Math.abs); log(`  изречение спрямо кадъра си: над 0,7 с ${o.filter((x) => x > 0.7).length}, най-много ${Math.max(...o).toFixed(1)} с`); }
     // soft edges, and as long as the picture (which runs TAIL seconds past the last word, fading out)
     unclick(laid.pcm, RATE);
     const pcm = softEdges(laid.pcm, RATE, { tail: Math.max(0, (plan.total + TAIL) - laid.pcm.length / RATE) }).pcm;
     const audio = join(out, `audio-${lang}.m4a`);
-    ff(['-f', 's16le', '-ar', String(RATE), '-ac', '1', '-i', 'pipe:0', '-c:a', 'aac', '-b:a', '80k', '-ar', '48000', '-ac', '1', '-metadata:s:a:0', `language=${lang}`, audio],
+    ff(['-f', 's16le', '-ar', String(RATE), '-ac', '1', '-i', 'pipe:0', '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '1', '-metadata:s:a:0', `language=${lang}`, audio],
         Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength));
     writeFileSync(join(out, `captions-${lang}.srt`), srt(sentenceTimes(S, laid.times), told.items));
     return { ...laid, pcm };
@@ -273,7 +276,7 @@ export async function dub(dir, lang, { textOnly = false, lay = false } = {}) {
     writeFileSync(words[1], `${JSON.stringify(told, null, 1)}\n`);
     log(`  ${ready ? 'готовият текст' : 'преведено'} (${Math.round((Date.now() - t0) / 1000)} с)`);
     if (textOnly) { writeFileSync(join(out, `cost-${lang}.txt`), `${(meter.total() - before).toFixed(3)}\n`); return out; }
-    const S = unitsOf(plan, told.items), text = S.map((s) => s.text);
+    const S = unitsOf(plan, told.items, told.late), text = S.map((s) => s.text);
     if (lay) { await layDub({ plan, lang, S, told, out, takes: readTakes(out) }); return out; }
 
     // the voice: blocks of whole items (never a translated sentence split), paragraphs kept

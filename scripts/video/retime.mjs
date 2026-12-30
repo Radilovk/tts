@@ -35,12 +35,22 @@ export function cutPoints(pcm, marks, rate, back = 0.35) {
     });
 }
 
+// a breath taken before the next sentence lies at the end of this one: a short soft sound after a silence. The voice ends before it.
+function noBreath(pcm, rate, hi) {
+    const F = Math.round(rate * 0.01), rms = (k) => { let s = 0; for (let q = k * F; q < (k + 1) * F; q++) s += pcm[q] * pcm[q]; return Math.sqrt(s / F); };
+    let k = Math.floor(hi / F) - 1, soft = 0; const z = k;
+    while (k > 0 && rms(k) >= 150 && z - k < 45) { soft = Math.max(soft, rms(k)); k--; }
+    let j = k; while (j > 0 && rms(j) < 150) j--;
+    return k > 0 && z - k < 45 && k - j >= 12 && soft < 900 && j > 20 ? noBreath(pcm, rate, (j + 1) * F) : hi;
+}
+
 // one sentence: its sound without the silence at its ends (40 ms kept before, 0.22 s of decay after, faded)
 export function trimSentence(pcm, rate) {
     let lo = 0, hi = pcm.length - 1;
     while (lo < hi && Math.abs(pcm[lo]) < THR_IN) lo++;      // (a soft consonant is far below THR)
     while (hi > lo && Math.abs(pcm[hi]) < THR) hi--;
     if (hi <= lo) return new Int16Array(0);
+    hi = noBreath(pcm, rate, hi);
     const c = pcm.slice(Math.max(0, lo - Math.round(rate * 0.04)), Math.min(pcm.length, hi + Math.round(rate * 0.22)));
     const fo = Math.min(c.length, Math.round(rate * 0.12)), fi = Math.min(c.length, Math.round(rate * 0.02));
     for (let q = 1; q <= fo; q++) c[c.length - q] = Math.round(c[c.length - q] * ((q - 1) / fo));
@@ -100,62 +110,80 @@ export function layout(clips, S, total, { rate, tempo }) {
     return { pcm: out.subarray(0, Math.ceil(length * rate)), times, slowed, sped, late, length };
 }
 
-// The same, but every sentence starts at ITS OWN picture (S[i].start), not just the paragraph: the
-// words and the shot cut for them stay together. A sentence may begin up to EARLY s before its picture,
-// up to EARLY_MAX s when it would otherwise leave a hole longer than HOLE s in the voice; it starts late only when the one before is still speaking.
-// The paragraph's tempo (≤ 12 % either way) is the smallest change that keeps every sentence within
-// LATE_OK of its picture, if one does. → the same result as layout(), plus offsets: [start − picture]
-const EARLY = 0.3, EARLY_MAX = 1.0, HOLE = 0.9, LATE_OK = 0.3, MIN_GAP = 0.25;
+// The same, but every sentence starts at ITS OWN picture (S[i].start), not just the paragraph: the words and the shot
+// cut for them stay together. For the whole film at once: where each sentence starts and at what tempo, so that together
+// they are nearest to their pictures with the least change of the voice (exact, by dynamic programming over a grid of
+// starts and tempos). Walking paragraph by paragraph, one long sentence pushed all after it: 34 late, up to 1.3 s, where
+// this leaves none past 0.5 s. A sentence is never closer than MIN_GAP to the one before; it may start a little early.
+// S[i].exact: on its picture to the frame (a teaser's strike). → the same result as layout(), plus offsets: [start − picture]
+const STEP = 0.04, EARLY = 8, LATE = 30, TEMPOS = Array.from({ length: 14 }, (_, k) => 0.9 + 0.02 * k), LATE_OK = 0.3, MIN_GAP = 0.02, LEAD_IN = 0.04, DECAY = 0.22;
 export function anchored(clips, S, total, { rate, tempo }) {
     if (clips.length !== S.length) throw new Error(`изреченията не съвпадат: ${clips.length} / ${S.length}`);
-    const paras = [];
-    S.forEach((s, i) => { if (s.para || !paras.length) paras.push([]); paras.at(-1).push(i); });
-    const out = new Int16Array(Math.ceil((total + 30) * rate));
-    const times = new Array(S.length), offsets = new Array(S.length).fill(0);
-    let cursor = 0, slowed = 0, sped = 0, late = 0, end = 0;
-    const place = (idx, lens, from) => {
-        let c = from; const at = [];
-        idx.forEach((i, q) => {
-            // up to EARLY before its picture; up to EARLY_MAX when it would leave a hole longer than HOLE
-            // (a teaser's line is on its picture to the frame: its sound begins after the 40 ms trimSentence leaves before it)
-            const early = S[i].exact ? (S[i].start ? 0.04 : 0) : q ? Math.min(EARLY_MAX, Math.max(EARLY, S[i].start - c - HOLE)) : 0;
-            const a = Math.max(S[i].start - early, c); at.push(a); c = a + lens[q] + (S[i].pause ? S[i].pause + 0.3 : S[i].exact ? -0.12 : MIN_GAP);
-        });
-        return at;
+    const ids = S.map((_, i) => i).filter((i) => clips[i].length), len = clips.map((c) => c.length / rate);
+    // (its sound begins after the 40 ms trimSentence leaves before it)
+    const at0 = (i) => Math.max(0, S[i].start - LEAD_IN), nO = EARLY + LATE + 1, nT = TEMPOS.length;
+    const own = (i, o, f) => {
+        const off = (o - EARLY) * STEP, l = Math.log(TEMPOS[f]);
+        if (S[i].exact ? off : at0(i) + off < 0) return Infinity;
+        let c = (off < 0 ? 1.2 : 1) * off * off * 6 + (off > 0.32 ? (off - 0.32) * 4 : 0) + (l / 0.07) ** 2 * (l > 0 ? 0.16 : 0.22);
+        // a pause for thought: the picture stops on the last word, so the words end there
+        if (S[i].pause) c += Math.max(0, at0(i) + off + len[i] / TEMPOS[f] - DECAY - (S[i].end - S[i].pause)) ** 2 * 6;
+        return c;
     };
-    paras.forEach((idx, k) => {
-        const T1 = k + 1 < paras.length ? S[paras[k + 1][0]].start : total;
-        const speech = idx.reduce((a, i) => a + clips[i].length / rate, 0);
-        if (!speech) return;
-        const fixed = idx.reduce((a, i, q) => a + (S[i].pause ? S[i].pause + 0.3 : q < idx.length - 1 ? MIN_GAP : 0), 0);
-        const room = T1 - Math.max(S[idx[0]].start, cursor) - fixed;
-        // the paragraph's own fit, then faster in small steps while a sentence would still start late
-        let f = room > 0 ? Math.min(FAST, Math.max(SLOW, speech / room)) : FAST;
-        if (Math.abs(f - 1) < 0.01) f = 1;
-        let at;
-        for (;;) {
-            const lens = idx.map((i) => clips[i].length / rate / f);
-            at = place(idx, lens, cursor);
-            const worst = Math.max(...idx.map((i, q) => at[q] - S[i].start));
-            if (worst <= LATE_OK || f >= FAST) break;
-            f = Math.min(FAST, f + 0.02);
+    let prev = null; const back = [];
+    ids.forEach((i, k) => {
+        const cost = new Float64Array(nO * nT).fill(Infinity), from = new Int32Array(nO * nT).fill(-1), h = k ? ids[k - 1] : -1, para = !!S[i].para;
+        for (let o = 0; o < nO; o++) {
+            const a = at0(i) + (o - EARLY) * STEP;
+            // the best way here for each tempo before it; the change of tempo is weighed after
+            const best = new Float64Array(nT).fill(Infinity), arg = new Int32Array(nT).fill(-1);
+            if (k) for (let f = 0; f < nT; f++) for (let q = 0; q < nO; q++) {
+                const c = prev[q * nT + f]; if (c === Infinity) continue;
+                const gap = a - (at0(h) + (q - EARLY) * STEP + len[h] / TEMPOS[f]), want = S[h].pause ? S[h].pause * 0.5 : para ? 0.25 : S[i].exact || S[h].exact ? 0 : 0.12;
+                if (gap < (S[i].exact ? -0.12 : MIN_GAP)) continue;
+                // (a gap too short to breathe; a hole in the voice)
+                const g = c + (gap < want ? ((want - gap) / 0.15) ** 2 * 0.12 : 0) + (!para && !S[h].pause && gap > 0.7 ? (gap - 0.7) ** 2 * 0.8 : 0);
+                if (g < best[f]) { best[f] = g; arg[f] = q * nT + f; }
+            }
+            for (let f = 0; f < nT; f++) {
+                const w = own(i, o, f); if (w === Infinity) continue;
+                if (!k) { cost[o * nT + f] = w; continue; }
+                for (let p = 0; p < nT; p++) {
+                    const c = best[p] + w + ((TEMPOS[f] - TEMPOS[p]) / 0.06) ** 2 * (para ? 0.05 : 0.2);
+                    if (c < cost[o * nT + f]) { cost[o * nT + f] = c; from[o * nT + f] = arg[p]; }
+                }
+            }
         }
-        if (f < 1) slowed++; else if (f > 1) sped++;
-        const cl = idx.map((i) => (f === 1 || !clips[i].length ? clips[i] : tempo(clips[i], f)));
-        at = place(idx, cl.map((c) => c.length / rate), cursor);
-        cl.forEach((c, q) => {
-            const i = idx[q], o = Math.round(at[q] * rate);
-            if (o < out.length) out.set(c.subarray(0, Math.min(c.length, out.length - o)), o);
-            times[i] = [at[q], at[q] + c.length / rate];
-            offsets[i] = at[q] - S[i].start;
-            if (offsets[i] > LATE_OK) late++;
-            end = Math.max(end, times[i][1]);
-        });
-        cursor = end + 0.35;
+        // (no room at all, a voice far longer than its pictures: it simply follows the one before)
+        if (!cost.some((c) => c < Infinity)) return void back.push(null);
+        prev = cost; back.push(from);
     });
-    S.forEach((s, i) => { if (!times[i]) times[i] = [s.start, s.start]; });
+    if (back.includes(null)) return follow(clips, S, total, { rate, tempo });
+    const start = new Array(S.length), speed = new Array(S.length).fill(1);
+    let at = prev ? prev.indexOf(Math.min(...prev)) : -1;
+    for (let k = ids.length - 1; k >= 0; k--) { start[ids[k]] = at0(ids[k]) + (Math.floor(at / nT) - EARLY) * STEP; speed[ids[k]] = TEMPOS[at % nT]; at = back[k][at]; }
+    return lay(clips, S, total, { rate, tempo, start, speed });
+}
+// one after the other as fast as it may, each no earlier than its picture
+function follow(clips, S, total, { rate, tempo }) {
+    let c = 0; const start = S.map((s, i) => { const a = Math.max(s.start - (s.start ? LEAD_IN : 0), c); if (clips[i].length) c = a + clips[i].length / rate / FAST + (s.pause ? s.pause * 0.5 : 0.1); return a; });
+    return lay(clips, S, total, { rate, tempo, start, speed: S.map(() => FAST) });
+}
+function lay(clips, S, total, { rate, tempo, start, speed }) {
+    const out = new Int16Array(Math.ceil((total + 30) * rate)), times = new Array(S.length), offsets = new Array(S.length).fill(0);
+    let slowed = 0, sped = 0, late = 0, end = 0;
+    clips.forEach((clip, i) => {
+        if (!clip.length) { times[i] = [S[i].start, S[i].start]; return; }
+        const f = speed[i], c = Math.abs(f - 1) < 0.005 ? clip : tempo(clip, f), o = Math.round(start[i] * rate);
+        if (f < 0.995) slowed++; else if (f > 1.005) sped++;
+        for (let q = 0; q < c.length && o + q < out.length; q++) out[o + q] = Math.max(-32768, Math.min(32767, out[o + q] + c[q]));
+        times[i] = [start[i], start[i] + c.length / rate];
+        offsets[i] = start[i] + (S[i].start ? LEAD_IN : 0) - S[i].start;
+        if (offsets[i] > LATE_OK) late++;
+        end = Math.max(end, times[i][1]);
+    });
     const length = Math.max(total, end);
-    return { pcm: out.subarray(0, Math.ceil(length * rate)), times, offsets, slowed, sped, late, length };
+    return { pcm: out.subarray(0, Math.ceil(length * rate)), times, offsets, speed, slowed, sped, late, length };
 }
 
 export const srtTime = (t) => {
