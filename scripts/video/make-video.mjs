@@ -908,9 +908,9 @@ const shots = built.shots.map((p) => {
     const last = SHORT ? -1 : teaserLast(sentences, FOOTAGE_ONLY ? TEASE + 6 : TEASE);
     let pauses = [];
     if (last >= 0 && !FOOTAGE_ONLY) {
-        const { pausesOf } = await import('./fit.mjs');
+        const { hushes } = await import('./teaser.mjs');
         const b = readFileSync(join(OUT, 'voice.wav')).subarray(44, 44 + 2 * Math.round(RATE * (sentences[last + 1].start + 1)));
-        pauses = pausesOf(new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.byteLength & ~1))), RATE, 0.1);
+        pauses = hushes(new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.byteLength & ~1))), RATE);
     }
     const n = cutTeaser(shots, sentences, last, { pauses, own: ownVisuals?.teaser || [],
         cands: (i) => (scenes.find((s) => i >= s.from && i <= s.to)?.cands || []).filter((c) => c.score >= OK && c.kind !== 'card').sort((a, b) => b.score - a.score) });

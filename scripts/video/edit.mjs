@@ -159,6 +159,16 @@ export function closingStyle(base, lang) {
     return `${base}; ${CLOSING[lang] || CLOSING.en}`.slice(0, 160);
 }
 
+// A breath or a short word? A word has a voice: most of its sound lies under ~1 kHz; a breath is hiss (measured on a film's
+// own voice: its breaths up to 0.29, "fat" 0.38, "wrong" 0.58). → the share of [a, b) under ~1 kHz
+export const VOICED = 0.33;
+export function voiced(pcm, a, b, rate) {
+    const k = 1 - Math.exp(-2 * Math.PI * 1000 / rate);
+    let l1 = 0, l2 = 0, low = 0, all = 0;
+    for (let i = Math.max(0, a); i < Math.min(pcm.length, b); i++) { l1 += k * (pcm[i] - l1); l2 += k * (l1 - l2); low += l2 * l2; all += pcm[i] * pcm[i]; }
+    return all ? low / all : 0;
+}
+
 // Where the line has died away before `next` (the sample where the next sentence begins): the end of
 // the last sustained speech + ~0.25 s of its natural decay. A breath just before the next sentence
 // (a short sound after a quiet gap) is passed over: the silence goes before it, so the voice breathes
@@ -176,12 +186,13 @@ export function afterTail(pcm, next, rate) {
     for (;;) {
         while (f >= 0 && quiet(f)) f--;
         if (f < 0) return next;
-        // a sound run: a breath if short (< 0.4 s) and quiet comes again before it (≥ 0.12 s)
+        // a sound run: a breath if short (< 0.4 s), quiet before it (≥ 0.12 s) and without a voice (a last word after
+        // a "…" is as short: a film's two seconds of silence once went before its last word, "wrong")
         let g = f;
         while (g >= 0 && !quiet(g)) g--;
         let q = g;
         while (q >= 0 && quiet(q)) q--;
-        if (f - g < 40 && g - q >= 12 && q >= 0 && f < n - 1) { f = g; continue; }
+        if (f - g < 40 && g - q >= 12 && q >= 0 && f < n - 1 && voiced(pcm, from + (g + 1) * F, from + (f + 1) * F, rate) < VOICED) { f = g; continue; }
         break;
     }
     const end = from + (f + 1) * F + Math.round(rate * 0.25);

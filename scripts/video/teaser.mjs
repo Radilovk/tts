@@ -11,7 +11,8 @@
 // (a clip or photo by its address, or a file of the repository: video/media/…)
 //   "teaser": [{ "cue": "potato chips", "url": "https://…mp4", "at": 3, "page": "…", "source": "…", "license": "…" },
 //              { "cue": "A zoo bans bananas", "visual": "a monkey eating", "queries": ["monkey eating"] }]
-import { assetKey } from './edit.mjs';
+import { assetKey, voiced, VOICED } from './edit.mjs';
+import { pausesOf } from './fit.mjs';
 
 export const TEASE = 30;         // a pause this early ends a teaser
 export const PIECE = 1.05;       // about how long one picture stands
@@ -38,6 +39,18 @@ export function teaserScenes(scenes, last, own = [], sentences = []) {
             out.push({ ...s, from: i, to: i, queries, visual: mine.map((o) => o.visual).filter(Boolean).join('; ') || s.visual, tease: true, hold: null, reveal: false, subject: mine.length ? null : s.subject });
         }
         if (s.to > last) out.push({ ...s, from: last + 1 });
+    }
+    return out;
+}
+
+// the voice's silences with the breaths taken for silence too: [[from, to]] seconds. (The narrator breathed in after
+// "potato chips"; the quiet before the breath was taken for the "…", and the film's first strike was lost.)
+export function hushes(pcm, rate) {
+    const out = [];
+    for (const [a, b] of pausesOf(pcm, rate, 0.1)) {
+        const p = out.at(-1);
+        if (p && a - p[1] < 0.4 && voiced(pcm, Math.round(p[1] * rate), Math.round(a * rate), rate) < VOICED) p[1] = b;
+        else out.push([a, b]);
     }
     return out;
 }

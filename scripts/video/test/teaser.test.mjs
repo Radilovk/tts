@@ -71,3 +71,26 @@ test('its sounds: a boom on every strike, a rise into the silence; the opening c
     const late = S().map((x, i) => ({ ...x, start: x.start * 1.8 }));
     assert.deepEqual(openingFaults({ sentences: late, title: 'Your Detox' }), []);
 });
+
+// made sounds at 24 kHz: a voice (180 Hz with overtones), a breath (hiss), silence
+const R = 24000;
+const make = (...l) => Int16Array.from(l.flatMap(([kind, d]) => Array.from({ length: Math.round(d * R) }, (_, i) =>
+    kind === 'voice' ? 6000 * (Math.sin(i * 0.0471) + 0.4 * Math.sin(i * 0.1413)) : kind === 'breath' ? 900 * ((i % 2 ? 1 : -1) * (0.6 + 0.4 * Math.sin(i * 1.7))) : 0)));
+
+test('a breath after the striking word is not taken for the "…" before it', async () => {
+    const { hushes } = await import('../teaser.mjs');
+    // "Her doctors give her" … "potato chips." (breath) "A zoo…", as the narrator really read it
+    const p = hushes(make(['voice', 1.05], ['', 0.6], ['voice', 0.7], ['', 0.9], ['breath', 0.1], ['', 0.12], ['voice', 0.5]), R);
+    assert.equal(p.length, 2);
+    const s = strikes([{ text: 'Her doctors give her… potato chips.', start: 0 }, { text: 'A zoo bans bananas.', start: 3.4 }], 0, p);
+    assert.ok(Math.abs(s[0].t - 1.65) < 0.03, `${s[0].t}`);
+});
+
+test('the silence goes after a short last word, not before it; a breath is still passed over', async () => {
+    const { afterTail } = await import('../edit.mjs');
+    const word = make(['voice', 1.5], ['', 0.5], ['voice', 0.3], ['', 0.6]);
+    assert.ok(afterTail(word, word.length, R) / R > 2.3);
+    const breath = make(['voice', 1.5], ['', 0.5], ['breath', 0.3], ['', 0.6]);
+    const at = afterTail(breath, breath.length, R) / R;
+    assert.ok(at > 1.5 && at < 1.9, `${at}`);
+});
