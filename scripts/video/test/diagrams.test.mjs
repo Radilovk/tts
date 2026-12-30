@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { cueAt, numbersIn, isSaid, timed, sourceTag, proofsAt, placeDiagrams, placeProofs, locate, planVisuals, ICONS } from '../diagrams.mjs';
+import { cueAt, numbersIn, isSaid, timed, sourceTag, proofsAt, placeDiagrams, placeProofs, settled, REST, locate, planVisuals, ICONS } from '../diagrams.mjs';
 import { estimate } from './diagrams-preview.mjs';
 import { placeBeats, noRepeat } from '../edit.mjs';
 
@@ -73,6 +73,20 @@ test('a diagram takes its time from the shots, keeps their footage as a stand-in
     const S2 = S.map((x, i) => ({ ...x, ...(i === 2 ? { pause: 1.8, pauseStyle: 'accent' } : {}) }));
     placeBeats(shots, S2);
     assert.ok(shots.find((x) => x.assets[0].kind === 'diagram').beat);
+});
+
+test('a diagram is not cut off in its last movement: it goes on under the next sentence, never into a pause', () => {
+    const say = ['A first long sentence stands here.', 'Half of the apple is gone in sixty-five minutes.', 'But the smoothie took forty-one.', 'So it is juice with a better reputation.', 'And then something else is said.', 'And the end.'];
+    const mk = (pause) => say.map((text, i) => ({ text, start: 20 + i * 5, end: 25 + i * 5, pause: pause === i ? 1.5 : 0 }));
+    const own = { kind: 'scale', from: 'Half of the apple', to: 'forty-one', items: [{ value: 65, show: '65', cue: 'sixty-five' }, { value: 41, show: '41', cue: 'forty-one' }] };
+    const shots = () => [[0, 25], [25, 30], [30, 35], [35, 40], [40, 60]].map(([start, end], i) => ({ start, end, assets: [{ kind: 'photo', page: `p${i}` }] }));
+    const put = (p) => { const l = mk(p), r = timed(own, l), sh = shots(); assert.equal(r.error, undefined); assert.equal(placeDiagrams(sh, [r], l), 1); return [sh, sh.find((x) => x.assets[0].kind === 'diagram')]; };
+    const [sh, k] = put(-1), g = k.assets[0].diagram;
+    assert.ok(k.end > 35.5 && k.end < 40, String(k.end));
+    assert.ok(k.end + 1e-6 >= g.t0 + settled(g) + REST && Math.abs(g.d - (k.end - g.t0)) < 0.02);
+    sh.forEach((x, i) => { if (i) assert.ok(Math.abs(x.start - sh[i - 1].end) < 1e-9); });
+    assert.equal(put(2)[1].end, 35);        // its own sentence ends in a pause: the drawing finishes in the pause
+    assert.equal(put(3)[1].end, 35);        // the next one does: its picture is left whole
 });
 
 test('a repeated picture beside a diagram never stretches the diagram', () => {

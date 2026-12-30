@@ -202,6 +202,24 @@ export function proofsAt(proofs, sources, sentences) {
     return out.filter((x, i) => !i || !out.slice(0, i).some((y) => x.t - y.t < 20 || (y.text === x.text && x.t - y.t < 60)));
 }
 
+// When the drawing's last movement is over (seconds from its start; the lengths are page.js's own): a bar grows for 1.5 s,
+// things pile up at a station for about 2. A film cut its third bar off while it was still growing (30.12.2026).
+export const REST = 1.1;        // … and what it came to stays in sight for so long
+export function settled(d) {
+    const end = (l) => Math.max(0, ...l.filter(Number.isFinite));
+    switch (d.kind) {
+        case 'scale': return end(d.items.map((q) => q.t + 1.5));
+        case 'share': return end(d.groups.map((q) => q.t + Math.min(1.6, 0.35 * q.lit) + 0.2));
+        case 'set': return end(d.items.flatMap((q) => [q.t + 0.6, q.off == null ? NaN : q.off + 0.5]));
+        case 'flow': return end(d.events.flatMap((e) => [e.t + (/^(hit|fill)$/.test(e.does) ? 2 : 1.2), e.show ? (e.showAt ?? e.t) + 0.8 : NaN]));
+        case 'meet': return end([d.t.burst + 1.5, d.t.hit + 2.8, d.t.makes + 3.3]);
+        case 'loop': return end([d.back + 1.5, d.grab == null ? NaN : d.grab + 2.6]);
+        case 'zoom': return end(d.levels.map((q) => q.t + 0.8));
+        case 'map': return end(d.places.map((q) => q.t + 0.5));
+        default: return 0;
+    }
+}
+
 // ---------- over the assembled shots ----------
 // list: what timed() gave, in the film's order; the shots under each become its stand-in. → how many were placed
 export function placeDiagrams(shots, list, sentences) {
@@ -210,6 +228,12 @@ export function placeDiagrams(shots, list, sentences) {
         const total = shots.at(-1)?.end ?? 0;
         if (x.start < LIMITS.open || x.start - last < LIMITS.apart || x.end > total - 6) { x.error = 'твърде близо до началото, края или друга схема'; continue; }
         let start = Math.max(0, x.start - LIMITS.lead), end = x.end;
+        // (its last movement needs longer than the sentence: it goes on under the next one, up to a pause or the next drawing)
+        const need = x.start + settled(x.spec) + REST;
+        if (need > end && !sentences[x.to]?.pause) {
+            const stop = Math.min(sentences.find((s, i) => i > x.to && s.pause)?.start ?? Infinity, ...list.filter((y) => y.start > x.start).map((y) => y.start - LIMITS.lead), total - 6);
+            if (stop > end) { end = Math.min(need, stop); x.end = end; x.spec = { ...x.spec, d: Math.round((end - x.start) * 100) / 100 }; }
+        }
         // (a scrap of a shot left beside it joins it: no flashes)
         const first = shots.find((s) => s.end > start + 0.01), lastS = [...shots].reverse().find((s) => s.start < end - 0.01);
         if (!first || !lastS) continue;

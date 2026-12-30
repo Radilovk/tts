@@ -334,12 +334,13 @@ async function renderCard(shot, out, a = {}) {
 
 // The film's own diagram (diagrams.mjs): the times in it are the film's, so it starts where the shot starts
 async function renderDrawn(shot, out, a) {
-    const { renderDiagram } = await import('./diagram-render.mjs');
+    const { renderDiagram } = await import('./diagram-render.mjs'), { settled } = await import('./diagrams.mjs');
+    const skip = (shot.start || 0) - a.diagram.t0;
     const d = shot.frames / FPS, beat = shot.beat && shot.beat.at > 0 && shot.beat.at < d - 0.3 ? shot.beat : null;
     const end = shot.endFade && !beat ? Math.min(shot.endFade, d) : 0, fo = FO(shot) && !beat ? foOf(FO(shot), d) : null, fi = FI(shot);
     const fades = `${shot.lead ? `,fade=t=in:st=0:d=${shot.lead.toFixed(3)}` : fi ? `,fade=t=in:st=0:d=${finOf(fi)}` : ''}${end ? `,fade=t=out:st=${(d - end).toFixed(3)}:d=${end.toFixed(3)}` : fo ? `,fade=t=out:st=${fo.st.toFixed(3)}:d=${fo.d}` : ''}`;
-    // (a pause for thought: the drawing stops on the last word, like any picture)
-    await renderDiagram({ ...a.diagram, skip: (shot.start || 0) - a.diagram.t0, ...(beat ? { stopAt: beat.at } : {}) }, out,
+    // (a pause for thought: the drawing stops on the last word, like any picture, but never in the middle of a movement)
+    await renderDiagram({ ...a.diagram, skip, ...(beat ? { stopAt: Math.min(d, Math.max(beat.at, settled(a.diagram) - skip)) } : {}) }, out,
         { frames: shot.frames, fps: FPS, w: W, h: H, enc: ENC, vf: `setsar=1${proofFilter(shot.proof, shot.start || 0, d)}${fades}${beatFilter(beat, d)},${NORM}` });
 }
 
