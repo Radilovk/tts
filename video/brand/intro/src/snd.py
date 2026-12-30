@@ -3,8 +3,13 @@ import struct,subprocess,numpy as np,wave
 T=960 # ticks a second (tempo 60, 960 ppq)
 ev=[]
 def prog(c,p,vol=100,pan=64,rev=90): ev.extend([(0,0,bytes([0xC0|c,p])),(0,0,bytes([0xB0|c,7,vol])),(0,0,bytes([0xB0|c,10,pan])),(0,0,bytes([0xB0|c,91,rev])),(0,0,bytes([0xB0|c,11,127]))])
-def note(c,t,d,n,v): ev.append((int(t*T),2,bytes([0x90|c,n,int(v)])));ev.append((int((t+d)*T),1,bytes([0x80|c,n,0])))
+SH=2.2
+def M(x): return float(np.interp(x,[0,.5,2.35,20],[0,1.25,4.55,22.2]))
+def note(c,t,d,n,v):
+    d=M(t+d)-M(t);t=M(t)
+    ev.append((int(t*T),2,bytes([0x90|c,n,int(v)])));ev.append((int((t+d)*T),1,bytes([0x80|c,n,0])))
 def swell(c,pts,step=.04):
+    pts=[(M(a),x) for a,x in pts]
     for (a,x),(b,y) in zip(pts,pts[1:]):
         k=a
         while k<b: ev.append((int(k*T),1,bytes([0xB0|c,11,int(x+(y-x)*(k-a)/(b-a))])));k+=step
@@ -15,7 +20,7 @@ D2,A2,D3,F3,A3,D4,F4,A4,D5=38,45,50,53,57,62,65,69,74
 for n in (26,38): note(8,.50,1.85,n,80)
 for n in (D3,A3): note(0,.55,1.8,n,70)
 for n in (D4,F4): note(0,.75,1.6,n,66)
-swell(0,[(0,20),(1.2,70),(2.35,62),(3.4,85),(4.45,127),(4.5,127),(5.4,100),(6.9,62)]);swell(8,[(0,45),(1.4,85),(2.35,72),(4.45,127),(6.9,80)])
+swell(0,[(0,6),(.55,10),(1.2,66),(2.35,62),(3.4,85),(4.45,127),(4.5,127),(5.4,100),(6.9,62)]);swell(8,[(0,6),(.5,8),(1.4,80),(2.35,72),(4.45,127),(6.9,80)])
 for n in (62,65): note(2,.9,1.45,n,62)
 swell(2,[(0,30),(1.6,72),(2.35,64),(4.45,120),(5.5,96),(6.9,50)])
 # every picture that comes into sight: a note of harp and piano, climbing
@@ -59,7 +64,7 @@ b+=var(T)+b'\xff\x2f\0'
 open('m.mid','wb').write(b'MThd'+struct.pack('>IHHH',6,0,1,T)+b'MTrk'+struct.pack('>I',len(b))+b)
 subprocess.run(['fluidsynth','-ni','-q','-g','0.55','-r','48000','-o','synth.reverb.room-size=0.85','-o','synth.reverb.level=0.55','-o','synth.reverb.width=60','-o','synth.reverb.damp=0.25','-F','m.wav','/usr/share/sounds/sf2/FluidR3_GM.sf2','m.mid'],check=True)
 w=wave.open('m.wav');m=np.frombuffer(w.readframes(w.getnframes()),'<i2').reshape(-1,2).astype(float)/32768;print('music peak',np.abs(m).max(),len(m)/48000)
-R=48000;n=7*R;m=np.vstack([m,np.zeros((n,2))])[:n];t=np.arange(n)/R;rg=np.random.default_rng(3)
+R=48000;n=int(9.2*R);m=np.vstack([m,np.zeros((n,2))])[:n];t=np.interp(np.arange(n)/R,[0,1.25,4.55,22.2],[0,.5,2.35,20]);rg=np.random.default_rng(3)
 import sys
 if len(sys.argv)>1:
     w=wave.open(sys.argv[1]);m=np.frombuffer(w.readframes(n),'<i2').reshape(-1,2).astype(float)/32768;m=np.vstack([m,np.zeros((n,2))])[:n]
@@ -87,4 +92,4 @@ for c in (0,1):
     ir=filt(q.standard_normal(k),180,6500)*np.exp(-np.arange(k)/R/.55);ir/=np.sqrt((ir**2).sum());o[:,c]+=.16*np.fft.irfft(np.fft.rfft(o[:,c],N)*np.fft.rfft(ir,N),N)[:n]
 o*=np.clip(t/.03,0,1)[:,None]*np.clip((7-t)/.03,0,1)[:,None];o=np.tanh(o*1.1);o*=.84/np.abs(o).max()
 w=wave.open((sys.argv[2] if len(sys.argv)>2 else 'ident.wav'),'wb');w.setnchannels(2);w.setsampwidth(2);w.setframerate(R);w.writeframes((o*32767).astype('<i2').tobytes());w.close()
-r=20*np.log10(np.sqrt((o.reshape(-1,R//4,2)**2).mean((1,2)))+1e-9);print(np.round(r,1))
+r=20*np.log10(np.sqrt((o[:len(o)//(R//4)*(R//4)].reshape(-1,R//4,2)**2).mean((1,2)))+1e-9);print(np.round(r,1))
