@@ -1216,6 +1216,8 @@ const plan = {
     shots: shots.map((s) => planShot(s, keep)).map((s) => ({ ...s, assets: s.assets.filter((a) => a.url) })),
 };
 writeFileSync(join(OUT, 'plan.json'), JSON.stringify(plan));
+// the channel's intro after the teaser (intro.mjs): everything after it moves with it (--intro off: without)
+if (!SHORT && opt.intro !== 'off') (await import('./intro.mjs')).introduce(OUT, { log });
 writeFileSync(join(OUT, 'scenes.json'), JSON.stringify(shots.map((s) => ({ start: s.start, end: s.end, text: s.text, visual: s.visual, queries: s.queries, field: s.field, era: s.era, subject: s.subject || null, label: s.label || null, assets: s.assets.map(keep) })), null, 2));
 const clipsN = shots.filter((s) => s.assets[0]?.kind === 'video').length;
 log(`План: ${shots.length} кадъра (${clipsN} клипа, ${shots.length - clipsN} снимки), ${(total / 60).toFixed(1)} мин (${el()})`);

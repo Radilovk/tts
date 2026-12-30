@@ -23,7 +23,7 @@
 // is levelled to YouTube's loudness (-14 LUFS).
 //
 //   node scripts/video/sound.mjs <dir> [voice in] [mix out]     (plan.json in <dir>; default voice.wav → mix.wav)
-import { readFileSync, existsSync, mkdirSync, createWriteStream, renameSync, writeFileSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, createWriteStream, renameSync, writeFileSync, rmSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
@@ -62,8 +62,10 @@ export function soundEvents(plan, pauses = [], total = plan.total) {
     // (a Short: one bed, tense — it must grip from the first second)
     if (!chapters.length || chapters[0].t > 0.5) chapters = [{ t: 0, mood: plan.format === 'short' ? 'tension' : chapters[0]?.mood }, ...chapters];
     const early = plan.format === 'short' || total < 240 ? null : shots.find((s) => s.beat?.at > 0 && s.start + s.beat.at <= TEASE);
-    const tease = early ? Math.round((early.start + early.beat.at) * 100) / 100 : 0;
-    if (tease) chapters = chapters.filter((c) => !c.t || c.t > tease + CALM + 20);
+    // (the channel's intro, intro.mjs: the teaser's sound ends just after its last word, the story's calm begins after the intro)
+    const ident = plan.format !== 'short' && plan.ident;
+    const tease = ident ? Math.round((ident.at + 0.42) * 100) / 100 : early ? Math.round((early.start + early.beat.at) * 100) / 100 : 0, calm = (ident ? ident.end : tease) + CALM;
+    if (tease) chapters = chapters.filter((c) => !c.t || c.t > calm + 20);
     const m = moods(chapters);
     // a film opens on an everyday scene and a question: mystery, not tension (a Short keeps its grip)
     if (plan.format !== 'short' && m[0] === 'tension') m[0] = 'mystery';
@@ -77,7 +79,7 @@ export function soundEvents(plan, pauses = [], total = plan.total) {
         const fresh = [m[i], ...(NEAR[m[i]] || [])].flatMap((md) => shelf(md, film).map((t) => ({ md, t }))).find(({ t }) => !usedT.has(t.title));
         const pick = fresh || { md: m[i], t: list[i % list.length] };
         usedT.add(pick.t.title);
-        return { from: lead && !i ? tease + CALM : c.t, to: i + 1 < chapters.length ? chapters[i + 1].t : total, mood: pick.md, track: pick.t };
+        return { from: lead && !i ? calm : c.t, to: i + 1 < chapters.length ? chapters[i + 1].t : total, mood: pick.md, track: pick.t };
     });
     if (lead) beds.unshift(lead);
     // (a Short cut from a film keeps the film's own theme of that moment)
@@ -223,8 +225,16 @@ export async function mixSound(dir, plan, voiceIn, out, { log = console.log, cac
     const layers = ['[v]', '[music]', '[room]', ...fx];
     parts.push(`${layers.join('')}amix=inputs=${layers.length}:normalize=0:duration=first,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=${RATE},apad,atrim=0:${total.toFixed(3)}[out]`);
     const enc = /\.wav$/i.test(out) ? ['-c:a', 'pcm_s16le'] : ['-c:a', 'aac', '-b:a', '192k'];
-    const m = await ffmpeg(['-v', 'error', '-y', ...inputs, '-filter_complex', parts.join(';'), '-map', '[out]', '-ar', String(RATE), ...enc, out]);
+    // (the channel's intro is put into the finished mix, then it is encoded once)
+    const ident = plan.format !== 'short' && plan.ident ? plan.ident : null, raw = ident ? `${out}.ident.wav` : out;
+    const m = await ffmpeg(['-v', 'error', '-y', ...inputs, '-filter_complex', parts.join(';'), '-map', '[out]', '-ar', String(RATE), ...(ident ? ['-c:a', 'pcm_s16le'] : enc), raw]);
     if (m.code) { log(`Звук: смесването не стана (${m.err.slice(-300)})`); return null; }
+    if (ident) {
+        (await import('./intro.mjs')).identSound(raw, voiceIn, ident);
+        const e = await ffmpeg(['-v', 'error', '-y', '-i', raw, ...enc, out]);
+        rmSync(raw, { force: true });
+        if (e.code) { log(`Звук: ${e.err.slice(-300)}`); return null; }
+    }
     // where the music is, for the audience report (scripts/youtube.mjs report <video> <run>)
     if (map) writeFileSync(map, JSON.stringify({ total, music: cues.map((c) => [c.from, c.to].map((t) => Math.round(t * 10) / 10)), accents: ev.impacts }));
     const titles = [...new Set(cues.map((b) => b.track.title))];

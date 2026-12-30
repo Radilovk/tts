@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { assetKey } from './edit.mjs';
 import { openingFaults, narrationFaults } from './opening.mjs';
+import { withoutIntro } from './intro.mjs';
 
 const FPS = 25;
 // the bar a film must pass (the critic's scores 0–10): its average, and the share of weak shots (≤ 4)
@@ -62,7 +63,7 @@ export function checkPlan({ plan = null, scenes = null, history = null }) {
         let acc = 0;
         shots.forEach((s, i) => {
             if (!(s.frames >= 2)) err(s.start, `кадър ${i + 1}: ${s.frames} кадъра`);
-            if (s.frames / FPS < (s.tease ? 0.3 : 1.2) && !(i > 0 && shots[i - 1].beat)) warn(s.start, `кадър ${i + 1} е само ${(s.frames / FPS).toFixed(1)} с`);
+            if (s.frames / FPS < (s.tease ? 0.3 : 1.2) && !shots[i + 1]?.ident && !(i > 0 && shots[i - 1].beat)) warn(s.start, `кадър ${i + 1} е само ${(s.frames / FPS).toFixed(1)} с`);
             if (s.frames / FPS > 16 && first(s)?.kind !== 'diagram') warn(s.start, `кадър ${i + 1} е ${(s.frames / FPS).toFixed(0)} с`);
             if (i && s.start + 0.05 < shots[i - 1].start) err(s.start, `кадър ${i + 1} започва преди предишния`);
             acc += s.frames || 0;
@@ -80,6 +81,8 @@ export function checkPlan({ plan = null, scenes = null, history = null }) {
         sents.forEach((x, i) => {
             if (!x.pause || i + 1 >= sents.length) return;
             const back = sents[i + 1].start, stop = back - x.pause - 0.1;
+            // (the channel's intro is this pause's picture: it must end where the voice comes back)
+            if (plan.ident && Math.abs(plan.ident.end - back) < 0.15) return;
             const j = shots.findIndex((s) => s.beat && Math.abs(s.start + s.beat.at - stop) < 0.15);
             if (j < 0) { err(back - x.pause, `паузата след „${x.text.slice(0, 50)}…“ няма ефект в картината`); return; }
             const s = shots[j], d = s.frames / FPS, nx = shots[j + 1];
@@ -94,7 +97,7 @@ export function checkPlan({ plan = null, scenes = null, history = null }) {
     }
 
     // 4b. the first 15 seconds (opening.mjs)
-    if (plan?.sentences && plan.format !== 'short') for (const m of openingFaults({ sentences: plan.sentences, shots, title: plan.package?.titles?.[0]?.main || plan.title })) warn(0, `началото: ${m}`);
+    if (plan?.sentences && plan.format !== 'short') for (const m of openingFaults({ ...(({ sentences, shots }) => ({ sentences, shots }))(withoutIntro({ ...plan, shots })), title: plan.package?.titles?.[0]?.main || plan.title })) warn(0, `началото: ${m}`);
 
     if (plan?.sentences && plan.format !== 'short') for (const m of narrationFaults(plan.sentences)) warn(0, `разказът: ${m}`);
 

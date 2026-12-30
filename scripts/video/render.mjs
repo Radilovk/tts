@@ -498,6 +498,8 @@ export async function renderShard(dir, k, n) {
     // one picture tried for one shot: downloaded, checked, rendered → done
     const tryAsset = async (shot, j, a, m) => {
         const out = join(work, `s-${String(shot.index).padStart(4, '0')}.mp4`);
+        // (the channel's intro is drawn last, from the finished shots around it)
+        if (a.kind === 'ident') { files[j] = out; shot.used = a; shot.usedFile = null; return true; }
         const f = join(work, `a-${shot.index}-${m}${a.kind === 'video' ? '.vid' : '.img'}`);
         // a name card: the person's name on a dark ground (no free picture of them exists, and
         // a stranger must never stand in for them)
@@ -608,6 +610,16 @@ export async function renderShard(dir, k, n) {
         if (!still) await ff(['-f', 'lavfi', '-i', `color=c=0x14171c:s=${W}x${H}:r=${FPS}`, '-frames:v', String(sh.frames), '-vf', `vignette=PI/4${sh.lead ? `,fade=t=in:st=0:d=${sh.lead}` : ''}${sh.endFade ? `,fade=t=out:st=${Math.max(0, d - sh.endFade).toFixed(3)}:d=${sh.endFade}` : ''},${NORM}`, ...ENC, out]);
         files[j] = out;
     }
+    // the channel's intro (intro.mjs), out of the last frame before it and into the first after it
+    for (const [j, sh] of shots.entries()) {
+        if (!sh.ident) continue;
+        const { renderIdent } = await import('./intro.mjs');
+        const p = files.slice(0, j).findLast((f) => f !== 'merged'), q = files.slice(j + 1).find((f) => f !== 'merged'), a = join(work, 'ident-a.jpg'), b = join(work, 'ident-b.jpg');
+        const black = (f) => ff(['-f', 'lavfi', '-i', `color=black:s=${W}x${H}`, '-frames:v', '1', f]);
+        await (p ? ff(['-sseof', '-0.3', '-i', p, '-update', '1', '-q:v', '1', a]) : black(a));
+        await (q ? ff(['-i', q, '-frames:v', '1', '-q:v', '1', b]) : black(b));
+        await renderIdent(a, b, files[j], { w: W, h: H, enc: ENC, vf: NORM, work, log });
+    }
     files.splice(0, files.length, ...files.filter((f) => f !== 'merged'));
     const list = join(work, 'list.txt');
     writeFileSync(list, files.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join('\n'));
@@ -678,7 +690,7 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     const credits = new Map();
     for (const u of used) {
         const a = u.used;
-        if (a && !/^(card|diagram)$/.test(a.kind) && !credits.has(a.page || a.source)) credits.set(a.page || a.source, `${a.source}${a.author ? ` — ${a.author}` : ''}${a.license ? ` (${a.license})` : ''}${a.page ? `: ${a.page}` : ''}`);
+        if (a && !/^(card|diagram|ident)$/.test(a.kind) && !credits.has(a.page || a.source)) credits.set(a.page || a.source, `${a.source}${a.author ? ` — ${a.author}` : ''}${a.license ? ` (${a.license})` : ''}${a.page ? `: ${a.page}` : ''}`);
     }
     if (plan.musicCredit) credits.set('music', plan.musicCredit);
     const creditLines = [...credits.values()].map((c) => `• ${c}`).join('\n');

@@ -134,6 +134,24 @@ if (existsSync(video)) {
     const px = spawnSync('ffmpeg', ['-v', 'error', '-ss', '1', '-i', await renderShard(O4, 0, 1), '-frames:v', '1', '-vf', 'crop=80:80:20:20,scale=1:1,format=gray', '-f', 'rawvideo', '-']).stdout[0];
     expect(px > 200, `изрязана снимка: на бяло, не на черно (${px})`);
 }
+// The channel's intro (intro.mjs): drawn between two shots, out of the last frame of the one and into the first of the other; with
+// no browser the ready-made one stands there, as long to the frame
+for (const [name, chrome] of [['нарисувано', null], ['готовото, без браузър', '/bin/false']]) {
+    const O5 = join(OUT, chrome ? 'ident-ready' : 'ident');
+    mkdirSync(O5, { recursive: true });
+    const sh = [{ start: 0, end: 2, frames: 50, tease: true, assets: [A('clip2.mp4', 'video', { duration: 14 })] }, { start: 2, end: 11.2, frames: 230, ident: true, assets: [{ kind: 'ident', url: 'ident:', source: 'GoDeeper', ok: true, exact: true }] },
+        { start: 11.2, end: 13.2, frames: 50, assets: [A('wide.jpg', 'photo')] }];
+    writeFileSync(join(O5, 'plan.json'), JSON.stringify({ title: 'Интро', lang: 'bg', res: 720, crf: 26, total: 13.2, fit: false, package: null, sources: [], sentences: [], shots: sh.map((x) => ({ visual: 'a', dipIn: false, dipOut: false, label: null, ...x })) }));
+    const was = process.env.CHROME; if (chrome) process.env.CHROME = chrome;
+    const lines = [], say = console.log; console.log = (x) => { lines.push(String(x)); say(x); };
+    const v = await renderShard(O5, 0, 1);
+    console.log = say; if (chrome) { if (was) process.env.CHROME = was; else delete process.env.CHROME; }
+    const g = (t) => spawnSync('ffmpeg', ['-v', 'error', '-ss', t.toFixed(2), '-i', v, '-frames:v', '1', '-vf', 'scale=64:36,format=gray', '-f', 'rawvideo', '-']).stdout, d = (a, b) => { const x = g(a), y = g(b); return x.reduce((q, _, i) => q + Math.abs(x[i] - y[i]), 0) / x.length; };
+    const n = Number(spawnSync('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', v], { encoding: 'utf8' }).stdout);
+    expect(n === 330, `интро (${name}): до кадър толкова дълго, колкото е в плана (${n})`);
+    expect(lines.some((x) => (chrome ? /готовото/ : /нарисувано/).test(x)), `интро (${name}): този път`);
+    expect(d(1.96, 2.04) < 6 && d(11.16, 11.24) < 6 && d(2.04, 6) > 15, `интро (${name}): излиза от кадъра преди него и влиза в следващия (${d(1.96, 2.04).toFixed(1)}, ${d(11.16, 11.24).toFixed(1)})`);
+}
 // No neighbour can take over (the one before ends in a pause for thought, the one after has no picture
 // either): the last resort is a still from the nearest shot, never a dark screen.
 {

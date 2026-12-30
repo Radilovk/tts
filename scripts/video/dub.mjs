@@ -91,7 +91,7 @@ async function translate(lang, sentences, category, from = 'bg', source = null) 
         // the author's own words take a little more time (the paragraph is sped up evenly, ≤ 15 %)
         // rather than losing words: a budget 15 % longer when the original is given
         const roomy = original ? 1.15 : 1;
-        const items = sentences.slice(a, b).map((s, k) => `${k + 1}. [≤ ${Math.max(20, Math.round((s.end - s.start) * L.cps * roomy))} chars] ${s.text}`);
+        const items = sentences.slice(a, b).map((s, k) => `${k + 1}. [≤ ${Math.max(20, Math.round((s.end - s.start - (s.pause || 0)) * L.cps * roomy))} chars] ${s.text}`);
         const before = sentences.slice(Math.max(0, a - 3), a).map((s) => s.text).join(' ');
         const orig = original ? [...new Set(paraOf.slice(a, b))].map((p) => original[p]).filter(Boolean).join('\n\n') : '';
         const prompt = `${orig ? `The author's ${L.name} original of these passages:\n${orig}\n\n` : ''}${before ? `(Context — the narration just before: ${before})\n\n` : ''}Translate these ${b - a} sentences into ${L.name}:\n${items.join('\n')}`;

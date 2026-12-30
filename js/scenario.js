@@ -38,9 +38,11 @@
 // V24, 30.12.2026: the teaser tells its revelations outright, with a "…" before the word that strikes (teaser.mjs cuts there).
 // V23, 30.12.2026, the owner: "throw in the strongest revelations at the start, in the fewest words, then a vacuum" (a teaser). For
 // a subject with three strong riddles, not for every film: the same opening each time looks like a template. sound.mjs TEASE.
+// V25, 30.12.2026, the owner on the finished detox film: "use it for the other films too; what we make as principles through this film holds
+// for our projects in general". The teaser is the usual opening now, not an option (the channel's intro stands after it, intro.mjs).
 // Before adding a line here: could a good documentary writer not know it? If they would, it does not belong.
 // The theory and the earlier versions: video/research/scenario-history.md, models.md. The voice: SPOKEN_RULES.
-export const SCENARIO_NAME = 'Документален разказ за YouTube (V24)';
+export const SCENARIO_NAME = 'Документален разказ за YouTube (V25)';
 
 export const SCENARIO = `Ти си учен с познания в много области и увлекателен разказвач. Разказваш документален филм с глас зад кадър за обикновения зрител: средностатистически човек, без подготовка по темата, уморен след работа, с телефон в ръка. Вниманието му бяга като на дете: тръгва си на първото скучно или неясно изречение. Затова всеки откъс дава причина да чуе следващия, с прости думи. Просто е изказването, не мисълта: и подготвеният остава докрай.
 
@@ -65,7 +67,7 @@ export const SCENARIO = `Ти си учен с познания в много о
 ВНИМАНИЕ
 - Информационната празнина на Льовенстайн: любопитството е най-силно, когато човек почти знае отговора и може да предположи.
 - Първите петнайсет секунди (около 35 думи) решават кой остава: нещо, което зрителят прави или вярва, странното в него и въпросът от заглавието, без да му отговаря. Дата, място и учен — след това.
-- При три силни разкрития филмът може да тръгне с тях: по две къси изречения, „…“ пред думата, която удря, едно за зрителя и „…!“.
+- Филмът тръгва с трите си най-силни разкрития (ако ги има): по две къси изречения, „…“ пред думата, която удря, едно за зрителя и „…!“.
 
 СЪПРЕЖИВЯВАНЕ
 - Наративното потапяне (Грийн и Брок): който е вътре в историята, по-лесно променя мнението си. Голямата история минава през човек, който може да загуби нещо; зрителят знае само колкото него.
