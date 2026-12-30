@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Vertical Shorts from the finished film (no model, ffmpeg only): the package's three moments, each
-// 1080×1920 — the film in the middle over its own blurred picture, the hook on top, subtitles under
-// the picture — plus a folder with its title and description in every language, Bulgarian subtitles,
+// 1080×1920, with no word on the picture (the viewers are in every country) — plus a folder with its
+// title and description in every language, its captions (the film's language and Bulgarian),
 // tags and a comment that leads to the whole film. youtube.mjs meta-shorts puts them on the uploads.
 //
 //   node scripts/video/shorts.mjs <dir>     <dir>: the finished film (plan.json, video.mp4, captions.srt)
@@ -30,7 +30,6 @@ export const chunks = (s, n = 7) => {
 // the subtitles of [a, z], moved to start at 0
 export const window = (subs, a, z, split = false, n = 7) => subs.filter((s) => s.z > a + 0.2 && s.a < z - 0.2).flatMap((s) => (split ? chunks(s, n) : [s]))
     .map((s, i) => `${i + 1}\n${ts(Math.max(0, s.a - a))} --> ${ts(Math.min(z, s.z) - a)}\n${s.text}\n`).join('\n');
-const FONT = ['/usr/share/fonts/opentype/inter/Inter-Black.otf', '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'].find(existsSync);
 
 // A film's moment made again upright: the shots that start in [from, to] and the voice, at 1080×1920
 // (short-cut.mjs cutPlan; render.mjs renderShard). → { file, a, z, work, own: the plan of its own music } or null
@@ -102,27 +101,13 @@ export async function shorts(dir, { log = console.log } = {}) {
         // the picture
         // an upright video (a Short of its own) keeps its full frame: only the title on top and the subtitles
         const isUpright = !!piece || standalone && /^1080,1920/.test(String(spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', join(dir, 'video.mp4')]).stdout));
-        const hookText = sh.hook?.main || sh.title?.main || '';
-        const hook = join(f, 'hook.txt'); writeFileSync(hook, isUpright ? wrap(hookText.toUpperCase(), 13) : wrap(hookText, 24));
-        // (upright: the words in threes, big, thick outline, above YouTube's buttons — the Shorts way of reading)
-        const srt = join(f, 'burn.srt'); writeFileSync(srt, window(subs, a, z, true, isUpright ? 3 : 7));
-        // (upright: the hook is the poster of the first 2.8 s — huge, in capitals, in the middle of a darkened
-        // first picture: the frame a viewer sees in the feed before deciding to stay; then the picture and
-        // the spoken words carry it)
-        // (each line its own drawtext, so every line is centred)
-        const poster = isUpright ? wrap(hookText.toUpperCase(), 12).split('\n').map((l, k, all) => {
-            const lf = join(f, `hook-${k}.txt`); writeFileSync(lf, l);
-            return `drawtext=fontfile=${FONT}:textfile=${lf}:expansion=none:fontsize=118:fontcolor=0xFFE600:borderw=10:bordercolor=black:x=(w-text_w)/2:y=${Math.round(1920 / 2 - 330 - (all.length * 135) / 2 + k * 135)}:enable='lt(t,2.8)'`;
-        }).join(',') : '';
-        const vf = isUpright ? `[0:v]drawbox=x=0:y=0:w=iw:h=ih:color=black@0.55:t=fill:enable='lt(t,2.8)',${poster},`
-            + `subtitles=${srt}:force_style='FontName=${/Inter/.test(FONT) ? 'Inter' : 'DejaVu Sans'},Bold=1,FontSize=17,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2.6,Shadow=1,Alignment=2,MarginV=105,MarginL=18,MarginR=18'`
-            : `[0:v]split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=30,eq=brightness=-0.18[bg];[b]scale=1080:-2[fg];[bg][fg]overlay=0:(H-h)/2-60,`
-            + `drawtext=fontfile=${FONT}:textfile=${hook}:expansion=none:fontsize=74:fontcolor=white:line_spacing=14:x=(w-text_w)/2:y=300:shadowcolor=black@0.6:shadowx=3:shadowy=3,`
-            + `subtitles=${srt}:force_style='FontName=${/Inter/.test(FONT) ? 'Inter' : 'DejaVu Sans'},Bold=1,FontSize=13,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=1.2,Shadow=0,Alignment=2,MarginV=62,MarginL=20,MarginR=20'`;
+        // no word on the picture: it is seen in every country, and YouTube takes a Short's cover from its own
+        // frames. What is said goes up as caption tracks, which each viewer reads in their own language
+        const vf = isUpright ? '[0:v]null'
+            : '[0:v]split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=30,eq=brightness=-0.18[bg];[b]scale=1080:-2[fg];[bg][fg]overlay=0:(H-h)/2-60';
+        if (subs.length) writeFileSync(join(f, 'captions.srt'), window(subs, a, z, true));
         const video = join(out, `short-${n}.mp4`);
         const r = spawnSync('ffmpeg', ['-v', 'error', '-y', ...(piece ? ['-i', piece.file] : ['-ss', String(a), '-to', String(z), '-i', join(dir, 'video.mp4')]), '-filter_complex', vf, '-map', '0:a:0', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-pix_fmt', 'yuv420p', '-r', '30', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', video]);
-        rmSync(srt, { force: true }); rmSync(hook, { force: true });
-        for (const x of readdirSync(f).filter((x) => /^hook-\d+\.txt$/.test(x))) rmSync(join(f, x), { force: true });
         if (piece) rmSync(piece.work, { recursive: true, force: true });
         if (r.status) { log(`Short ${n}: ${String(r.stderr).slice(0, 300)}`); continue; }
         if (standalone) {

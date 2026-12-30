@@ -36,6 +36,8 @@ export function cutPlan(plan, from, to) {
         if (s.proof) rest.proof = { ...s.proof, at: s.proof.at - a };
         return { ...rest, start, end: next, frames: Math.max(2, fr(next) - fr(start)) };
     });
+    // the first frame is what stops the thumb (and often the cover): never up out of black
+    out[0].dipIn = false; delete out[0].lead;
     out.at(-1).endFade = SHORT_END - 0.2;
     const sentences = (plan.sentences || []).filter((x) => x.start >= a - 0.05 && x.start < z).map((x) => ({ ...x, start: x.start - a, ...(x.end != null ? { end: x.end - a } : {}) }));
     return { a, z, plan: { ...plan, format: 'short', total: z - a, shots: out, sentences } };
