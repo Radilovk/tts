@@ -3,7 +3,7 @@
 // YouTube does not pay for "templated" videos of other people's clips: a drawing made for this very sentence is ours.
 // (the owner's research of 29.12.2026; README "Схеми и доказателства на екрана")
 //
-//   · plan   — one model request reads the script and fills a few of the seven kinds (diagram/page.js), each step tied to the
+//   · plan   — one model request reads the script and fills a few of the kinds (diagram/page.js), each step tied to the
 //              narrator's exact words; an approved script may bring its own list instead (--visuals), free;
 //   · check  — code, no model: the words are really said, the icons exist, every number shown is said, map places come from
 //              Wikipedia's coordinates; what does not hold is left out and the film shows footage there as before;
@@ -139,6 +139,22 @@ export function timed(d, sentences) {
         if (levels.some((q, i) => q.t == null || (i && q.t < levels[i - 1].t + 1.2))) return no('нивата не са по ред');
         return ok({ ...base, levels });
     }
+    if (d.kind === 'loop') {
+        const x = bad(d.a, d.b, d.with, d.thing || 'molecule');
+        if (x || !d.a || !d.b) return no(`няма картинка „${x}“`);
+        const back = d.back ? when(d.back) : 0, grab = d.grab ? when(d.grab) : null;
+        if (back == null || (d.grab && grab == null)) return no('дума за някоя стъпка не се казва');
+        if (grab != null && grab < back + 1) return no('стъпките не са по ред');
+        return ok({ ...base, thing: d.thing || 'molecule', a: d.a, b: d.b, with: d.with || null, danger: !!d.danger, back, grab });
+    }
+    if (d.kind === 'set') {
+        const items = (d.items || []).map((q) => ({ icon: q.icon, t: when(q.cue), off: q.off ? when(q.off) : null, lost: !!q.off }));
+        if (items.length < 2 || items.length > 4) return no('нещата са 2–4');
+        const x = bad(...items.map((q) => q.icon));
+        if (x) return no(`няма картинка „${x}“`);
+        if (items.some((q) => q.t == null || (q.lost && (q.off == null || q.off < q.t + 1)))) return no('дума за някое от нещата не се казва');
+        return ok({ ...base, items: items.map(({ lost, ...q }) => q) });
+    }
     if (d.kind === 'map') {
         const places = (d.places || []).map((p) => ({ name: String(p.name || '').slice(0, 28), lat: Number(p.lat), lon: Number(p.lon), t: when(p.cue || p.name) }));
         if (!places.length || places.length > 6) return no('местата са 1–6');
@@ -239,6 +255,8 @@ KINDS
 - meet: two things kept apart, the wall breaks, they mix and go off; the blow may reach a target and the target may answer. {"kind":"meet","from":"…","to":"…","a":"molecule","b":"molecule","by":"bug_beetle","breaks":"…","burst":"…","target":"bell","hit":"…","makes":"shield_check","madeAt":"…"} (by, target+hit, makes+madeAt may be left out; the steps in this order).
 - share: so many out of so many. {"kind":"share","from":"…","to":"…","icon":"user","groups":[{"of":8,"lit":1,"cue":"…"}]} (one or two groups).
 - scale: 2–4 quantities of one unit, drawn to scale. {"kind":"scale","from":"…","to":"…","items":[{"value":7,"show":"7 %","icon":"pill","cue":"…"},{"value":20,"show":"20 %","icon":"pill","cue":"…"}]}.
+- loop: what goes round and comes back between two places, until something carries it out. {"kind":"loop","from":"…","to":"…","thing":"molecule","a":"liver","b":"intestine","back":"the words at which it returns","with":"grains","grab":"the words at which it is carried out"} (with+grab, back may be left out; "danger":true for a poison).
+- set: the 2–4 things the whole story stands on, each lit as it is named, and put out if the narrator then takes it away. {"kind":"set","from":"…","to":"…","items":[{"icon":"drop","cue":"…","off":"…"}]} (off may be left out). Once in a film, where it all comes together.
 - zoom: deeper and deeper, 2–4 levels. {"kind":"zoom","from":"…","to":"…","levels":[{"icon":"body"},{"icon":"liver","cue":"…"},{"icon":"dna","cue":"…"}]}.
 - map: 1–6 places named in the narration; "route" (one plain line from place to place) only when the straight way is true to the story, never for a voyage around land. {"kind":"map","from":"…","to":"…","route":false,"places":[{"name":"Qidong","wiki":"Qidong, Jiangsu","cue":"…"}]} — "name" as the narration says it, "wiki" its English Wikipedia title.
 ICONS (only these; "thing", "a" and "b" may also be "molecule"): ${[...ICONS].join(' ')}

@@ -44,6 +44,19 @@ test('a diagram that shows what is not said, or cannot be drawn, is refused with
     assert.match(timed({ kind: 'map', from: 'In a group', to: 'Only one person', places: [{ name: 'Nowhere', cue: 'seven' }] }, S).error, /координати/);
 });
 
+test('round and round until something carries it out; the few things lit and put out as they are said', () => {
+    const S = [{ text: 'The gut sends it back again.', start: 0, end: 4 }, { text: 'Then the fiber catches it and takes it out.', start: 4, end: 9 }, { text: 'No fiber, no exit.', start: 9, end: 12 }];
+    const L = { kind: 'loop', from: 'The gut', to: 'takes it out', a: 'liver', b: 'intestine', back: 'back again', with: 'grains', grab: 'catches it' };
+    const l = timed(L, S);
+    assert.ok(l.spec.back > 0 && l.spec.grab > l.spec.back + 1);
+    assert.match(timed({ ...L, grab: 'eats it' }, S).error, /не се казва/);
+    const Q = { kind: 'set', from: 'The gut', to: 'no exit', items: [{ icon: 'liver', cue: 'The gut' }, { icon: 'grains', cue: 'the fiber', off: 'No fiber' }] };
+    const q = timed(Q, S);
+    assert.equal(q.spec.items[0].off, null);
+    assert.ok(q.spec.items[1].off > q.spec.items[1].t);
+    assert.ok(timed({ ...Q, items: Q.items.slice(1) }, S).error);
+});
+
 test('a diagram takes its time from the shots, keeps their footage as a stand-in, and the timeline stays whole', () => {
     const shots = [[0, 6], [6, 12], [12, 19], [19, 24], [24, 31], [31, 36], [36, 45], [45, 60]].map(([start, end], i) => ({ start, end, scene: i, assets: [{ kind: 'video', page: `clip${i}`, score: 8 }, { kind: 'photo', page: `alt${i}`, score: 7 }], label: null }));
     const r = timed({ kind: 'share', from: 'In a group', to: 'Only one person', groups: [{ of: 10, lit: 7, cue: 'seven carried' }] }, S);

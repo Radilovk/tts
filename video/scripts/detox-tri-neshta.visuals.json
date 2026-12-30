@@ -44,16 +44,22 @@
    ]
   },
   {
-   "kind": "map",
-   "from": "In Vienna, a young woman",
-   "to": "how it got there",
-   "places": [
-    {
-     "name": "Vienna",
-     "wiki": "Vienna",
-     "cue": "In Vienna"
-    }
-   ]
+   "kind": "loop",
+   "from": "But it goes into the gut",
+   "to": "back in through the window",
+   "a": "liver",
+   "b": "intestine",
+   "back": "are soaked up again"
+  },
+  {
+   "kind": "loop",
+   "from": "They were made with an artificial fat",
+   "to": "eight to ten times faster",
+   "a": "liver",
+   "b": "intestine",
+   "danger": true,
+   "with": "drop",
+   "grab": "so it climbed on"
   },
   {
    "kind": "scale",
@@ -138,6 +144,28 @@
      "at": 1,
      "does": "off",
      "with": "syringe"
+    }
+   ]
+  },
+  {
+   "kind": "set",
+   "from": "So here they are, all three",
+   "to": "to silence the last alarm",
+   "items": [
+    {
+     "icon": "drop",
+     "cue": "Fat opens",
+     "off": "No fat"
+    },
+    {
+     "icon": "grains",
+     "cue": "Fiber carries",
+     "off": "No fiber"
+    },
+    {
+     "icon": "fire",
+     "cue": "a little danger",
+     "off": "No exercise"
     }
    ]
   },

@@ -72,6 +72,20 @@ test('the music comes and goes: in with a chapter, out before the line that matt
     assert.ok(s[0].from === 0 && s[1].to === 50 && s[1].from - s[0].to < 8);
 });
 
+test('a teaser: tense music cut dead on its last word, the story begins on the voice alone', () => {
+    const total = 700, chapters = [0, 21, 120, 300, 600].map((t) => ({ t, mood: 'mystery' }));
+    const gaps = [[17, 19.1], ...Array.from({ length: 112 }, (_, i) => [i * 6 + 25.5, i * 6 + 26])];
+    const film = { title: 'x', total, package: { chapters }, shots: [{ start: 14, end: 19, frames: 125, beat: { style: 'accent', at: 3 } }, { start: 19, end: total, frames: 1000 }] };
+    const ev = soundEvents(film, [], total), cues = musicCues(ev, gaps, total);
+    assert.deepEqual([cues[0].from, cues[0].to, cues[0].mood, cues[0].tease], [0, 17, 'tension', true]);
+    assert.ok(cues[1].from >= 25 && cues[1].from <= 34, String(cues[1].from));
+    assert.notEqual(cues[1].track.title, cues[0].track.title);
+    assert.deepEqual(ev.impacts, [17]);
+    // a first pause that comes later ends no teaser; a Short has none
+    assert.ok(!soundEvents({ ...film, shots: [{ start: 40, end: 60, frames: 500, beat: { style: 'accent', at: 3 } }] }, [], total).beds[0].tease);
+    assert.ok(!soundEvents({ ...film, format: 'short' }, [], total).beds[0].tease);
+});
+
 test('films do not open alike: each goes through the library in its own order, always the same one', () => {
     const plan = (title) => ({ title, total: 300, package: { chapters: [0, 60, 120, 180, 240].map((t, i) => ({ t, mood: ['mystery', 'tension', 'mystery', 'somber', 'resolve'][i] })) }, shots: [] });
     const of = (title) => soundEvents(plan(title), [], 300).beds.map((b) => b.track.title);

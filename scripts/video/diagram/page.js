@@ -241,6 +241,60 @@ function figure(show, x, y, size, t, at, color = C.gold) {
     text(s, x, y, size * (0.9 + 0.1 * a), color, { a });
 }
 
+// LOOP: round and round between two places, until something catches it on the way and carries it out
+// { a, b, thing, with?, danger, back, grab? }
+KIND.loop = (s) => {
+    const A = tall ? [W * 0.5, H * 0.24] : [W * 0.25, H * 0.43], B = tall ? [W * 0.5, H * 0.6] : [W * 0.72, H * 0.43], size = 330 * U, N = 16, turn = 5.2;
+    const bow = tall ? [250 * U, 0] : [0, 235 * U], down = tall ? H * 0.55 : H * 0.75;
+    // u 0→1: there over the top, 1→2: back underneath
+    const way = (u) => { const go = u < 1, x = ease(go ? u : u - 1), p = go ? A : B, q = go ? B : A, k = Math.sin(Math.PI * x) * (go ? -1 : 1); return [mix(p[0], q[0], x) + bow[0] * k, mix(p[1], q[1], x) + bow[1] * k]; };
+    const path = (from, to, a) => { if (a <= 0) return; g.strokeStyle = alpha(C.slate, 0.6 * a); g.lineWidth = 96 * U; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); for (let i = 0; i <= 30; i++) { const p = way(from + ((to - from) * i * a) / 30); if (i) g.lineTo(...p); else g.moveTo(...p); } g.stroke(); };
+    const early = s.back <= 0.01;
+    const items = Array.from({ length: N }, (_, i) => {
+        const t0 = 0.6 + (i * turn) / N + (rnd(i) - 0.5) * 0.15;          // when it leaves A
+        const wait = early ? 0 : Math.max(0, s.back + (i * turn) / N - (t0 + turn / 2));   // it stays at B until the voice sends them back, one after another
+        let out = null;
+        if (s.grab != null) { let k = 0; const at = () => t0 + turn / 2 + wait + k * turn; while (at() < s.grab + 0.4) k++; out = at() + rnd(i * 3) * 0.3; }
+        return { i, t0, wait, out };
+    });
+    return (t) => {
+        path(0, 1, ease(t / 1.2)); path(1, 1.9999, early ? ease((t - 0.4) / 1.2) : on(t, s.back - 0.3, 1.1));
+        const leave = s.grab != null ? on(t, s.grab, 0.9) : 0;
+        if (leave > 0) { g.strokeStyle = alpha(C.teal, 0.2 * leave); g.lineWidth = 120 * U; g.lineCap = 'round'; g.beginPath(); g.moveTo(...B); g.lineTo(B[0], B[1] + down * leave); g.stroke(); }
+        icon(s.a, ...A, size * pop(t, 0.1, 0.8), col(C.dim, '#7f93a5', 0.5 + 0.5 * Math.sin(t * 2)));
+        icon(s.b, ...B, size * pop(t, 0.3, 0.8), col(C.dim, C.teal, leave * 0.45), { glow: 45 * leave, glowColor: C.teal });
+        for (const { i, t0, wait, out } of items) {
+            if (t < t0) continue;
+            let x = t - t0, p, a = Math.min(1, x / 0.3), carried = 0;
+            if (out != null && t >= out) { const k = (t - out) / 2.6; carried = Math.min(1, k * 4); p = [B[0] + (rnd(i * 5) - 0.5) * 60 * U, B[1] + down * k * k]; a = 1 - clamp((k - 0.8) / 0.2); }
+            else {
+                if (x > turn / 2) x = Math.max(turn / 2, x - wait);
+                p = way(((x / turn) * 2) % 2);
+                if (x <= turn / 2 + 1e-6 && t > t0 + turn / 2) p = [B[0] + Math.sin(t * 1.4 + i * 2) * 70 * U, B[1] + Math.cos(t * 1.1 + i * 3) * 70 * U];
+            }
+            if (a <= 0) continue;
+            p = [p[0] + (rnd(i * 7) - 0.5) * 34 * U, p[1] + (rnd(i * 9) - 0.5) * 34 * U];
+            if (carried && s.with) icon(s.with, p[0], p[1], 120 * U * pop(carried, 0, 1), C.ink, { a });
+            thing(s.thing, i * 31, p[0], p[1] - (carried ? 34 * U : 0), 32 * U, t, { danger: s.danger ? 1 : 0, a });
+        }
+    };
+};
+
+// SET: the few things the story stands on, lit one by one as they are named, put out as they are taken away
+// items: [{ icon, t, off? }]
+KIND.set = (s) => {
+    const n = s.items.length, size = Math.min(330 * U, (tall ? H * 0.6 : W * 0.7) / n), P = (k) => (tall ? [W * 0.5, H * (0.14 + (0.72 * (k + 0.5)) / n)] : [W * (0.08 + (0.84 * (k + 0.5)) / n), H * 0.47]);
+    return (t) => s.items.forEach((q, k) => {
+        const [x, y] = P(k), born = pop(t, 0.2 + k * 0.2, 0.8), lit = pop(t, q.t, 0.6), off = q.off != null ? on(t, q.off, 0.45) : 0, live = Math.min(1, lit) * (1 - off);
+        const r = size * 0.72 * born;
+        g.save(); g.globalAlpha = born; g.fillStyle = alpha(C.slate, 0.4); g.strokeStyle = col(C.slate, off > 0.02 ? C.coral : C.gold, Math.max(live, off * 0.8)); g.lineWidth = 7 * U;
+        if (live > 0) { g.shadowColor = C.gold; g.shadowBlur = 55 * U * live; }
+        g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.stroke(); g.restore();
+        icon(q.icon, x + shake(t, q.off ?? 1e9, 0.5) * 9 * U, y, size * 0.82 * born * (1 + 0.1 * Math.sin(clamp((t - q.t) / 0.6) * Math.PI)), col(C.dim, C.gold, live), { a: 1 - 0.35 * off });
+        if (off > 0) { const d = r * 0.71; g.save(); g.strokeStyle = C.coral; g.lineWidth = 16 * U; g.lineCap = 'round'; g.beginPath(); g.moveTo(x - d, y - d); g.lineTo(x - d + 2 * d * off, y - d + 2 * d * off); g.stroke(); g.restore(); }
+    });
+};
+
 // ZOOM: deeper and deeper — levels: [{ icon, t }]
 KIND.zoom = (s) => {
     const n = s.levels.length;

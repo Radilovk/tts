@@ -464,7 +464,7 @@ Rules:
 - "field": the scene's subject area — one of history, biology, medicine, psychology, society, philosophy, math, physics, space.
 - "era": when what is shown happens, if it matters for the picture ("1914-1918", "ancient Greece", "1950s"); "any" when the shot is timeless (a microscope view, a heart beating, a galaxy, a forest). For an era, add the era to the queries ("ww1 …", "1920s …", "vintage …").
 - NEVER GIVE THE STORY AWAY. The picture may not tell the viewer what the narrator has not said yet. Before a question is answered, a myth broken or a twist told, the picture shows only what the viewer already knows or believes: the question itself, the familiar thing, the old belief, the person who does not know yet — never the answer, its substance, its object or its symbol ("what is really on that scale?" → the feet on the scale, never water; "medicine itself fell for it" → an old street, never the doctor or the operation still to come). The answer gets its OWN scene, starting exactly at the sentence that says it: never put the question and its answer in one scene. Read the whole script for this. For every scene give "hold": in a few words what its picture must not show yet, because the narrator reveals it only later ("water, salt"), or null; and "reveal": true when this scene is the one that says such an answer.
-- THE FIRST 15 SECONDS decide who stays. Cut them fast: one sentence or one image a scene. Each shows a person or a thing in MOTION, close, doing exactly what the narrator says (hands, feet, a face, an object being used); never an establishing view, a building, a map, a document or a landscape.
+- THE FIRST 15 SECONDS decide who stays. Cut them fast: one sentence or one image a scene. Each shows a person or a thing in MOTION, close, doing exactly what the narrator says (hands, feet, a face, an object being used); never an establishing view, a building, a map, a document or a landscape. If a ⟨PAUSE⟩ comes within the first 30 seconds, what stands before it is a TEASER, riddles the film answers much later: one scene a sentence, the strangest true picture of the riddle itself, never of its answer.
 - Keep a visual thread: a recurring subject looks consistent; avoid faces in close-up unless the text is about a person.
 - Also give "broad": 4 general footage terms for the WHOLE film (era, place, field: "ww1 soldiers", "vintage hospital", "old surgery", "microscope bacteria") — used when a scene finds nothing of its own.
 - "genre", once for the whole film: history | politics | society | philosophy | health | biology | psychology | physics | space | technology | nature. Every scene's "field" and its pictures stay within that genre: a war, an election or a revolution is told with pictures of its time and place, not with laboratories, microscopes or hospitals, unless the sentence itself is plainly about medicine; a health or biology film is not illustrated with battles or politicians.
@@ -913,7 +913,8 @@ if (!SHORT && opt.visuals !== 'off') {
         if (!x.pause || i + 1 >= sentences.length) return;
         const stop = sentences[i + 1].start - x.pause - 0.1;
         const a = shots.find((sh) => sh.start <= stop + 0.05 && sh.end > stop)?.assets[0];
-        if (a && !a.exact && (a.score ?? 0) < KEY_OK) { x.skipped = x.pause; x.pause = 0; weak++; }
+        // (the pause that ends a teaser stays: the whole opening is built on it — sound.mjs TEASE)
+        if (a && !a.exact && (a.score ?? 0) < KEY_OK && !(x.pauseStyle === 'accent' && stop <= 30)) { x.skipped = x.pause; x.pause = 0; weak++; }
     });
     if (weak) log(`Паузи без застиване: ${weak} (кадърът под ключовата мисъл не е достатъчно силен)`);
     const n = placeBeats(shots, sentences);
