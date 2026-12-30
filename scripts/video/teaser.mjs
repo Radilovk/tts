@@ -134,7 +134,9 @@ export function cutTeaser(shots, sentences, last, { pauses = [], cands = () => [
     for (const p of [...parts].sort((a, b) => (b.strike ? 1 : 0) - (a.strike ? 1 : 0) || a.start - b.start)) {
         if (p.asset) continue;
         // (each piece of a sentence from another of its searches, while there is one)
-        const free = list(p.i).filter((c) => !used.has(assetKey(c))), had = new Set(parts.filter((x) => x.i === p.i && x.asset?.q).map((x) => x.asset.q));
+        // (and before the striking word none that shows it: a bowl of crisps stood under "her doctors give her…")
+        const told = p.strike ? [] : plain(hit.get(p.i)?.word || '').split(' ').filter((w) => w.length > 2);
+        const free = list(p.i).filter((c) => !used.has(assetKey(c)) && !told.some((w) => plain(`${c.q || ''} ${c.tags || ''} ${c.title || ''} ${c.page || ''}`).includes(w))), had = new Set(parts.filter((x) => x.i === p.i && x.asset?.q).map((x) => x.asset.q));
         const c = free.find((x) => x.kind === 'video' && x.q && !had.has(x.q)) || free.find((x) => x.kind === 'video') || free[0];
         if (c) p.asset = take(c);
     }

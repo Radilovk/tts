@@ -94,3 +94,12 @@ test('the silence goes after a short last word, not before it; a breath is still
     const at = afterTail(breath, breath.length, R) / R;
     assert.ok(at > 1.5 && at < 1.9, `${at}`);
 });
+
+test('before the striking word no picture shows it', () => {
+    const ss = [{ text: 'Her doctors give her… potato chips.', start: 0 }, { text: 'Wrong.', start: 5, pause: 2, pauseStyle: 'accent' }, { text: 'So.', start: 9 }];
+    const v = (id, page) => ({ id, page, url: page, kind: 'video', score: 8 });
+    const shots = [{ start: 0, end: 9, assets: [v('a', 'x/a')] }, { start: 9, end: 20, assets: [v('z', 'x/z')] }];
+    const cands = (i) => (i ? [v('w', 'x/w')] : [v('c', 'x/potato-snack-1'), v('d', 'x/doctor-1'), v('e', 'x/potato-chips-2')]);
+    cutTeaser(shots, ss, 1, { pauses: [[2.2, 3]], cands });
+    assert.ok(shots.filter((s) => s.start < 2.9).every((s) => !/potato/.test(s.assets[0].page)), JSON.stringify(shots.map((s) => [s.start, s.assets[0].page])));
+});
