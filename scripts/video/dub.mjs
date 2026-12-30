@@ -4,6 +4,9 @@
 // Bulgarian sentence starts) still match the words. For YouTube's multi-language audio.
 //
 //   node scripts/video/dub.mjs <planDir> <lang>     lang: en de es fr …
+//        --text    only the words → text-<lang>.json (a few cents): read them, then copy the file next to plan.json;
+//                  a text-<lang>.json there is voiced as it is, nothing is translated
+//        --lay     free, no key: the takes already paid for (dub-<lang>/takes.*) laid over the picture again
 //   → <planDir>/dub-<lang>/audio-<lang>.m4a   the track (AAC, as long as the video)
 //                          captions-<lang>.srt  subtitles in that language, timed to the track
 //                          meta-<lang>.json     { title, description } for YouTube
@@ -14,7 +17,7 @@
 // then laid over the picture sentence by sentence (retime.mjs anchored): each sentence where its
 // picture begins (up to 1 s before it rather than leave a hole), a paragraph at most 12 % faster or slower.
 
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 
@@ -27,6 +30,7 @@ const { narrateBlocks, geminiMaxBytes, RATE } = await import('../../js/narrate.j
 const { GEMINI_DEFAULT_MODEL, GEMINI_DEFAULT_VOICE, geminiCost, NARRATION_STYLES } = await import('../../js/engines.js');
 import { closingStyle } from './edit.mjs';
 import { anchored, trimSentence, cutPoints, srt } from './retime.mjs';
+import { RETELL } from './polish.mjs';
 import { softEdges, unclick, TAIL } from './soften.mjs';
 const { findPauses, alignSentences } = await import('../../js/align.js');
 const { generate, parseJson, setWriterLog, setUsageHook, SPOKEN_RULES } = await import('../../js/writer.js');
@@ -113,6 +117,63 @@ async function translate(lang, sentences, category, from = 'bg', source = null) 
     return out;
 }
 
+// ---------- an English film told in Bulgarian ----------
+// The whole film in one request (the chunks of 40 sentences never saw where a word comes back), each sentence for its own
+// picture, within the time the picture stands. What came out too long is asked for once more.
+const CPS = 15.7;                // characters a second inside a sentence, measured on the narrator's Bulgarian tracks
+const INNER = /\S\s*…\s+\S/;
+export const roomOf = (s, strike = null) => {
+    const end = s.end - (s.pause || 0), fit = (t) => Math.max(6, Math.round(t * CPS * 1.06));
+    return strike == null ? { all: fit(end - s.start - 0.25) } : { all: fit(end - s.start - 0.5), after: fit(Math.max(0.5, end - strike)) };
+};
+async function retell(plan, note = '') {
+    const S = plan.sentences, room = S.map((s, i) => roomOf(s, strikeOf(plan, i)));
+    const line = (i) => `${i + 1}. [≤ ${room[i].all}${room[i].after ? `, след „…“ ≤ ${room[i].after}` : ''}] ${S[i].text}`;
+    const system = `${RETELL}
+
+Разказът се чете върху готовия филм, в който всяко изречение си има свой кадър:
+- За всяко номерирано изречение — точно едно българско, в същия ред и на своето място; мисъл не минава в съседното. Връзките между тях са наши и разказът тече.
+- [≤ N] е колко знака се побират, докато стои кадърът. По-късо може, по-дълго не: кажи мисълта по-просто, без да изпускаш факт, число или уговорка.
+- „…“ вътре в изречение стои точно пред думата, която удря. И в българското е там, веднъж, а след него са само тази дума или две.
+Върни само JSON: {"title": "заглавието на български, до 90 знака", "items": ["…"]}`;
+    const ask = async (prompt, n, what) => {
+        for (let k = 0; k < 2; k++) {
+            try {
+                const d = parseJson((await generate({ apiKey: KEY, task: 'edit', model: 'gemini-4-hydrogen', system, prompt, json: true, maxTokens: 49152, what })).text);
+                const got = (d.items || []).map((x) => String(x).replace(/^\s*\d+\.\s*/, '').replace(/\s+/g, ' ').trim());
+                if (got.length === n && got.every(Boolean)) return { title: String(d.title || '').trim(), items: got };
+                log(`  ${what}: ${got.length} вместо ${n} изречения`);
+            } catch (e) { log(`  ${what}: ${e.message}`); }
+        }
+        throw new Error('Българският текст не се получи с толкова изречения, колкото са кадрите.');
+    };
+    const r = await ask(`${note ? `ЗА ТОЗИ ФИЛМ: ${note}\n\n` : ''}ЗАГЛАВИЕ: ${plan.title}\n\n${S.map((s, i) => `${s.para && i ? '\n' : ''}${line(i)}`).join('\n')}`, S.length, 'на български');
+    const over = (t, i) => t.length > room[i].all * 1.06 || (room[i].after && (!INNER.test(t) || t.split('…')[1].trim().length > room[i].after + 1));
+    const long = S.map((_, i) => i).filter((i) => over(r.items[i], i));
+    log(`  ${long.length} изречения не се побират в кадъра си`);
+    if (long.length) try {
+        const again = await ask(`Това е готовият български разказ:\n${r.items.map((t, i) => `${i + 1}. ${t}`).join('\n')}\n\nСледните ${long.length} изречения не се побират в кадъра си. Кажи всяко отново, до посочения брой знаци, така че да стои естествено между съседните си. Само тях, в този ред:\n${long.map((i) => `${line(i)}\n   сега (${r.items[i].length}): ${r.items[i]}`).join('\n')}`, long.length, 'по-късо');
+        long.forEach((i, k) => { if (INNER.test(S[i].text) ? INNER.test(again.items[k]) : again.items[k].length < r.items[i].length) r.items[i] = again.items[k]; });
+    } catch (e) { log(`  остават дългите: ${e.message}`); }
+    return r;
+}
+
+// a teaser's sentence with a word that strikes ("Her doctors give her… potato chips"): the moment of its picture, or null
+function strikeOf(plan, i) {
+    const s = plan.sentences[i], h = INNER.test(s.text) && (plan.shots || []).find((x) => x.tease && x.strike != null && x.start > s.start + 0.2 && x.start < s.end);
+    return h ? h.start + h.strike : null;
+}
+// what is laid over the picture one by one: the sentences, and a striking word on its own, on its picture to the frame
+export function unitsOf(plan, text) {
+    const U = [];
+    plan.sentences.forEach((s, i) => {
+        const t = strikeOf(plan, i), m = t != null && text[i].match(/^(.*?\S\s*…)\s*(\S.*)$/s);
+        if (!m) { U.push({ ...s, text: text[i], i }); return; }
+        U.push({ ...s, end: t, pause: 0, text: m[1], i, exact: true }, { ...s, start: t, para: false, text: m[2], i, exact: true });
+    });
+    return U;
+}
+
 // ---------- audio helpers ----------
 const ff = (args, input) => {
     const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args], { input, maxBuffer: 1e9 });
@@ -127,19 +188,93 @@ function tempo(pcm, factor) {
 }
 
 // ---------- the dub ----------
-export async function dub(dir, lang) {
+// The takes over the picture: free, as often as needed.
+const writeTakes = (out, takes) => {
+    const n = takes.reduce((a, t) => a + t.pcm.length, 0), all = new Int16Array(n); let o = 0;
+    const list = takes.map((t) => { all.set(t.pcm, o); o += t.pcm.length; return { idx: t.idx, from: o - t.pcm.length, to: o, marks: [...t.marks] }; });
+    ff(['-f', 's16le', '-ar', String(RATE), '-ac', '1', '-i', 'pipe:0', join(out, 'takes.flac')], Buffer.from(all.buffer));
+    writeFileSync(join(out, 'takes.json'), JSON.stringify(list));
+};
+const readTakes = (out) => {
+    const b = ff(['-i', join(out, 'takes.flac'), '-f', 's16le', '-ar', String(RATE), '-ac', '1', 'pipe:1']), all = new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.byteLength & ~1)));
+    return JSON.parse(readFileSync(join(out, 'takes.json'), 'utf8')).map((t) => ({ idx: t.idx, marks: t.marks, pcm: all.slice(t.from, t.to) }));
+};
+const sentenceTimes = (S, times) => { const o = []; S.forEach((s, k) => { o[s.i] = o[s.i] ? [o[s.i][0], times[k][1]] : [...times[k]]; }); return o; };
+async function layDub({ plan, lang, S, told, out, takes }) {
+    const groups = [];        // { sents: [i…], pcm, offs: [s from the group start] }
+    for (const { idx, pcm, marks: raw } of takes) {
+        const res = { pcm }, marks = cutPoints(pcm, raw, RATE);
+        // the paragraphs of this block (a paragraph split over two blocks is two groups)
+        let k = 0;
+        while (k < idx.length) {
+            let e = k + 1;
+            while (e < idx.length && !S[idx[e]].para) e++;
+            const a = Math.round((marks[k] ?? 0) * RATE);
+            const z = e < idx.length ? Math.round((marks[e] ?? res.pcm.length / RATE) * RATE) : res.pcm.length;
+            const whole = res.pcm.slice(a, z);
+            // trim the silence at the ends only (the pauses inside stay)
+            const thr = 500, edge = Math.round(RATE * 0.04);
+            let lo = 0, hi = whole.length - 1;
+            while (lo < hi && Math.abs(whole[lo]) < 110) lo++;       // (a soft first consonant is far below thr)
+            while (hi > lo && Math.abs(whole[hi]) < thr) hi--;
+            const from = Math.max(0, lo - edge);
+            // the end keeps the voice's natural decay (0.3 s past the last loud sample, faded out):
+            // cut 40 ms after it, a paragraph before a pause stopped as if with a button
+            const tail = whole.slice(from, Math.min(whole.length, hi + Math.round(RATE * 0.3)));
+            const fade = Math.min(tail.length, Math.round(RATE * 0.08));
+            for (let q = 1; q <= fade; q++) tail[tail.length - q] = Math.round(tail[tail.length - q] * (q / fade));
+            groups.push({ sents: idx.slice(k, e), pcm: tail,
+                offs: idx.slice(k, e).map((_, q) => Math.max(0, (marks[k + q] ?? 0) - (marks[k] ?? 0) - from / RATE)) });
+            k = e;
+        }
+    }
+    groups.sort((x, y) => x.sents[0] - y.sents[0]);
+
+    // each sentence cut out of its paragraph's take, then laid out again over the picture (retime.mjs):
+    // slowed or sped up by at most 12 %, the spare time spread as short pauses between sentences
+    const total = plan.total + 0.3;
+    const clips = new Array(S.length);
+    for (const g of groups) g.sents.forEach((si, q) => {
+        const a = Math.round(g.offs[q] * RATE), z = q + 1 < g.sents.length ? Math.round(g.offs[q + 1] * RATE) : g.pcm.length;
+        clips[si] = trimSentence(g.pcm.slice(a, Math.max(a, z)), RATE);
+    });
+    for (let i = 0; i < S.length; i++) clips[i] ??= new Int16Array(0);
+    // every sentence at its own picture (retime.mjs anchored): on the film of 10.12.2026 the paragraph
+    // layout left 25 Bulgarian sentences 0.7–2.4 s off the shot made for them; anchored: 5, at most 1 s
+    const laid = anchored(clips, S, total, { rate: RATE, tempo });
+    { const o = laid.offsets.map(Math.abs); log(`  изречение спрямо кадъра си: над 0,7 с ${o.filter((x) => x > 0.7).length}, най-много ${Math.max(...o).toFixed(1)} с`); }
+    // soft edges, and as long as the picture (which runs TAIL seconds past the last word, fading out)
+    unclick(laid.pcm, RATE);
+    const pcm = softEdges(laid.pcm, RATE, { tail: Math.max(0, (plan.total + TAIL) - laid.pcm.length / RATE) }).pcm;
+    const audio = join(out, `audio-${lang}.m4a`);
+    ff(['-f', 's16le', '-ar', String(RATE), '-ac', '1', '-i', 'pipe:0', '-c:a', 'aac', '-b:a', '80k', '-ar', '48000', '-ac', '1', '-metadata:s:a:0', `language=${lang}`, audio],
+        Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength));
+    writeFileSync(join(out, `captions-${lang}.srt`), srt(sentenceTimes(S, laid.times), told.items));
+    return { ...laid, pcm };
+}
+
+export async function dub(dir, lang, { textOnly = false, lay = false } = {}) {
     if (!LANGS[lang]) throw new Error(`Неподдържан език: ${lang}`);
     const plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8'));
-    const S = plan.sentences;
-    if (!S?.length) throw new Error('В плана няма изречения (стар план).');
+    if (!plan.sentences?.length) throw new Error('В плана няма изречения (стар план).');
     const out = join(dir, `dub-${lang}`);
     mkdirSync(out, { recursive: true });
     const t0 = Date.now();
-    log(`Дублаж ${lang}: ${S.length} изречения`);
+    log(`Дублаж ${lang}: ${plan.sentences.length} изречения`);
     const from = plan.lang || 'bg';
     if (lang === from) throw new Error(`${lang} е основният език на видеото.`);
-    const text = await translate(lang, S, plan.category, from, plan.source);
-    log(`  преведено (${Math.round((Date.now() - t0) / 1000)} с)`);
+    const words = [join(dir, `text-${lang}.json`), join(out, `text-${lang}.json`)], ready = words.slice(0, lay ? 2 : 1).find((f) => existsSync(f)), before = meter.total();
+    if (lay && !ready) throw new Error(`Няма text-${lang}.json.`);
+    const note = join(dir, `note-${lang}.txt`);
+    const told = ready ? JSON.parse(readFileSync(ready, 'utf8'))
+        : lang === 'bg' && from === 'en' && !plan.source ? await retell(plan, existsSync(note) ? readFileSync(note, 'utf8').trim() : '')
+            : { title: '', items: await translate(lang, plan.sentences, plan.category, from, plan.source) };
+    if (told.items.length !== plan.sentences.length) throw new Error(`Текстът има ${told.items.length} изречения, филмът ${plan.sentences.length}.`);
+    writeFileSync(words[1], `${JSON.stringify(told, null, 1)}\n`);
+    log(`  ${ready ? 'готовият текст' : 'преведено'} (${Math.round((Date.now() - t0) / 1000)} с)`);
+    if (textOnly) { writeFileSync(join(out, `cost-${lang}.txt`), `${(meter.total() - before).toFixed(3)}\n`); return out; }
+    const S = unitsOf(plan, told.items), text = S.map((s) => s.text);
+    if (lay) { await layDub({ plan, lang, S, told, out, takes: readTakes(out) }); return out; }
 
     // the voice: blocks of whole items (never a translated sentence split), paragraphs kept
     // together where they fit (the melody of a paragraph), ~6000 bytes a block
@@ -149,7 +284,8 @@ export async function dub(dir, lang) {
     { let cur = [], bytes = 0;
       S.forEach((s, i) => {
           const b = Buffer.byteLength(text[i]) + 1;
-          if (cur.length && bytes + b > maxBytes) { blockIdx.push(cur); cur = []; bytes = 0; }
+          // (a teaser is a take of its own: its short lines are found in it for sure)
+          if (cur.length && (bytes + b > maxBytes || (S[cur.at(-1)].exact && S[cur.at(-1)].pause))) { blockIdx.push(cur); cur = []; bytes = 0; }
           cur.push(i); bytes += b;
       });
       if (cur.length) blockIdx.push(cur); }
@@ -159,9 +295,8 @@ export async function dub(dir, lang) {
     // sentences and placing each on its own made the track stop and restart between sentences
     // (pauses of 2.4 s, then a sped-up line). Dubbing syncs per phrase or paragraph: a paragraph
     // starts where the original one starts and is sped up evenly (≤ 15 %) if it runs long.
-    const groups = [];        // { sents: [i…], pcm, offs: [s from the group start] }
+    const takes = [];         // { idx: [unit…], pcm }, kept: laid again they cost nothing (--lay)
     let voiceCost = 0;
-    const before = meter.total();
     await pool(blocks, 8, async (block, b) => {
         const idx = blockIdx[b];
         // a sentence far longer than its words (≥ 1.7× and ≥ 3 s over): a repeated passage —
@@ -188,55 +323,11 @@ export async function dub(dir, lang) {
             if (bad < 0) break;
             log(`  ⚠ глас ${lang}, част ${b + 1}: изречение звучи твърде дълго (повторение?) — озвучавам отново`);
         }
-        marks = cutPoints(res.pcm, marks, RATE);
-        // the paragraphs of this block (a paragraph split over two blocks is two groups)
-        let k = 0;
-        while (k < idx.length) {
-            let e = k + 1;
-            while (e < idx.length && !S[idx[e]].para) e++;
-            const a = Math.round((marks[k] ?? 0) * RATE);
-            const z = e < idx.length ? Math.round((marks[e] ?? res.pcm.length / RATE) * RATE) : res.pcm.length;
-            const whole = res.pcm.slice(a, z);
-            // trim the silence at the ends only (the pauses inside stay)
-            const thr = 500, edge = Math.round(RATE * 0.04);
-            let lo = 0, hi = whole.length - 1;
-            while (lo < hi && Math.abs(whole[lo]) < 110) lo++;       // (a soft first consonant is far below thr)
-            while (hi > lo && Math.abs(whole[hi]) < thr) hi--;
-            const from = Math.max(0, lo - edge);
-            // the end keeps the voice's natural decay (0.3 s past the last loud sample, faded out):
-            // cut 40 ms after it, a paragraph before a pause stopped as if with a button
-            const tail = whole.slice(from, Math.min(whole.length, hi + Math.round(RATE * 0.3)));
-            const fade = Math.min(tail.length, Math.round(RATE * 0.08));
-            for (let q = 1; q <= fade; q++) tail[tail.length - q] = Math.round(tail[tail.length - q] * (q / fade));
-            groups.push({ sents: idx.slice(k, e), pcm: tail,
-                offs: idx.slice(k, e).map((_, q) => Math.max(0, (marks[k + q] ?? 0) - (marks[k] ?? 0) - from / RATE)) });
-            k = e;
-        }
+        takes[b] = { idx, pcm: res.pcm, marks };
     });
-    groups.sort((x, y) => x.sents[0] - y.sents[0]);
     log(`  озвучено (${Math.round((Date.now() - t0) / 1000)} с)`);
-
-    // each sentence cut out of its paragraph's take, then laid out again over the picture (retime.mjs):
-    // slowed or sped up by at most 12 %, the spare time spread as short pauses between sentences
-    const total = plan.total + 0.3;
-    const clips = new Array(S.length);
-    for (const g of groups) g.sents.forEach((si, q) => {
-        const a = Math.round(g.offs[q] * RATE), z = q + 1 < g.sents.length ? Math.round(g.offs[q + 1] * RATE) : g.pcm.length;
-        clips[si] = trimSentence(g.pcm.slice(a, Math.max(a, z)), RATE);
-    });
-    for (let i = 0; i < S.length; i++) clips[i] ??= new Int16Array(0);
-    // every sentence at its own picture (retime.mjs anchored): on the film of 10.12.2026 the paragraph
-    // layout left 25 Bulgarian sentences 0.7–2.4 s off the shot made for them; anchored: 5, at most 1 s
-    const laid = anchored(clips, S, total, { rate: RATE, tempo });
-    { const o = laid.offsets.map(Math.abs); log(`  изречение спрямо кадъра си: над 0,7 с ${o.filter((x) => x > 0.7).length}, най-много ${Math.max(...o).toFixed(1)} с`); }
-    const { slowed, sped, late } = laid;
-    // soft edges, and as long as the picture (which runs TAIL seconds past the last word, fading out)
-    unclick(laid.pcm, RATE);
-    const pcm = softEdges(laid.pcm, RATE, { tail: Math.max(0, (plan.total + TAIL) - laid.pcm.length / RATE) }).pcm;
-    const audio = join(out, `audio-${lang}.m4a`);
-    ff(['-f', 's16le', '-ar', String(RATE), '-ac', '1', '-i', 'pipe:0', '-c:a', 'aac', '-b:a', '80k', '-ar', '48000', '-ac', '1', '-metadata:s:a:0', `language=${lang}`, audio],
-        Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength));
-    writeFileSync(join(out, `captions-${lang}.srt`), srt(laid.times, text));
+    writeTakes(out, takes);
+    const { pcm, slowed, sped, late } = await layDub({ plan, lang, S, told, out, takes });
 
     // title and description for YouTube in that language
     let meta = { title: plan.title, description: plan.intro || '' };
@@ -248,7 +339,8 @@ export async function dub(dir, lang) {
         const op = own.paragraphs.find((p) => p.length > 120) || own.paragraphs[0] || '';
         meta = { title: ownTitle || plan.title, description: `${op.slice(0, 400)}${op.length > 400 ? '…' : ''}` };
     }
-    if (!own || !ownTitle) try {
+    if (told.title) meta = { title: told.title.slice(0, 100), description: told.items.slice(0, Math.max(3, plan.sentences.findIndex((s) => s.pause) + 1)).join(' ') };
+    else if (!own || !ownTitle) try {
         const r = await generate({
             apiKey: KEY, task: 'translate', model: LANGS[lang].model, json: true, maxTokens: 8192, what: `заглавие ${lang}`,
             system: `Translate a YouTube title and description from ${LANGS[from]?.name || from} into ${LANGS[lang].name}. The title: as gripping and provocative in ${LANGS[lang].name} as the original (keep its hook — a hidden truth, a shocking number), at most 90 characters, nothing the video does not say. Return only JSON {"title": "…", "description": "…"}.`,
@@ -265,8 +357,8 @@ export async function dub(dir, lang) {
 }
 
 if (process.argv[1] && import.meta.url === (await import('node:url')).pathToFileURL(process.argv[1]).href) {
-    const [dir, lang] = process.argv.slice(2);
-    if (!dir || !lang) { console.error('dub.mjs <planDir> <lang>'); process.exit(1); }
-    if (!KEY) { console.error('Липсва GEMINI_API_KEY.'); process.exit(2); }
-    await dub(dir, lang);
+    const [dir, lang] = process.argv.slice(2), textOnly = process.argv.includes('--text'), lay = process.argv.includes('--lay');
+    if (!dir || !lang) { console.error('dub.mjs <planDir> <lang> [--text | --lay]'); process.exit(1); }
+    if (!KEY && !lay) { console.error('Липсва GEMINI_API_KEY.'); process.exit(2); }
+    await dub(dir, lang, { textOnly, lay });
 }

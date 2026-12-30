@@ -117,8 +117,9 @@ export function anchored(clips, S, total, { rate, tempo }) {
         let c = from; const at = [];
         idx.forEach((i, q) => {
             // up to EARLY before its picture; up to EARLY_MAX when it would leave a hole longer than HOLE
-            const early = q ? Math.min(EARLY_MAX, Math.max(EARLY, S[i].start - c - HOLE)) : 0;
-            const a = Math.max(S[i].start - early, c); at.push(a); c = a + lens[q] + (S[i].pause ? S[i].pause + 0.3 : MIN_GAP);
+            // (a teaser's line is on its picture to the frame: its sound begins after the 40 ms trimSentence leaves before it)
+            const early = S[i].exact ? (S[i].start ? 0.04 : 0) : q ? Math.min(EARLY_MAX, Math.max(EARLY, S[i].start - c - HOLE)) : 0;
+            const a = Math.max(S[i].start - early, c); at.push(a); c = a + lens[q] + (S[i].pause ? S[i].pause + 0.3 : S[i].exact ? -0.12 : MIN_GAP);
         });
         return at;
     };

@@ -30,8 +30,9 @@ on:
       lang: { description: 'Основен език на видеото: en (сценарият се пише на български и се превежда) или bg', required: false, default: 'en' }
       languages: { description: 'Наш дублаж: езици през запетая — празно = само български писта при en (другите езици ги прави YouTube)', required: false, default: '' }
       queue: { description: 'Само заявките от приложението', type: boolean, default: false }
-      redub_run: { description: 'Само нова писта за готово видео: номерът на run-а му (празно = ново видео)', required: false, default: '' }
+      redub_run: { description: 'Само нова писта за готово видео: номерът на run-а му или папката му (video/films/…; празно = ново видео)', required: false, default: '' }
       redub_lang: { description: 'Езикът на новата писта', required: false, default: 'bg' }
+      redub_text: { description: 'Само текстът ѝ (няколко цента), за преглед преди гласа', type: boolean, default: false }
       youtube: { description: 'Качи в YouTube през API (видео от неодобрен API проект остава заключено частно): off, private, unlisted, public', type: choice, options: ['off', private, unlisted, public], default: 'off' }
   # No push and no schedule: a video is paid, nothing starts it by itself. The app's requests start
   # the workflow at once through the worker (GH_TOKEN, see server/worker.js); otherwise run it by hand.
@@ -61,7 +62,13 @@ jobs:
           node-version: '22'
       - name: ffmpeg
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+      - name: The film's folder
+        if: contains(inputs.redub_run, '/')
+        env:
+          FILM: ${{ inputs.redub_run }}
+        run: mkdir -p out && cp -r "$FILM" out/plan
       - uses: actions/download-artifact@v4
+        if: ${{ !contains(inputs.redub_run, '/') }}
         with:
           name: plan
           path: out/plan
@@ -72,7 +79,8 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_FREE_KEY: ${{ secrets.GEMINI_FREE_KEY }}
           LANG_IN: ${{ inputs.redub_lang }}
-        run: node scripts/video/dub.mjs out/plan "${LANG_IN:-bg}"
+          TEXT_IN: ${{ inputs.redub_text && '--text' || '' }}
+        run: node --no-warnings scripts/video/dub.mjs out/plan "${LANG_IN:-bg}" $TEXT_IN
       - name: Cost
         if: always()
         env:
@@ -83,7 +91,8 @@ jobs:
         with:
           name: redub-${{ inputs.redub_lang }}
           path: out/plan/dub-${{ inputs.redub_lang }}/
-          retention-days: 7
+          if-no-files-found: error
+          retention-days: 30
 
   plan:
     if: github.event_name != 'workflow_dispatch' || inputs.redub_run == ''
