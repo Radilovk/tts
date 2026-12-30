@@ -1,7 +1,7 @@
 // The assembly (assemble.mjs): one place for every rule of the picture, tried on small made-up films.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assemble, OK } from '../assemble.mjs';
+import { assemble, borrowable, OK } from '../assemble.mjs';
 
 const c = (id, score, extra = {}) => ({ id, kind: 'video', score, thumb: id, duration: 30, ...extra });
 const scene = (start, end, cands, extra = {}) => ({ start, end, starts: [], cands, subject: null, ...extra });
@@ -138,4 +138,22 @@ test('the first 15 s: short shots, clips first; the rest of the film as before',
     assert.equal(open[0].asset.kind, 'video');
     assert.ok(shots.filter((s) => s.start > 15).some((s) => s.end - s.start > 6));
     for (let i = 1; i < shots.length; i++) assert.equal(shots[i].start, shots[i - 1].end);
+});
+
+test('a neighbour\'s picture judged for this line and found wrong is not borrowed after all', () => {
+    const r = assemble([scene(30, 36, [c('a', 8), c('caterpillar', 8)]), scene(36, 42, [c('caterpillar', 2)]), scene(42, 48, [c('b', 8)])]);
+    assert.ok(!r.shots.some((s) => s.asset.id === 'caterpillar' && s.start >= 35.9 && s.start < 42), JSON.stringify(r.shots.map((s) => [s.asset.id, s.start])));
+});
+
+test('what a scene may try from its neighbours: fitting there, new here, nothing from a reveal ahead', () => {
+    const film = [scene(0, 6, [c('a', 8), c('weak', 4)]), scene(6, 12, [c('own', 3)]), scene(12, 18, [c('b', 9)], { reveal: true })];
+    assert.deepEqual(borrowable(film, 1).map((x) => x.id), ['a']);
+    film[2].reveal = false;
+    assert.deepEqual(borrowable(film, 1).map((x) => x.id), ['b', 'a']);
+});
+
+test('two photographs of one museum series do not stand side by side', () => {
+    const skin = (id) => c(id, 9, { kind: 'photo', source: 'Wellcome Collection', author: 'One Lab — skin' });
+    const r = assemble([scene(30, 36, [skin('s1'), c('x', 6)]), scene(36, 42, [skin('s2'), c('y', 6)])]);
+    assert.equal(r.shots.filter((s) => s.asset.id.startsWith('s')).length, 1);
 });

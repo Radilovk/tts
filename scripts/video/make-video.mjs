@@ -123,7 +123,8 @@ const slug = (t) => String(t).replace(/[\\/:*?"<>|\n\r]+/g, ' ').replace(/\s+/g,
 // (one way of choosing pictures: gather → the Eye scores → the assembly chooses; --fast is the same)
 const MAX_SHOT = 10;      // the longest one shot stays on screen (a longer scene gets several), seconds
 const FPS = 25;
-const CHARS_PER_SEC = 15; // the narrator's pace (measured: 3528 characters in 3.9 min) — for estimates only
+const { PACE, estimate, tooLong, MAX_MINUTES } = await import('./pace.mjs');
+const maxMinutes = opt['max-minutes'] != null ? Number(opt['max-minutes']) : MAX_MINUTES;     // (0: no limit)
 
 // ---------- 1. the text ----------
 let text = opt._[0] ? readFileSync(resolve(opt._[0]), 'utf8') : '';
@@ -248,7 +249,7 @@ let { paras, pauseAfter, accentAfter } = parsePauses(text, prepareLongText);
 if (SHORT) {
     pauseAfter.clear(); accentAfter.clear();
     // a given text: whole paragraphs up to about a minute (an approved script is made as approved)
-    if (!opt.topic && !opt['no-review']) { const n = paras.length; paras = cutShort(paras, Number(opt['max-chars']) || SHORT_MAX); if (paras.length < n) log(`Short: първите ${paras.length} от ${n} абзаца (~${Math.round(paras.join('').length / CHARS_PER_SEC)} с)`); }
+    if (!opt.topic && !opt['no-review']) { const n = paras.length; paras = cutShort(paras, Number(opt['max-chars']) || SHORT_MAX); if (paras.length < n) log(`Short: първите ${paras.length} от ${n} абзаца (~${Math.round(paras.join('').length / PACE)} с)`); }
 }
 // The length asked for. A text written from a topic was written FOR it (introduction, body,
 // finale — about 10% over): it is never cut, or the finale would be what is lost (it was: the
@@ -347,8 +348,9 @@ const blockSents = blocks.map((block) => {
     return out;
 });
 // estimated times, replaced by the real ones once the voice is ready
-{ let t = 0; for (const s of sentences) { s.start = t; t += s.text.length / CHARS_PER_SEC + 0.35 + (s.pause || 0); } }
-let total = sentences.length ? sentences[sentences.length - 1].start + sentences[sentences.length - 1].text.length / CHARS_PER_SEC : 0;
+let total = estimate(sentences);
+// Too long a film stops HERE, before anything is paid (a film came out at 15:16: nobody had counted).
+if (!SHORT && opt.stage !== 'footage') { const m = tooLong(total, maxMinutes); if (m) { console.error(`СПИРАМ преди плащане: ${m}`); process.exit(1); } }
 const sentEnd = (i) => (i + 1 < sentences.length ? sentences[i + 1].start : total);
 
 // ---------- 2a. the voice (runs while the footage is chosen) ----------
@@ -365,6 +367,7 @@ const cache = {
     put: async (k, pcm) => writeFileSync(join(cacheDir, `${k}.pcm`), Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength)),
 };
 const FOOTAGE_ONLY = opt.stage === 'footage';
+const voiceBad = [];         // takes still wrong after every try: the film stops before its pictures are paid
 const voiceDone = FOOTAGE_ONLY ? Promise.resolve() : (async () => {
     const parts = new Array(blocks.length);
     let n = 0;
@@ -372,9 +375,10 @@ const voiceDone = FOOTAGE_ONLY ? Promise.resolve() : (async () => {
         const idx = blockSents[b];
         // a take where a sentence lasts far longer than its words (≥ 1.7× and ≥ 3 s over) has a
         // repeated or stalled passage: voiced again (twice at most), the shortest take kept
+        // (the third time paragraph by paragraph: a shorter request does not drift into a repetition)
         let best = null;
         for (let take = 0; take < 3; take++) {
-            const res = await (process.env.LLM_FAKE ? (await import('./test/fake-models.mjs')).fakeNarrate : narrateBlocks)([block], {
+            const res = await (process.env.LLM_FAKE ? (await import('./test/fake-models.mjs')).fakeNarrate : narrateBlocks)(take < 2 ? [block] : block.split('\n'), {
                 engine: 'gemini', voice: gemini.voice, voiceKey: Object.values(gemini).join('|'), gemini, apiKey: KEY,
                 freeKey: '', cache: take ? null : cache, concurrency: 1, onIssue: (m) => log(`  ⚠ глас: ${m}`),
                 afterGemini: (r) => meter.addVoice(geminiCost(gemini.model, r.inTokens || 0, r.outTokens || 0)),
@@ -391,11 +395,12 @@ const voiceDone = FOOTAGE_ONLY ? Promise.resolve() : (async () => {
                 const want = sentences[i].text.length / cps;
                 return len > want * 1.7 && len > want + 3;
             });
-            if (!best || dur < best.pcm.length / RATE) best = { pcm: res.pcm, marks };
-            if (bad < 0) break;
+            if (bad < 0) { best = { pcm: res.pcm, marks }; break; }
+            if (!best || dur < best.pcm.length / RATE) best = { pcm: res.pcm, marks, bad: sentences[idx[bad]].text };
             log(`  ⚠ глас, част ${b + 1}: изречението „${sentences[idx[bad]].text.slice(0, 60)}…“ звучи твърде дълго (повторение?) — озвучавам частта отново`);
         }
         parts[b] = best;
+        if (best.bad) voiceBad.push(`гласът казва нещо два пъти или спира около „${best.bad.slice(0, 60)}…“ и след три прочита`);
         log(`Глас: ${++n} от ${blocks.length} части (${el()})`);
     });
     // parts meet at a paragraph break: each take keeps 0.3 s of quiet at both ends, + 0.15 s
@@ -530,6 +535,27 @@ const chunks = [];
 for (let i = 0; i < sentences.length; i += 30) chunks.push([i, Math.min(sentences.length - 1, i + 29)]);
 log(`Сцени: ${chunks.length} ${chunks.length === 1 ? 'заявка' : 'заявки наведнъж'}…`);
 const scenes = (await Promise.all(chunks.map(([a, b]) => planScenes(a, b)))).flat();
+// NO SCENE LONGER THAN ~12 s: the director is told so and still gave one picture to 34 s of story (no picture carried it,
+// and one photo of a man in sand stood there for 26 s). Such a stretch is asked for once more on its own; if it comes back
+// whole, it is cut in the middle, at a sentence.
+{
+    const LONG = 13, len = (s) => sentEnd(s.to) - sentences[s.from].start;
+    const long = scenes.filter((s) => s.to > s.from && len(s) > LONG);
+    const halves = (s) => {
+        if (s.to === s.from || len(s) <= LONG) return [s];
+        const mid = sentences[s.from].start + len(s) / 2;
+        let k = s.from + 1;
+        for (let i = s.from + 1; i <= s.to; i++) if (Math.abs(sentences[i].start - mid) < Math.abs(sentences[k].start - mid)) k = i;
+        return [...halves({ ...s, to: k - 1 }), ...halves({ ...s, from: k, queries: [...(s.queries || []).slice(1), ...(s.queries || []).slice(0, 1)] })];
+    };
+    if (long.length) {
+        await pool(long, 6, async (s) => {
+            const again = await planScenes(s.from, s.to, 2).catch(() => [s]);
+            scenes.splice(scenes.indexOf(s), 1, ...again.flatMap(halves));
+        });
+        log(`Дълги сцени: ${long.length} разделени (над ${LONG} с с една картина) → ${scenes.length} сцени`);
+    }
+}
 holdsFor(scenes, turns);
 const timeScene = (s) => { s.start = sentences[s.from].start; s.end = sentEnd(s.to); s.text = sentences.slice(s.from, s.to + 1).map((x) => x.text).join(' '); };
 // the teaser, if the script has one: its sentences are scenes of their own (teaser.mjs)
@@ -842,6 +868,24 @@ async function look(list) {
     for (const s of list) s.cands = s.cands.filter((c) => c.score != null);
     return terms;
 }
+// The voice is ready by now: what it shows is checked BEFORE the dear part (the Eye is two thirds of a film's price).
+await voiceDone;
+scenes.forEach(timeScene);
+if (!SHORT) {
+    const faults = [...voiceBad];
+    const m = tooLong(total, maxMinutes && maxMinutes + 0.1);       // (the estimate already held it: this is the voice's own word)
+    if (m) faults.push(m);
+    if (opt.stage !== 'footage') faults.push(...(await import('./teaser.mjs')).voiceFaults(readFileSync(join(OUT, 'voice.wav')).subarray(44), RATE, sentences));
+    if (faults.length) { faults.forEach((x) => console.error(`СПИРАМ преди картините: ${x}`)); writeCost(OUT); process.exit(1); }
+}
+// what the film's own diagrams cover needs no second or third search: the footage there is only a stand-in
+const covered = new Set();
+if (!SHORT && ownVisuals?.diagrams?.length) {
+    const { timed } = await import('./diagrams.mjs');
+    const list = sentences.map((x, i) => ({ text: x.text, start: x.start, end: sentEnd(i), pause: x.pause || 0, paraStart: !!x.paraStart }));
+    for (const d of ownVisuals.diagrams) { const r = timed(d, list); if (!r.error) for (const s of scenes) if (s.start > r.start - 0.5 && s.end < r.end + 0.5) covered.add(s); }
+}
+const IDEA_SYSTEM = `You are a documentary's picture researcher. For each scene below no library had a fitting picture for the first idea. Give ANOTHER idea that carries the same meaning and that free stock libraries surely hold in many copies: an everyday, physical thing or action a viewer reads at once ("a hallway full of moving boxes", "an overflowing letterbox", "a tired woman at a kitchen table"). When the narrator tells a comparison (a house, a door, a guard), show THE COMPARISON, not the cell. Never a microscope view of a process, never an abstract, never a picture that gives away what the narrator says only later. Return only JSON: {"<scene number>": {"visual": "…", "queries": ["1–3 words", "…", "…"]}, …}`;
 {
     const t = Date.now();
     const terms = await look(scenes);
@@ -849,7 +893,7 @@ async function look(list) {
     // (fewer than two fitting: one fitting picture is shown once, and a second slot or a pause then repeats
     // something like it — the critic's most common complaint)
     const fits = (s) => s.cands.filter((c) => c.score >= OK).length;
-    const again = scenes.filter((s) => best(s) < (keyMoment(s) ? KEY_OK : OK) || fits(s) < (opens(s) ? 4 : 2));
+    const again = scenes.filter((s) => !covered.has(s) && (best(s) < (keyMoment(s) ? KEY_OK : OK) || fits(s) < (opens(s) ? 4 : 2)));
     await Promise.all([
         pool(again, 8, async (s) => {
             const more = await moreCandidates(s, terms.get(s) || [], new Set(s.cands.map((c) => c.id)));
@@ -861,13 +905,31 @@ async function look(list) {
     if (again.length) await look(again);
     const web = again.filter((s) => s.web);
     if (web.length) log(`Мрежа: ${web.length} сцени, страници ${web.reduce((a, s) => a + s.web.asked, 0)}, със свободен лиценз ${web.reduce((a, s) => a + s.web.kept, 0)}, подходящи (≥ ${OK}) ${again.reduce((a, s) => a + s.cands.filter((c) => c.web && c.score >= OK).length, 0)}`);
+    // Scenes still without a picture for each of their shots. (Until now the assembly gave them a neighbour's picture with
+    // the score it had THERE: a caterpillar for a house full of boxes, a smoky city for a green drink — 18 shots of a film.)
+    // First another idea for the scene, then the neighbours' pictures, both judged by the Eye for THIS line.
+    const poor = () => scenes.filter((s) => !covered.has(s) && !s.tease && fits(s) < Math.max(1, Math.ceil((s.end - s.start) / 8)));
+    const lost = poor();
+    if (lost.length && !SHORT) {
+        try {
+            const j = (await ask({ task: 'scenes', system: IDEA_SYSTEM, prompt: `Film: "${title}" — genre: ${GENRE}.\n\n${lost.map((s) => `Scene ${s.idx + 1}: "${s.text.slice(0, 400)}"\nFirst idea, not found: ${s.visual}.${s.hold ? ` Must not show yet: ${s.hold}.` : ''}`).join('\n\n')}`, json: true, maxTokens: 8192, what: `друга идея за ${lost.length} сцени` })).json || {};
+            await pool(lost, 8, async (s) => {
+                const x = j[String(s.idx + 1)], qs = (Array.isArray(x?.queries) ? x.queries : []).map(cleanQuery).filter((q) => q.length > 1).slice(0, 3);
+                if (!qs.length) return;
+                s.visual = String(x.visual || s.visual).slice(0, 300);
+                s.cands.push(...await moreCandidates({ ...s, queries: [] }, qs, new Set(s.cands.map((c) => c.id))));
+            });
+        } catch (e) { log(`  друга идея: ${e.message.slice(0, 120)}`); }
+        const { borrowable } = await import('./assemble.mjs');
+        for (const s of lost) s.cands.push(...borrowable(scenes.map((x) => ({ ...x, hold: closed(x), reveal: !!x.reveal })), s.idx).slice(0, 4).map((c) => ({ ...c, score: null })));
+        await look(lost);
+        log(`Втори шанс: ${lost.length} сцени без достатъчно кадри, след друга идея и кадрите на съседите остават ${poor().length}`);
+    }
     const fit = scenes.filter((s) => best(s) >= OK).length;
-    log(`Око: ${scenes.length} сцени — с подходящ кадър (≥ ${OK}) ${fit}, второ търсене ${again.length} (помогна на ${again.filter((s) => best(s) >= OK).length}); ${Math.round((Date.now() - t) / 1000)} с`);
+    log(`Око: ${scenes.length} сцени — с подходящ кадър (≥ ${OK}) ${fit}, второ търсене ${again.length} (помогна на ${again.filter((s) => best(s) >= OK).length}), под собствени схеми ${covered.size}; ${Math.round((Date.now() - t) / 1000)} с`);
 }
 
 // ---------- 5. THE ASSEMBLY: the whole film at once, by the scores (assemble.mjs, no model) ----------
-await voiceDone;
-scenes.forEach(timeScene);
 const { assemble } = await import('./assemble.mjs');
 const forAssembly = scenes.map((s) => ({
     start: s.start, end: s.end, key: keyMoment(s), subject: s.subject || null, hold: closed(s), reveal: !!s.reveal,
@@ -962,7 +1024,7 @@ if (!SHORT && opt.visuals !== 'off') {
 // a picture that repeats the one before, breaks the mood, or says nothing at a strong moment. Its
 // scores are the film's quality (plan.quality); its weak shots are then mended (mend, below) and what
 // is left is reported by check-plan.mjs — never a stop.
-const CRITIC = `You are the critic of a documentary before it is released. You see its shots in order, each with the line the narrator says over it. Score every shot 0–10 for how well the picture serves the film AT THAT MOMENT: it shows the meaning of the line (not a keyword in it), it fits the story's mood, it is not a near repeat of the shot before, and a strong moment (marked KEY: the opening, a line before a pause, a big answer, the end) has a strong, telling image. 8+ a viewer feels it is exactly right; 6–7 good; 5 weak but acceptable; 4 or less a viewer would find it random, wrong or repetitive. A picture that gives away what the narrator says only in a LATER shot (the answer to a question still open, the twist, the thing that breaks the myth) scores at most 3, however good it is; where a shot is marked HOLD, that is what it must not show. Be strict and honest — the film is not released below the bar. Return only JSON: {"scores": [{"n": <shot number>, "score": <0-10>, "why": "<short, only when ≤ 5>"}]}`;
+const CRITIC = `You are the critic of a documentary before it is released. You see its shots in order, each with the line the narrator says over it. Score every shot 0–10 for how well the picture serves the film AT THAT MOMENT: it shows the meaning of the line (not a keyword in it), it fits the story's mood, it is not a near repeat of the shot before, and a strong moment (marked KEY: the opening, a line before a pause, a big answer, the end) has a strong, telling image. 8+ a viewer feels it is exactly right; 6–7 good; 5 weak but acceptable; 4 or less a viewer would find it random, wrong or repetitive. A picture that gives away what the narrator says only in a LATER shot (the answer to a question still open, the twist, the thing that breaks the myth) scores at most 3, however good it is; where a shot is marked HOLD, that is what it must not show. Be strict and honest — the film is not released below the bar. Return only JSON: {"scores": [{"n": <shot number>, "score": <0-10>, "why": "<short, only when ≤ 5>", "search": ["<only when ≤ 4: two search terms of 1–3 words, everyday things a free stock library surely holds, for a picture that would be right here>"]}]}`;
 async function critic() {
     const t = Date.now();
     const list = shots.map((sh, n) => ({ sh, n: n + 1 })).filter(({ sh }) => sh.assets[0]?.thumb);
@@ -981,7 +1043,7 @@ async function critic() {
             const j = (await ask({ task: 'look', system: CRITIC, parts, json: true, maxTokens: 4096, what: `критик ${g[0].n}–${g[g.length - 1].n}` })).json;
             for (const x of Array.isArray(j?.scores) ? j.scores : []) {
                 const sh = shots[Number(x.n) - 1];
-                if (sh && Number.isFinite(Number(x.score))) { sh.critic = Number(x.score); sh.criticWhy = String(x.why || '').slice(0, 160); }
+                if (sh && Number.isFinite(Number(x.score))) { sh.critic = Number(x.score); sh.criticWhy = String(x.why || '').slice(0, 160); sh.wanted = (Array.isArray(x.search) ? x.search : []).map(cleanQuery).filter((q) => q.length > 1).slice(0, 2); }
             }
         } catch (e) { log(`  критик: ${e.message}`); }
     });
@@ -1004,6 +1066,16 @@ async function mend() {
         sh.assets.slice(1).filter((a) => a.thumb && a.kind !== 'card' && !usedNow.has(assetKey(a))).slice(0, 2)
             .forEach((a) => tries.push({ sh, a }));
     }
+    // a weak shot with no stand-in (14 of 19 in one film, and so they stayed): looked for by the critic's own words, and
+    // whatever is found is scored by the critic in the same request as the stand-ins
+    const bare = shots.filter((sh) => sh.critic <= 4 && !sh.assets[0].exact && sh.assets[0].kind !== 'diagram' && !sh.tease && !sh.label && sh.wanted?.length && !tries.some((x) => x.sh === sh)).slice(0, 20);
+    await pool(bare, 6, async (sh) => {
+        const near = shots.slice(Math.max(0, shots.indexOf(sh) - 3), shots.indexOf(sh) + 4).filter((x) => x !== sh).map((x) => x.assets[0].thumb);
+        const got = await moreCandidates({ ...sh, visual: sh.wanted[0], queries: [] }, sh.wanted, new Set(shots.flatMap((x) => x.assets.map((a) => a.id)))).catch(() => []);
+        got.filter((c) => !usedNow.has(assetKey(c)) && !pastKeys.has(assetKey(c)) && !near.some((n) => (imageSim(c.thumb, n) ?? 0) > 0.78)
+            && !(c.kind === 'video' && c.duration && c.duration < (sh.end - sh.start) / 1.6 + 1)).slice(0, 3)
+            .forEach((c) => tries.push({ sh, a: { ...c, ok: true, found: true } }));
+    });
     if (!tries.length) return 0;
     const t = Date.now();
     const parts = [{ text: `Film: "${title}" (${LANG_NAME}, ${GENRE}). These are candidate pictures for single shots of the film; each is numbered and shown with the line the narrator says over it. Score each candidate exactly as you would that shot.` }];
@@ -1021,10 +1093,11 @@ async function mend() {
     for (const s of Array.isArray(j?.scores) ? j.scores : []) { const x = shown[Number(s.n) - 1]; if (x && Number.isFinite(Number(s.score))) x.score = Number(s.score); }
     let n = 0;
     for (const sh of new Set(shown.map((x) => x.sh))) {
-        const best = shown.filter((x) => x.sh === sh && x.score > sh.critic && !usedNow.has(assetKey(x.a))).sort((a, b) => b.score - a.score)[0];
+        const best = shown.filter((x) => x.sh === sh && x.score > sh.critic && (!x.a.found || x.score >= 5) && !usedNow.has(assetKey(x.a))).sort((a, b) => b.score - a.score)[0];
         if (!best) continue;
         const was = sh.critic;
         usedNow.delete(assetKey(sh.assets[0])); usedNow.add(assetKey(best.a));
+        if (best.a.found) best.a.score = best.score;
         sh.assets = [best.a, ...sh.assets.filter((a) => a !== best.a)];
         sh.critic = best.score; sh.criticWhy = '';
         log(`  сменен ${Math.floor(sh.start / 60)}:${String(Math.floor(sh.start % 60)).padStart(2, '0')}: ${was} → ${best.score}`);

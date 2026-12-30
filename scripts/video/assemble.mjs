@@ -19,8 +19,23 @@ export const RULES = { maxPhoto: 7, maxClip: 8, minShot: 3, personGap: 30, serie
 
 // one shoot: a stock library's clips by one author are mostly one actor in one setting (a check put one
 // author's man in a library on screen four times, and the critic saw each as a repeat)
-const STOCK = /^(Pixabay|Unsplash|Pexels)$/;
-const series = (c) => (c.author && STOCK.test(c.source || '') ? `${c.source}/${c.author}` : null);
+// (a museum's or an archive's photographs of one series too: two of one skin micrograph stood side by side)
+const STOCK = /^(Pixabay|Unsplash|Pexels|Wellcome Collection|Wikimedia Commons)$/;
+const series = (c) => (c.author && !c.exact && STOCK.test(c.source || '') ? `${c.source}/${c.author}` : null);
+
+const spoilsAhead = (scenes, from, d) => d > 0 && !!(scenes[from].hold || Array.from({ length: d }, (_, k) => scenes[from + k + 1]).some((s) => s?.reveal));
+// a neighbour's picture (±2) that may be tried in scene i: fitting there, not yet judged here — the Eye scores it for this
+// line before it is ever shown (make-video.mjs). Best first.
+export function borrowable(scenes, i) {
+    if (scenes[i].subject?.type === 'person') return [];
+    const have = new Set(scenes[i].cands.map((c) => c.id)), out = [];
+    for (const d of [-1, 1, -2, 2]) {
+        const s = scenes[i + d];
+        if (!s || spoilsAhead(scenes, i, d)) continue;
+        for (const c of [...s.cands].sort((a, b) => b.score - a.score)) if (c.score >= OK && !(c.exact && c.person) && !have.has(c.id)) { have.add(c.id); out.push({ c, v: c.score - Math.abs(d) }); }
+    }
+    return out.sort((a, b) => b.v - a.v).map((x) => x.c);
+}
 
 // scenes: [{ start, end, key, starts: [sentence start times inside], subject: { name, type } | null,
 //            cands: [{ id, kind, score, exact, person, thumb, duration, past }] }]
@@ -95,10 +110,10 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
         if (c.exact && c.person && used.filter((u) => u.c.person === c.person && Math.abs(u.slot.start - slot.start) < R.personGap).length >= 2) return false;
         return used.every((u) => like(c, u.c) < R.copy);                                         // not a copy of one shown
     };
-    const pick = (slot, bar) => {
+    const pick = (slot, bar, also = () => true) => {
         let best = null, bv = -Infinity;
         for (const c of scenes[slot.scene].cands) {
-            if (!allowed(slot, c, bar)) continue;
+            if (!allowed(slot, c, bar) || !also(c)) continue;
             const v = value(slot, c);
             if (v > bv) { bv = v; best = c; }
         }
@@ -152,7 +167,9 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
     // (a picture of a LATER scene is never shown before it where that gives the story away: the later
     // scene is a reveal, or this one holds something back — the owner: the picture must not tell the
     // twist before the voice does)
-    const early = (from, d) => d > 0 && (scenes[from].hold || Array.from({ length: d }, (_, k) => scenes[from + k + 1]).some((s) => s?.reveal));
+    const early = (from, d) => spoilsAhead(scenes, from, d);
+    // (judged for this very line already, and found not to fit)
+    const refused = (x, c) => scenes[x.scene].cands.some((o) => o.id === c.id && o.score < OK);
     // 3. a slot nothing fits: a picture its neighbour scenes (±2) found fitting for their own lines and
     // nobody shows — close in the story, so close in meaning; only when there is none, it gives its
     // time away (a dry run with few pictures stretched one photo to 269 s)
@@ -163,7 +180,7 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
         for (const d of [-1, 1, -2, 2]) {
             const s = scenes[x.scene + d];
             if (!s || early(x.scene, d)) continue;
-            for (const c of s.cands) if (allowed(x, c, OK) && !(c.exact && c.person) && (!best || c.score - Math.abs(d) > best.score - best.d)) best = { ...c, d };
+            for (const c of s.cands) if (allowed(x, c, OK) && !refused(x, c) && !(c.exact && c.person) && (!best || c.score - Math.abs(d) > best.score - best.d)) best = { ...c, d };
         }
         if (best) {
             const { d, ...c } = best;
@@ -207,7 +224,11 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
         // (an even share: the first part as long as each of the parts the whole needs)
         const len = x.end - x.start;
         const half = { scene: x.scene, start: x.start + len / Math.ceil(len / (lim / 1.15)), end: x.end, key: x.key };
-        const own = pick(half, OK - 1);
+        // (the second part may stand over a line of another scene, whose empty time this shot took: what the Eye refused
+        // THERE is not shown there)
+        const mid = (half.start + half.end) / 2, over = scenes.findIndex((s) => mid >= s.start && mid < s.end);
+        const fitsHere = (c) => over < 0 || !refused({ scene: over }, c);
+        const own = pick(half, OK - 1, fitsHere);
         let c = own;
         // (as far as the borrowing in step 3 reaches, ±2: a check's 13.8 s opening had one fitting photo,
         // its ±1 neighbours none, and held that photo for 19 s)
@@ -216,7 +237,7 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
             for (const d of [-1, 1, -2, 2]) {
                 const s = scenes[x.scene + d];
                 if (!s || early(x.scene, d)) continue;
-                const p = pick({ ...half, scene: x.scene + d }, OK);
+                const p = pick({ ...half, scene: x.scene + d }, OK, (c) => !refused(x, c) && fitsHere(c));
                 if (p && !(p.exact && p.person) && p.score - Math.abs(d) > cv) { c = p; cv = p.score - Math.abs(d); }
             }
         }

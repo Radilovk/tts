@@ -55,6 +55,40 @@ export function hushes(pcm, rate) {
     return out;
 }
 
+// What the finished voice shows, checked before the pictures are paid for: every "…" of the teaser has its silence, and no
+// word is left behind an inserted silence (both happened in one film: "potato chips" without its strike, and "wrong" said
+// after the two seconds instead of before them). wav: the samples' bytes. → [what is wrong]
+export function voiceFaults(wav, rate, sentences) {
+    const out = [], pcm = new Int16Array(wav.buffer.slice(wav.byteOffset, wav.byteOffset + (wav.byteLength & ~1)));
+    const last = teaserLast(sentences);
+    if (last >= 0) {
+        const back = sentences[last + 1].start, pauses = hushes(pcm.subarray(0, Math.round(rate * (back + 1))), rate);
+        const hit = strikes(sentences, last, pauses);
+        for (const h of hit) if (!h.heard) out.push(`тийзърът: няма пауза преди „${h.word.slice(0, 40)}“ — ударът ще се изгуби`);
+    }
+    sentences.forEach((x, i) => {
+        if (!x.pause || i + 1 >= sentences.length) return;
+        // (the inserted silence is the only stretch of pure zeros that long: from its end to the next sentence)
+        const next = Math.round(sentences[i + 1].start * rate), from = Math.max(0, next - Math.round((x.pause + 3) * rate));
+        let run = 0, end = -1;
+        for (let k = from; k < next; k++) { if (Math.abs(pcm[k]) <= 2) { run++; if (run > x.pause * rate * 0.8) end = k; } else run = 0; }
+        if (end < 0) return;
+        const a = end + Math.round(0.02 * rate), b = next - Math.round(0.12 * rate);
+        for (const [s, e] of loud(pcm, a, b, rate)) if (e - s > 0.12 * rate && voiced(pcm, s, e, rate) >= VOICED) { out.push(`след тишината (${(end / rate).toFixed(1)} с) е останала дума от „${x.text.slice(-40)}“`); break; }
+    });
+    return out;
+}
+// the stretches of sound in [a, b)
+function loud(pcm, a, b, rate) {
+    const F = Math.round(rate * 0.01), out = [];
+    for (let i = a; i + F <= b; i += F) {
+        let s = 0; for (let k = i; k < i + F; k++) s += pcm[k] * pcm[k];
+        if (s / F < 250 * 250) continue;
+        const p = out.at(-1); if (p && i - p[1] <= 4 * F) p[1] = i + F; else out.push([i, i + F]);
+    }
+    return out;
+}
+
 // where the striking words begin: [{ i, t, word }] — by the voice's own silence near the place of the "…"
 export function strikes(sentences, last, pauses = []) {
     const out = [];
@@ -64,7 +98,7 @@ export function strikes(sentences, last, pauses = []) {
         const end = sentences[i + 1].start - (x.pause || 0), est = x.start + (end - x.start) * ((m[1].length + 2) / (x.text.length + 2));
         const p = pauses.filter(([a, b]) => a > x.start + 0.2 && b < end - 0.12 && Math.abs((a + b) / 2 - est) < 1.2)
             .sort((a, b) => (b[1] - b[0] - 0.3 * Math.abs(b[1] - est)) - (a[1] - a[0] - 0.3 * Math.abs(a[1] - est)))[0];
-        out.push({ i, t: Math.round((p ? p[1] : est) * 100) / 100, word: m[2] });
+        out.push({ i, t: Math.round((p ? p[1] : est) * 100) / 100, word: m[2], heard: !!p });
     }
     return out;
 }

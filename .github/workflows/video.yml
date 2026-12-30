@@ -254,6 +254,7 @@ jobs:
             // an approved script is made exactly as approved: never cut to the length (the cut took
             // the ritual finale — the question, the share and the next-topic vote)
             if (r.max_chars && !r.approved) a.push("--max-chars", String(r.max_chars));
+            if (r.max_minutes != null) a.push("--max-minutes", String(r.max_minutes));   // (15 when not given; 0: no limit)
             if (r.burn_subtitles) a.push("--burn-subtitles");
             if ((r.mode || "fast") === "fast") a.push("--fast");
             if (r.category) a.push("--category", r.category);

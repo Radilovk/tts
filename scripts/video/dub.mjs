@@ -168,7 +168,7 @@ export async function dub(dir, lang) {
         // voiced again (twice at most), the shortest take kept
         let res = null, marks = null;
         for (let take = 0; take < 3; take++) {
-            const r = await narrateBlocks([block], {
+            const r = await narrateBlocks(take < 2 ? [block] : block.split('\n'), {
                 engine: 'gemini', voice: gemini.voice, voiceKey: `${lang}|${Object.values(gemini).join('|')}`, gemini, apiKey: KEY, freeKey: '',
                 cache: null, concurrency: 1, onIssue: (m) => log(`  ⚠ глас ${lang}: ${m}`),
                 afterGemini: (x) => { const usd = geminiCost(gemini.model, x.inTokens || 0, x.outTokens || 0); voiceCost += usd; meter.addVoice(usd); },
@@ -184,7 +184,7 @@ export async function dub(dir, lang) {
                 const want = text[i].length / cps;
                 return len > want * 1.7 && len > want + 3;
             });
-            if (!res || dur < res.pcm.length / RATE) { res = r; marks = m; }
+            if (bad < 0 || !res || dur < res.pcm.length / RATE) { res = r; marks = m; }
             if (bad < 0) break;
             log(`  ⚠ глас ${lang}, част ${b + 1}: изречение звучи твърде дълго (повторение?) — озвучавам отново`);
         }
