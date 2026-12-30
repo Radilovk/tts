@@ -62,7 +62,7 @@ export function checkPlan({ plan = null, scenes = null, history = null }) {
         let acc = 0;
         shots.forEach((s, i) => {
             if (!(s.frames >= 2)) err(s.start, `кадър ${i + 1}: ${s.frames} кадъра`);
-            if (s.frames / FPS < 1.2 && !(i > 0 && shots[i - 1].beat)) warn(s.start, `кадър ${i + 1} е само ${(s.frames / FPS).toFixed(1)} с`);
+            if (s.frames / FPS < (s.tease ? 0.3 : 1.2) && !(i > 0 && shots[i - 1].beat)) warn(s.start, `кадър ${i + 1} е само ${(s.frames / FPS).toFixed(1)} с`);
             if (s.frames / FPS > 16 && first(s)?.kind !== 'diagram') warn(s.start, `кадър ${i + 1} е ${(s.frames / FPS).toFixed(0)} с`);
             if (i && s.start + 0.05 < shots[i - 1].start) err(s.start, `кадър ${i + 1} започва преди предишния`);
             acc += s.frames || 0;
@@ -84,7 +84,7 @@ export function checkPlan({ plan = null, scenes = null, history = null }) {
             if (j < 0) { err(back - x.pause, `паузата след „${x.text.slice(0, 50)}…“ няма ефект в картината`); return; }
             const s = shots[j], d = s.frames / FPS, nx = shots[j + 1];
             if (!(s.beat.at > 0 && s.beat.at < d - 0.3)) err(s.start, `паузата е извън кадъра си (${s.beat.at} от ${d.toFixed(1)} с)`);
-            if (s.beat.style === 'accent' && !s.beat.text) warn(s.start, 'акцент без текст (дублиран филм: само застиване)');
+            if (s.beat.style === 'accent' && !s.beat.text && !s.tease) warn(s.start, 'акцент без текст (дублиран филм: само застиване)');
             if (s.beat.style === 'accent' && s.beat.text.length > 90) err(s.start, 'акцентът е твърде дълъг за екрана');
             if (s.beat.style === 'reflect' && !nx?.lead) err(s.start, 'размисъл без изплуване на следващия кадър');
             if (nx?.lead && nx.dipIn) err(nx.start, 'двойно потъмняване след паузата');

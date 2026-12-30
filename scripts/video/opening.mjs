@@ -27,6 +27,8 @@ export function narrationFaults(sentences) {
 // sentences: [{ text, start? }]; shots: the plan's, or none → what loses the viewer, in words
 export function openingFaults({ sentences = [], shots = [], title = '' }) {
     const out = [];
+    // (a teaser, teaser.mjs: the viewer may come in on its last line)
+    const p = sentences.findIndex((x) => x.pause), end = p > 0 ? sentences[p + 1]?.start ?? 0 : 0, teased = end > OPEN && end <= 24 ? end : 0;
     let t = 0;
     const s = sentences.slice(0, 14).map((x) => { const len = x.text.split(/\s+/).length / WPS, start = x.start ?? t; t = start + len; return { text: x.text, start, len }; });
     s.forEach((x, i) => { if (sentences[i + 1]?.start != null) x.len = sentences[i + 1].start - x.start; });
@@ -34,7 +36,7 @@ export function openingFaults({ sentences = [], shots = [], title = '' }) {
     if (!early.length) return out;
     if (DATED.test(early[0].text)) out.push('първото изречение е дата или място, а не нещо от живота на зрителя');
     // (the month of an opening date is not the title's promise: "December, nineteen forty-five")
-    const said = early.filter((x) => !DATED.test(x.text)).map((x) => x.text).join(' '), heard = new Set(words(said).map(stem));
+    const said = (teased ? s.filter((x) => x.start < teased - 1) : early).filter((x) => !DATED.test(x.text)).map((x) => x.text).join(' '), heard = new Set(words(said).map(stem));
     const promised = words(title).filter((w) => !STOP.has(w));
     if (!YOU.test(said) && !promised.some((w) => heard.has(stem(w)))) out.push('до 15-ата секунда не се чува нито зрителят, нито това, което обещава заглавието');
     const long = early.find((x) => x.len > 10);

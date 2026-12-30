@@ -1,4 +1,106 @@
 {
+ "teaser": [
+  {
+   "cue": "record dose of poison",
+   "visual": "a very ill patient in a hospital bed, blood, a heart monitor",
+   "queries": [
+    "patient hospital bed",
+    "blood cells flowing",
+    "heart monitor"
+   ]
+  },
+  {
+   "cue": "Her doctors",
+   "url": "https://assets.mixkit.co/videos/4779/4779-1080.mp4",
+   "at": 1.5,
+   "page": "https://mixkit.co/free-stock-video/doctor-walking-down-a-hospital-hallway-4779/",
+   "source": "Mixkit",
+   "license": "Mixkit Stock Video Free License"
+  },
+  {
+   "cue": "potato chips",
+   "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Potato-Chips.jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:Potato-Chips.jpg",
+   "source": "Wikimedia Commons",
+   "author": "Evan-Amos",
+   "license": "Public domain"
+  },
+  {
+   "cue": "A zoo bans bananas",
+   "visual": "a monkey eating fruit; bananas",
+   "queries": [
+    "monkey eating",
+    "monkey fruit",
+    "monkeys zoo"
+   ]
+  },
+  {
+   "cue": "bananas",
+   "url": "https://cdn.coverr.co/videos/coverr-bananas-at-the-market-6731/1080p.mp4",
+   "at": 4,
+   "page": "https://coverr.co/videos/bananas-at-the-market-6731",
+   "source": "Coverr",
+   "license": "Coverr License"
+  },
+  {
+   "cue": "Fruit is making the animals",
+   "visual": "a monkey sitting, its face",
+   "queries": [
+    "monkey sitting",
+    "macaque face",
+    "fat monkey"
+   ]
+  },
+  {
+   "cue": "Smokers",
+   "url": "https://cdn.coverr.co/videos/coverr-man-lighting-a-cigarette-2644/1080p.mp4",
+   "at": 9.2,
+   "page": "https://coverr.co/videos/man-lighting-a-cigarette-2644",
+   "source": "Coverr",
+   "license": "Coverr License"
+  },
+  {
+   "cue": "a pill",
+   "url": "https://assets.mixkit.co/videos/4750/4750-1080.mp4",
+   "at": 1,
+   "page": "https://mixkit.co/free-stock-video/capsule-packing-machine-in-a-factory-4750/",
+   "source": "Mixkit",
+   "license": "Mixkit Stock Video Free License"
+  },
+  {
+   "cue": "They get",
+   "url": "https://assets.mixkit.co/videos/4733/4733-1080.mp4",
+   "at": 2,
+   "page": "https://mixkit.co/free-stock-video/scientist-observing-through-a-microscope-4733/",
+   "source": "Mixkit",
+   "license": "Mixkit Stock Video Free License"
+  },
+  {
+   "cue": "more cancer",
+   "visual": "a lung x-ray, a patient in a wheelchair, cells under a microscope",
+   "queries": [
+    "lung xray",
+    "wheelchair hospital",
+    "cancer cells"
+   ]
+  },
+  {
+   "cue": "Your detox",
+   "url": "https://assets.mixkit.co/videos/901/901-1080.mp4",
+   "at": 1,
+   "page": "https://mixkit.co/free-stock-video/green-juice-in-blender-901/",
+   "source": "Mixkit",
+   "license": "Mixkit Stock Video Free License"
+  },
+  {
+   "cue": "wrong",
+   "url": "https://cdn.coverr.co/videos/coverr-green-liquid-with-black-particles-7037/1080p.mp4",
+   "at": 1,
+   "page": "https://coverr.co/videos/green-liquid-with-black-particles-7037",
+   "source": "Coverr",
+   "license": "Coverr License"
+  }
+ ],
  "diagrams": [
   {
    "kind": "share",

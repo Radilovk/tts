@@ -359,6 +359,7 @@ export function stillShare(file, start, len) {
 // this shot rises out of black before the voice comes back after one, and (the film's last shot) the
 // seconds it slowly fades to black after the last word
 async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null, label = null, fx = {}) {
+    if (fx.tease) return renderTease(shot, file, out, frames, at, fx);
     const d = frames / FPS, proof = fx.proof ? proofFilter(fx.proof, fx.start || 0, d) : '';
     const beat = fx.beat && fx.beat.at > 0 && fx.beat.at < d - 0.3 ? fx.beat : null;
     const lab = labelFilter(label, beat ? beat.at : d) + proof;
@@ -436,6 +437,24 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null
     }
 }
 
+// A teaser's shot (teaser.mjs): darker and harder than the film, always pushing in; on the striking word the picture
+// jumps closer in a short flash; at the teaser's end it freezes and dims, but stays on the screen
+export function teaseFilter(d, { beat = null, strike = null } = {}) {
+    const stop = beat ? beat.at : d, k = strike == null ? null : Math.round(strike * FPS), N = Math.max(1, Math.round(stop * FPS));
+    const z = `1.03+0.0019*min(on,${N})${k == null ? '' : `+gte(on,${k})*(0.02+0.16*exp(-max(0,on-${k})/3.3))`}`;
+    const flash = k == null ? '' : `,eq=brightness='0.34*gte(t,${(k / FPS - 0.01).toFixed(3)})*exp(-max(0,t-${(k / FPS).toFixed(3)})/0.055)':eval=frame`;
+    const e = beat ? `clip((t-${stop.toFixed(3)})/${Math.max(0.5, d - stop).toFixed(3)},0,1)` : '';
+    return `zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${W}x${H}:fps=${FPS},setsar=1,eq=contrast=1.18:saturation=0.86:brightness=-0.03,vignette=PI/4.6${flash}`
+        + (beat ? `,eq=brightness='-0.12*${e}':saturation='1-0.7*${e}':eval=frame` : '');
+}
+async function renderTease(a, file, out, frames, at, fx) {
+    const d = frames / FPS, beat = fx.beat && fx.beat.at > 0 && fx.beat.at < d - 0.3 ? fx.beat : null, need = beat ? beat.at : d;
+    const size = `scale=${W * 2}:${H * 2}:force_original_aspect_ratio=increase,crop=${W * 2}:${H * 2},fps=${FPS},tpad=stop_mode=clone:stop_duration=${(d + 1).toFixed(3)},${teaseFilter(d, { beat, strike: fx.strike ?? null })},${NORM}`;
+    if (a.kind !== 'video') return ff(['-loop', '1', '-framerate', String(FPS), '-t', (d + 0.5).toFixed(3), '-i', file, '-vf', size, '-frames:v', String(frames), ...ENC, out]);
+    const D = probeDuration(file) || a.duration || need, start = Math.max(0, Math.min(at ?? (D - need) / 2, D - need - 0.1));
+    await ff(['-ss', start.toFixed(3), '-t', need.toFixed(3), '-i', file, '-an', '-vf', `${detectCrop(file, start)}${size}`, '-frames:v', String(frames), ...ENC, out]);
+}
+
 function hasAlpha(file) {
     const r = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=pix_fmt', '-of', 'csv=p=0', file], { encoding: 'utf8' });
     return /rgba|bgra|argb|abgr|ya8|ya16|yuva|gbrap|pal8/.test(r.stdout || '');
@@ -495,16 +514,16 @@ export async function renderShard(dir, k, n) {
                     if (!D) continue;
                     // (the part that looks like the approved thumbnail, else the middle)
                     const d = shot.frames / FPS;
-                    at = await matchStart(f, a, d, D).catch(() => null);
+                    at = a.from != null ? Math.max(0, Math.min(a.from, D - d - 0.1)) : await matchStart(f, a, d, D).catch(() => null);
                     const seg = at != null ? { start: at, len: Math.min(d, D - at) } : segment(D, d);
-                    if (await junk(f, seg, shot.visual || '')) { log(`  отхвърлен (лого/надпис): ${a.page}`); continue; }
+                    if (!a.mine && await junk(f, seg, shot.visual || '')) { log(`  отхвърлен (лого/надпис): ${a.page}`); continue; }
                     shot.shown = seg;
                     if (at != null) moved++;
                 // (text in a photo is refused — unless the Eye scored it strong for its own line: a food label
                 // for "the calories on the label" IS the picture; refusing it held the shot before for 5 s)
                 } else if (!a.exact && (a.score ?? 0) < 7 && hasText(f)) { log(`  отхвърлена снимка (надписи): ${a.page}`); continue; }
                 // (the words name what the planned picture shows: a stand-in picture gets none)
-                await renderShot(a, f, out, shot.frames, shot.index, FI(shot), FO(shot), at, a.exact ? shot.label : null, { beat: shot.beat, lead: shot.lead, end: shot.endFade, proof: shot.proof, start: shot.start });
+                await renderShot(a, f, out, shot.frames, shot.index, FI(shot), FO(shot), at, a.exact ? shot.label : null, { beat: shot.beat, lead: shot.lead, end: shot.endFade, tease: shot.tease, strike: shot.strike, proof: shot.proof, start: shot.start });
                 files[j] = out;
                 shot.used = a;
                 shot.usedFile = f;
@@ -524,7 +543,7 @@ export async function renderShard(dir, k, n) {
         const sx = { ...shots[x], ...extra, frames };
         if (sx.used.kind === 'card') await renderCard(sx, files[x], sx.used);
         else if (sx.used.kind === 'diagram') await renderDrawn(sx, files[x], sx.used);
-        else await renderShot(sx.used, sx.usedFile, files[x], frames, sx.index, FI(sx), FO(sx), null, sx.used.exact ? sx.label : null, { beat: sx.beat, lead: sx.lead, end: sx.endFade, proof: sx.proof, start: sx.start });
+        else await renderShot(sx.used, sx.usedFile, files[x], frames, sx.index, FI(sx), FO(sx), null, sx.used.exact ? sx.label : null, { beat: sx.beat, lead: sx.lead, end: sx.endFade, tease: sx.tease, strike: sx.strike, proof: sx.proof, start: sx.start });
     };
     for (let j = 0; j < shots.length; j++) {
         if (files[j]) continue;
@@ -540,7 +559,7 @@ export async function renderShard(dir, k, n) {
             const at = D - (shown.start + shown.len) - 0.5 >= d ? shown.start + shown.len + 0.5 : shown.start - 0.5 >= d ? shown.start - 0.5 - d : null;
             if (at == null) continue;
             try {
-                await renderShot(shots[x].used, shots[x].usedFile, out, sh.frames, sh.index + 3, FI(sh), FO(sh), at, null, { beat: sh.beat, lead: sh.lead, end: sh.endFade });
+                await renderShot(shots[x].used, shots[x].usedFile, out, sh.frames, sh.index + 3, FI(sh), FO(sh), at, null, { beat: sh.beat, lead: sh.lead, end: sh.endFade, tease: sh.tease, strike: sh.strike });
                 // (its file too: a shot after it may have to run on from it — without the file that
                 // failed and left 7.8 s of black)
                 files[j] = out; sh.used = shots[x].used; sh.usedFile = shots[x].usedFile; sh.shown = { start: at, len: d };
@@ -567,7 +586,7 @@ export async function renderShard(dir, k, n) {
             const img = join(work, `still-${sh.index}.jpg`);
             try {
                 await ff(['-ss', ((shots[x].frames / FPS) * 0.6).toFixed(2), '-i', files[x], '-frames:v', '1', '-q:v', '2', img]);
-                await renderShot({ kind: 'photo', exact: false }, img, out, sh.frames, sh.index + 5, FI(sh), FO(sh), null, null, { beat: sh.beat, lead: sh.lead, end: sh.endFade });
+                await renderShot({ kind: 'photo', exact: false }, img, out, sh.frames, sh.index + 5, FI(sh), FO(sh), null, null, { beat: sh.beat, lead: sh.lead, end: sh.endFade, tease: sh.tease, strike: sh.strike });
                 still = true; log(`  кадър ${sh.index + 1}: без картина — спокоен кадър от съседния (${shots[x].index + 1})`);
             } catch (e) { log(`  кадър ${sh.index + 1}: ${e.message}`); }
         }

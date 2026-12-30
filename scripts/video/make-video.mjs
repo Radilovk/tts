@@ -464,7 +464,7 @@ Rules:
 - "field": the scene's subject area — one of history, biology, medicine, psychology, society, philosophy, math, physics, space.
 - "era": when what is shown happens, if it matters for the picture ("1914-1918", "ancient Greece", "1950s"); "any" when the shot is timeless (a microscope view, a heart beating, a galaxy, a forest). For an era, add the era to the queries ("ww1 …", "1920s …", "vintage …").
 - NEVER GIVE THE STORY AWAY. The picture may not tell the viewer what the narrator has not said yet. Before a question is answered, a myth broken or a twist told, the picture shows only what the viewer already knows or believes: the question itself, the familiar thing, the old belief, the person who does not know yet — never the answer, its substance, its object or its symbol ("what is really on that scale?" → the feet on the scale, never water; "medicine itself fell for it" → an old street, never the doctor or the operation still to come). The answer gets its OWN scene, starting exactly at the sentence that says it: never put the question and its answer in one scene. Read the whole script for this. For every scene give "hold": in a few words what its picture must not show yet, because the narrator reveals it only later ("water, salt"), or null; and "reveal": true when this scene is the one that says such an answer.
-- THE FIRST 15 SECONDS decide who stays. Cut them fast: one sentence or one image a scene. Each shows a person or a thing in MOTION, close, doing exactly what the narrator says (hands, feet, a face, an object being used); never an establishing view, a building, a map, a document or a landscape. If a ⟨PAUSE⟩ comes within the first 30 seconds, what stands before it is a TEASER, riddles the film answers much later: one scene a sentence, the strangest true picture of the riddle itself, never of its answer.
+- THE FIRST 15 SECONDS decide who stays. Cut them fast: one sentence or one image a scene. Each shows a person or a thing in MOTION, close, doing exactly what the narrator says (hands, feet, a face, an object being used); never an establishing view, a building, a map, a document or a landscape. If a ⟨PAUSE⟩ comes within the first 30 seconds, what stands before it is a TEASER, the film's strongest claims thrown out one after another: one scene a sentence, cut from two or three quick clips, so its three queries name three DIFFERENT moving things the sentence itself says ("A zoo bans bananas" → "monkey eating", "bananas market", "monkeys zoo"), concrete, close, in motion.
 - Keep a visual thread: a recurring subject looks consistent; avoid faces in close-up unless the text is about a person.
 - Also give "broad": 4 general footage terms for the WHOLE film (era, place, field: "ww1 soldiers", "vintage hospital", "old surgery", "microscope bacteria") — used when a scene finds nothing of its own.
 - "genre", once for the whole film: history | politics | society | philosophy | health | biology | psychology | physics | space | technology | nature. Every scene's "field" and its pictures stay within that genre: a war, an election or a revolution is told with pictures of its time and place, not with laboratories, microscopes or hospitals, unless the sentence itself is plainly about medicine; a health or biology film is not illustrated with battles or politicians.
@@ -532,6 +532,13 @@ log(`Сцени: ${chunks.length} ${chunks.length === 1 ? 'заявка' : 'за
 const scenes = (await Promise.all(chunks.map(([a, b]) => planScenes(a, b)))).flat();
 holdsFor(scenes, turns);
 const timeScene = (s) => { s.start = sentences[s.from].start; s.end = sentEnd(s.to); s.text = sentences.slice(s.from, s.to + 1).map((x) => x.text).join(' '); };
+// the teaser, if the script has one: its sentences are scenes of their own (teaser.mjs)
+const { teaserLast, teaserScenes, cutTeaser, TEASE } = await import('./teaser.mjs');
+const ownVisuals = !SHORT && opt.visuals && opt.visuals !== 'off' ? JSON.parse(readFileSync(opt.visuals, 'utf8')) : null;
+{
+    const last = SHORT ? -1 : teaserLast(sentences, TEASE + 6);      // (estimated times)
+    if (last >= 0) scenes.splice(0, scenes.length, ...teaserScenes(scenes, last, ownVisuals?.teaser, sentences));
+}
 scenes.forEach((s, i) => { s.idx = i; timeScene(s); });
 // The film's genre decides where pictures may come from: a scene's own field stays inside it. A
 // history or politics film got laboratory and microscope pictures (one scene marked "medicine"
@@ -604,6 +611,12 @@ async function ownCandidates(s) {
     if (s.kind === 'photo') l = [...l, ...(await searchAll(q, 'photo', keys, log, s.field || '', s.era || ''))];
     // a key moment (the opening, a pause, the end) also asks Coverr (its clips are better; 50 requests an hour)
     if (keys.coverr && keyMoment(s)) l = [...(await coverr(q, keys.coverr).catch(() => [])), ...l];
+    // (a teaser's sentence is cut from two or three clips of DIFFERENT things: each of its searches gives some)
+    if (s.tease) {
+        const each = await Promise.all(s.queries.slice(0, 4).map((x) => searchAll(x, 'video', fk, log, s.field || '', s.era || '').catch(() => []).then((r) => r.map((c) => ({ ...c, q: x })))));
+        const seen = new Set(), lists = await Promise.all(each.map((r, k) => rank({ ...s, visual: s.queries[k] }, r.filter((c) => c.thumb && (!c.duration || c.duration >= 3) && !seen.has(c.id) && seen.add(c.id)))));
+        return lists.flatMap((r) => r.slice(0, 3)).slice(0, 10);
+    }
     const dur = Math.min(s.end - s.start, MAX_SHOT);
     l = [...new Map(l.filter((c) => c.thumb && (c.kind !== 'video' || !c.duration || c.duration >= dur / 1.6 + 1)).map((c) => [c.id, c])).values()];
     // (mostly clips: CLIP ranks sharp photos above clips' frames, and the Eye then had few clips to score —
@@ -886,12 +899,26 @@ const shots = built.shots.map((p) => {
     log(`Подреждане: ${shots.length} кадъра (${shots.length - photos} клипа, ${photos} снимки, ${Math.round((photos / shots.length) * 100)} %), точни ${shots.filter((sh) => sh.assets[0].exact).length}, със скромна оценка 5: ${built.log.weak}, от съседна сцена: ${built.log.borrowed || 0}, слети празни места: ${built.log.merged}${mine.length ? `, свои кадри: ${built.log.mine} от ${mine.length}${built.log.mineLeft.length ? ` (без място: ${built.log.mineLeft.map((id) => `№${id.replace('mine-', '')} — най-добра оценка ${Math.max(0, ...scenes.flatMap((x) => x.cands.filter((c) => c.id === id).map((c) => c.score ?? 0)))}`).join(', ')})` : ''}` : ''}`);
 }
 
+// ---------- 5a. THE TEASER, cut to the voice's own silences (teaser.mjs) ----------
+{
+    const last = SHORT ? -1 : teaserLast(sentences, FOOTAGE_ONLY ? TEASE + 6 : TEASE);
+    let pauses = [];
+    if (last >= 0 && !FOOTAGE_ONLY) {
+        const { pausesOf } = await import('./fit.mjs');
+        const b = readFileSync(join(OUT, 'voice.wav')).subarray(44, 44 + 2 * Math.round(RATE * (sentences[last + 1].start + 1)));
+        pauses = pausesOf(new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.byteLength & ~1))), RATE, 0.1);
+    }
+    const n = cutTeaser(shots, sentences, last, { pauses, own: ownVisuals?.teaser || [],
+        cands: (i) => (scenes.find((s) => i >= s.from && i <= s.to)?.cands || []).filter((c) => c.score >= OK && c.kind !== 'card').sort((a, b) => b.score - a.score) });
+    if (n) log(`Тийзър: ${n} кадъра за ${sentences[last + 1].start.toFixed(1)} с, удари: ${shots.filter((s) => s.strike != null).map((s) => (s.start + s.strike).toFixed(1)).join(', ') || '—'}`);
+}
+
 // ---------- 5b. THE FILM'S OWN DIAGRAMS and the names of its sources (diagrams.mjs) ----------
 // Where no camera could show it: the film draws it. The footage found for that time stays as the stand-in.
 if (!SHORT && opt.visuals !== 'off') {
     const D = await import('./diagrams.mjs');
     const list = sentences.map((x, i) => ({ text: x.text, start: x.start, end: sentEnd(i), pause: x.pause || 0, paraStart: !!x.paraStart }));
-    const own = opt.visuals ? JSON.parse(readFileSync(opt.visuals, 'utf8')) : await D.planVisuals({ sentences: list, title, sources, ask, log });
+    const own = ownVisuals || await D.planVisuals({ sentences: list, title, sources, ask, log });
     await D.locate(own.diagrams || [], { log });
     const ready = [];
     for (const d of own.diagrams || []) {
@@ -1028,7 +1055,8 @@ shots.forEach((s, i) => { s.dipIn = i > 0 && s.paraStart && !s.lead && !shots[i 
 const planShot = (s, keep) => ({ start: s.start, end: s.end, frames: s.frames, dipIn: !!s.dipIn, dipOut: !!s.dipOut, visual: s.visual, label: s.label || null, ...(s.main ? { main: true } : {}), ...(s.proof ? { proof: s.proof } : {}),
     ...(Number.isFinite(s.critic) ? { critic: s.critic } : {}),
     ...(s.endFade ? { endFade: Math.round(s.endFade * 100) / 100 } : {}),
-    ...(s.beat ? { beat: { style: s.beat.style, at: Math.round((s.beat.stop - s.start) * 100) / 100, text: s.beat.text } } : {}), ...(s.lead ? { lead: Math.round(s.lead * 100) / 100 } : {}),
+    ...(s.tease ? { tease: true } : {}), ...(s.strike != null ? { strike: Math.round(s.strike * 100) / 100 } : {}),
+    ...(s.beat ? { beat: { style: s.beat.style, at: Math.round((s.beat.stop - s.start) * 100) / 100, text: s.tease ? '' : s.beat.text } } : {}), ...(s.lead ? { lead: Math.round(s.lead * 100) / 100 } : {}),
     assets: s.assets.filter((a) => a.url || a.resolve || a.kind === 'card').map(keep) });
 const planSentences = () => sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i), para: !!s.paraStart, pause: s.pause || 0 }));
 
@@ -1101,7 +1129,7 @@ if (pack) {
     }, { generate, parseJson, apiKey: KEY, log, codes });
 }
 // (thumb: the picture the Eye approved — the render takes the part of a clip that looks like it)
-const keep = (a) => ({ kind: a.kind, url: a.url, ...(a.diagram ? { diagram: a.diagram } : {}), ...(a.kind === 'video' && /^https?:/.test(a.thumb || '') ? { thumb: a.thumb } : {}), duration: a.duration || 0, source: a.source, page: a.page, author: a.author, license: a.license, score: a.score, why: a.why, ok: !!a.ok, exact: !!a.exact, ...(a.label ? { label: a.label } : {}) });
+const keep = (a) => ({ kind: a.kind, url: a.url, ...(a.diagram ? { diagram: a.diagram } : {}), ...(a.kind === 'video' && /^https?:/.test(a.thumb || '') ? { thumb: a.thumb } : {}), duration: a.duration || 0, source: a.source, page: a.page, author: a.author, license: a.license, score: a.score, why: a.why, ok: !!a.ok, exact: !!a.exact, ...(a.mine ? { mine: true } : {}), ...(a.from != null ? { from: a.from } : {}), ...(a.label ? { label: a.label } : {}) });
 const plan = {
     category: CATEGORY, lang: LANG, source, ...(SHORT ? { format: 'short' } : {}), voice: gemini.voice, style: gemini.style, sources, package: pack,
     sentences: planSentences(), turns,

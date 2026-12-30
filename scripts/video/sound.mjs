@@ -16,6 +16,7 @@
 //  · a pause for thought, accent (the picture freezes and darkens on the last word): a deep impact on
 //    that word;
 //  · a pause for thought, reflection (the picture comes to rest and fades): a low swell under it;
+//  · a teaser (teaser.mjs): a boom under each striking word, a breath at each cut, a rise into its silence;
 //  · a chapter change: a whoosh into the new chapter;
 //  · the end: the music carries the last lines, rises after the last word and fades with the picture.
 // The sounds are made here (synthesised: no licence, nothing for Content ID to claim). The whole mix
@@ -38,6 +39,7 @@ const NEAR_BY = 4.5;             // a teaser's music is nearer: still 11 LU unde
 const LIFT = 6;                  // dB it rises in a real pause of the voice
 export const BARE = 45;          // seconds of the voice alone before the music is due back (about a minute at most, to end on a turn)
 export const TEASE = 30;         // a pause this early ends a teaser
+const TEASER_TRACK = 'Stay the Course';    // the owner's choice by ear (30.12.2026): the channel's own opening
 const CALM = 12;                 // seconds the story begins without music after it
 const ORDER = ['mystery', 'tension', 'tension', 'mystery', 'somber', 'resolve'];
 
@@ -68,7 +70,7 @@ export function soundEvents(plan, pauses = [], total = plan.total) {
     // no track twice in one film: the next unused one of the mood, else of the nearest mood
     const usedT = new Set(), film = plan.title || '';
     const NEAR = { mystery: ['somber', 'tension', 'resolve'], tension: ['mystery', 'somber', 'resolve'], somber: ['mystery', 'tension', 'resolve'], resolve: ['mystery', 'somber', 'tension'] };
-    const lead = tease >= 8 ? { from: 0, to: tease, mood: 'tension', track: shelf('tension', film)[0], tease: true } : null;
+    const lead = tease >= 8 ? { from: 0, to: tease, mood: 'tension', track: MUSIC.moods.tension.find((t) => t.title === TEASER_TRACK) || shelf('tension', film)[0], tease: true } : null;
     if (lead) usedT.add(lead.track.title);
     const beds = chapters.map((c, i) => {
         const list = shelf(m[i], film);
@@ -89,7 +91,11 @@ export function soundEvents(plan, pauses = [], total = plan.total) {
     const keep = (list) => list.filter((t) => { if (kept.some((k) => Math.abs(k - t) < GAP)) return false; kept.push(t); return true; });
     const imp = keep(impacts), sw = keep(swells);
     whooshes = keep(whooshes);
-    return { beds, impacts: imp, swells: sw, whooshes };
+    // the teaser (teaser.mjs): a boom under every striking word, a breath at every cut, a rise into the silence
+    const cut = tease ? shots.filter((s) => s.tease) : [], r2 = (t) => Math.round(t * 100) / 100;
+    const booms = cut.filter((s) => s.strike != null).map((s) => r2(s.start + s.strike));
+    const swishes = cut.filter((s) => s.start > 0.3 && s.strike !== 0).map((s) => r2(s.start));
+    return { beds, impacts: imp, swells: sw, whooshes, booms, swishes, rise: cut.length && tease > 4 ? tease : 0 };
 }
 
 // where the music plays: [{ from, to, off, track, mood }] in seconds, never over each other (off = where in the
@@ -151,6 +157,9 @@ const SFX = {
     // a low swell: three soft partials rising and dying away
     swell: `aevalsrc='(0.35*sin(2*PI*43.6*t)+0.22*sin(2*PI*65.4*t)+0.12*sin(2*PI*87.3*t))*sin(PI*t/3.2)^2':s=${RATE}:d=3.2,lowpass=f=900`,
     // air passing: shaped pink noise
+    boom: `aevalsrc='0.9*sin(2*PI*(62-26*t)*t)*exp(-3.2*t)+0.35*(random(0)*2-1)*exp(-26*t)':s=${RATE}:d=1.4,lowpass=f=2600`,
+    swish: `anoisesrc=c=pink:r=${RATE}:d=0.35:a=0.5,highpass=f=700,volume='sin(PI*t/0.35)^2':eval=frame`,
+    rise: `anoisesrc=c=pink:r=${RATE}:d=2.2:a=0.6,highpass=f=500,volume='pow(t/2.2,3)':eval=frame`,
     whoosh: `anoisesrc=c=pink:r=${RATE}:d=1.1:a=0.5,highpass=f=300,lowpass=f=5000,volume='sin(PI*pow(t/1.1,1.6))^2':eval=frame`,
 };
 
@@ -208,6 +217,9 @@ export async function mixSound(dir, plan, voiceIn, out, { log = console.log, cac
     for (const t of ev.impacts) add(SFX.impact, t - 0.03, -6);
     for (const t of ev.swells) add(SFX.swell, t, -9);
     for (const t of ev.whooshes) add(SFX.whoosh, t - 0.9, -20);
+    (ev.booms || []).forEach((t, i, l) => add(SFX.boom, t - 0.02, i === l.length - 1 ? -4 : -7));
+    for (const t of ev.swishes || []) add(SFX.swish, t - 0.17, -19);
+    if (ev.rise) add(SFX.rise, ev.rise - 2.2, -9);
     const layers = ['[v]', '[music]', '[room]', ...fx];
     parts.push(`${layers.join('')}amix=inputs=${layers.length}:normalize=0:duration=first,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=${RATE},apad,atrim=0:${total.toFixed(3)}[out]`);
     const enc = /\.wav$/i.test(out) ? ['-c:a', 'pcm_s16le'] : ['-c:a', 'aac', '-b:a', '192k'];

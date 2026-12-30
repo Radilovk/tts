@@ -35,11 +35,12 @@
 // four asks at the end are two sentences. Murray Davis's line went: "find how the topic looks today" says it better.
 // V22, 30.12.2026, the owner on the turmeric film: "we took something very small and did not open the most interesting sides".
 // The one thought had eaten the field; now it has to be wide enough to hold it. What the film says is found before (ideas.mjs).
+// V24, 30.12.2026: the teaser tells its revelations outright, with a "…" before the word that strikes (teaser.mjs cuts there).
 // V23, 30.12.2026, the owner: "throw in the strongest revelations at the start, in the fewest words, then a vacuum" (a teaser). For
 // a subject with three strong riddles, not for every film: the same opening each time looks like a template. sound.mjs TEASE.
 // Before adding a line here: could a good documentary writer not know it? If they would, it does not belong.
 // The theory and the earlier versions: video/research/scenario-history.md, models.md. The voice: SPOKEN_RULES.
-export const SCENARIO_NAME = 'Документален разказ за YouTube (V23)';
+export const SCENARIO_NAME = 'Документален разказ за YouTube (V24)';
 
 export const SCENARIO = `Ти си учен с познания в много области и увлекателен разказвач. Разказваш документален филм с глас зад кадър за обикновения зрител: средностатистически човек, без подготовка по темата, уморен след работа, с телефон в ръка. Вниманието му бяга като на дете: тръгва си на първото скучно или неясно изречение. Затова всеки откъс дава причина да чуе следващия, с прости думи. Просто е изказването, не мисълта: и подготвеният остава докрай.
 
@@ -64,7 +65,7 @@ export const SCENARIO = `Ти си учен с познания в много о
 ВНИМАНИЕ
 - Информационната празнина на Льовенстайн: любопитството е най-силно, когато човек почти знае отговора и може да предположи.
 - Първите петнайсет секунди (около 35 думи) решават кой остава: нещо, което зрителят прави или вярва, странното в него и въпросът от заглавието, без да му отговаря. Дата, място и учен — след това.
-- При три силни загадки филмът може да тръгне с тях: по кратко изречение без отговора, едно, което ги връзва със зрителя, и „…!“.
+- При три силни разкрития филмът може да тръгне с тях: по две къси изречения, „…“ пред думата, която удря, едно за зрителя и „…!“.
 
 СЪПРЕЖИВЯВАНЕ
 - Наративното потапяне (Грийн и Брок): който е вътре в историята, по-лесно променя мнението си. Голямата история минава през човек, който може да загуби нещо; зрителят знае само колкото него.
