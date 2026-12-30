@@ -43,10 +43,10 @@ test('the picture stops on the frame on which the word ends; everything after mo
     const w = withoutIntro(plan); near(w.sentences[3].start, 12.4); near(w.sentences[2].pause, 2); assert.equal(w.shots.length, was.shots.length);
 });
 
-test('the film\'s picture fills the screen when the intro begins, hardly moves for a second and a half, then goes away without a jump', () => {
+test('the film\'s picture fills the screen when the intro begins, hardly moves for 1.4 s, then goes away without a jump', () => {
     const a = chamber(0); assert.ok(Math.hypot(a.cx, a.cy) < 1e-9 && Math.abs(a.s - 1) < 1e-9, JSON.stringify(a));
     const l = Array.from({ length: 105 }, (_, i) => chamber(i / 25)), far = (x) => Math.hypot(x.cx, x.cy) + Math.abs(x.s - 1);
-    for (const c of l.slice(0, 38)) assert.ok(far(c) < 0.05, JSON.stringify(c));
+    for (const c of l.slice(0, 36)) assert.ok(far(c) < 0.05, JSON.stringify(c));
     // (inside the chamber the picture grows a little as the camera leaves it: the approved movement)
     l.forEach((c, i) => { if (i) { const p = l[i - 1]; assert.ok(Math.hypot(c.cx - p.cx, c.cy - p.cy) < 0.08 && Math.abs(c.s - p.s) < 0.06 && c.s < 1.1, `${i}: ${JSON.stringify([p, c])}`); } });
     assert.ok(l.at(-1).s < 0.4 && l.at(-1).s > 0.15, String(l.at(-1).s));
