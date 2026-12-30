@@ -110,7 +110,7 @@ export async function list(n = 20) {
     const d = await call('GET', `${API}/videos?${q({ part: 'snippet,statistics,status,contentDetails', id: ids.join(',') })}`);
     for (const v of d.items) {
         const s = v.statistics;
-        log(`${v.id}  ${v.status.privacyStatus.padEnd(8)} ${v.snippet.publishedAt.slice(0, 10)}  ${(v.contentDetails?.duration || '').replace(/^PT/, '').toLowerCase().padEnd(7)} 👁 ${s.viewCount || 0}  👍 ${s.likeCount || 0}  💬 ${s.commentCount || 0}  ${v.snippet.title}`);
+        log(`${v.id}  ${v.status.privacyStatus.padEnd(8)} ${v.snippet.publishedAt.slice(0, 10)}  ${(v.contentDetails?.duration || '').replace(/^PT/, '').toLowerCase().padEnd(7)} 👁 ${s.viewCount || 0}  👍 ${s.likeCount || 0}  💬 ${s.commentCount || 0}  ${v.snippet.title}${v.status.publishAt ? `  ⏰ ${v.status.publishAt}` : ''}`);
     }
     return d.items;
 }
@@ -253,8 +253,10 @@ export async function update(id, { title, descriptionFile, privacy, publishAt, u
     const status = { privacyStatus: v.status.privacyStatus, selfDeclaredMadeForKids: v.status.selfDeclaredMadeForKids ?? false, embeddable: v.status.embeddable, license: v.status.license, publicStatsViewable: v.status.publicStatsViewable, containsSyntheticMedia: v.status.containsSyntheticMedia };
     if (privacy) status.privacyStatus = privacy;
     if (publishAt) { status.privacyStatus = 'private'; status.publishAt = new Date(publishAt).toISOString(); }
-    // off the schedule: leaving publishAt out keeps the old hour (seen 30.12.2026), it has to be emptied
-    if (unschedule) { status.privacyStatus = 'private'; status.publishAt = null; }
+    // a change without publishAt takes the video off the schedule, though the answer may still show the old
+    // hour (seen 30.12.2026): the hour is sent again, unless the video is to leave the schedule
+    else if (unschedule) { status.privacyStatus = 'private'; status.publishAt = null; }
+    else if (!privacy && v.status.publishAt) status.publishAt = v.status.publishAt;
     const r = await call('PUT', `${API}/videos?${q({ part: 'snippet,status' })}`, { json: { id, snippet, status } });
     log(`Обновено: ${id} — „${r.snippet.title}“, ${r.status.privacyStatus}${r.status.publishAt ? `, публикуване ${r.status.publishAt}` : ''}`);
     return r;
