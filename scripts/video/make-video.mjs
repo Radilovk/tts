@@ -9,6 +9,8 @@
 //                      (така GitHub Actions рендира на няколко машини наведнъж)
 //   --shards N         при пълен локален ход: на колко части да се рендира (по подразбиране 1)
 //   --stage script     само текстът по темата → <out>/script.txt (+ script-title.txt) — за одобрение преди видеото
+//   --stage ideas      само подборът: догадките с намерените им източници → <out>/ideas.md + ideas.json, за рязане от собственика
+//   --ideas файл.json  сценарият по вече орязан подбор ("keep": false маха догадка)
 //   --stage footage    само подборът на кадри за даден текст (без писане, без глас, без рендиране) →
 //                      <out>/footage-*.jpg + scenes.json — евтина проверка на кадрите (~10–20× по-евтино от видео)
 //   --category health|science|politics|politics-bg   темата (правила за писане, езици за дублаж)
@@ -34,7 +36,7 @@
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { parsePauses, pauseOf, placeBeats, noRepeat, assetKey, insertSilences, closingStyle } from './edit.mjs';
-import { softEdges, TAIL } from './soften.mjs';
+import { softEdges, unclick, TAIL } from './soften.mjs';
 import { join, resolve, basename, extname } from 'node:path';
 
 globalThis.window ??= globalThis;
@@ -121,7 +123,8 @@ const slug = (t) => String(t).replace(/[\\/:*?"<>|\n\r]+/g, ' ').replace(/\s+/g,
 // (one way of choosing pictures: gather → the Eye scores → the assembly chooses; --fast is the same)
 const MAX_SHOT = 10;      // the longest one shot stays on screen (a longer scene gets several), seconds
 const FPS = 25;
-const CHARS_PER_SEC = 15; // the narrator's pace (measured: 3528 characters in 3.9 min) — for estimates only
+const { PACE, estimate, tooLong, MAX_MINUTES } = await import('./pace.mjs');
+const maxMinutes = opt['max-minutes'] != null ? Number(opt['max-minutes']) : MAX_MINUTES;     // (0: no limit)
 
 // ---------- 1. the text ----------
 let text = opt._[0] ? readFileSync(resolve(opt._[0]), 'utf8') : '';
@@ -144,15 +147,15 @@ const freeFirst = [KEY];      // (the paid key only — see the 402 check above)
 // Health topics (anti-aging, nutrition): the channel takes outdated health models apart, whoever
 // endorsed them (the owner's stance) — by stronger, newer evidence, named with its kind; it never gives
 // medical advice. (YouTube's medical misinformation policy, support.google.com/youtube/answer/13813322,
-// removes some contradictions of health authorities — the owner knows and decides.)
+// removes some contradictions of health authorities — the owner knows and decides.) Since July 2026 YouTube also does not
+// pay a channel whose AI voice "presents itself as a human expert" on health (answer/1311392): hence the third line.
 const CATEGORY = String(opt.category || '').toLowerCase();
 const HEALTH_RULES = `
 
-ЗДРАВНА ТЕМА — ЗАДЪЛЖИТЕЛНИ ПРАВИЛА:
-- Разказвай какво показват научните изследвания и колко са сигурни: голямо клинично изпитване, наблюдение на хора, опит с животни или клетки — казвай кое е кое.
-- Нищо не „лекува“, „спира стареенето“ или „гарантира“; без препоръки за лечение, дозировки и спиране на лекарства. Остарял модел се оспорва открито, ако по-новите и по-силни доказателства са срещу него — и когато го препоръчват здравните власти; казва се кое е старото правило, кое го опровергава и колко силно е то.
-- Когато доказателствата са слаби или спорни, кажи го ясно. Където е уместно — „обсъдете с лекар“.
-- Имената на изследователи и институции — само когато са сигурни.`;
+ЗДРАВНА ТЕМА:
+- Каквото е видяно само при животни, в клетки или при шепа хора, не звучи като доказано за всички.
+- Нищо не „лекува“ и не „гарантира“; без препоръки за лечение, дозировки и спиране на лекарства. Където е уместно — „обсъдете с лекар“.
+- Разказвачът не се представя за лекар, учен или пациент и не говори от свое име за практика и пациенти.`;
 // The channel's signature (video/channel.md, with the author's manifesto when written): every
 // script takes an oversimplified idea apart and shows the fuller truth — for every topic except
 // Bulgarian politics, which keeps the plain scenario
@@ -168,26 +171,42 @@ const { writeShort, cutShort, SHORT_MAX, SHORT_END, SHORT_DIRECTION, SHORT_RULES
 const END = SHORT ? SHORT_END : TAIL;
 // (a Short is upright from the start: upright stock first, render.mjs makes it 1080×1920)
 setUpright(SHORT);
-// The science first: for a biomedical topic (health, nutrition, biology, neuroscience, aging,
-// skin and beauty) real reviews and trials are found and the text is written FROM them; the
+// The sources first: for any topic real studies and books are found (evidence.mjs) and the text is written FROM them; the
 // description lists them. An approved script brings its sources along (--sources).
 let sources = [];
 if (opt.sources) { try { sources = JSON.parse(readFileSync(opt.sources, 'utf8')); } catch {} }
-let evidence = null;
-if (opt.topic && CATEGORY !== 'politics' && CATEGORY !== 'politics-bg') {
-    const { findEvidence } = await import('./evidence.mjs');
-    evidence = await findEvidence(opt.topic, { generate, apiKey: KEY, log });
-    if (evidence) sources = evidence.sources;
+let evidence = null, ideas = null;
+const EVIDENCE = await import('./evidence.mjs');
+if (opt.topic && CATEGORY !== 'politics-bg') {
+    const { findEvidence } = EVIDENCE;
+    // first the thinking, then the search (ideas.mjs); --ideas <file>: the list the owner has already cut
+    const { findIdeas, cleanIdeas, ideasMaterial, ideasList } = await import('./ideas.mjs');
+    if (opt.format !== 'short') ideas = opt.ideas ? cleanIdeas(JSON.parse(readFileSync(opt.ideas, 'utf8'))) : await findIdeas(opt.topic, { generate, apiKey: KEY, log });
+    evidence = await findEvidence(opt.topic, { generate, apiKey: KEY, log, ideas });
+    if (ideas && evidence) evidence.material = `${ideasMaterial(ideas, evidence.support)}\n\n${evidence.material}`;
+    // --stage ideas: only the list, for the owner to cut before a script is paid for
+    if (opt.stage === 'ideas') {
+        if (!ideas) { log('Няма подбор.'); process.exit(1); }
+        const out = resolve(opt.out || join('out', 'ideas'));
+        mkdirSync(out, { recursive: true });
+        writeFileSync(join(out, 'ideas.json'), JSON.stringify(ideas, null, 1));
+        writeFileSync(join(out, 'ideas.md'), ideasList(opt.topic, ideas, evidence?.support, evidence?.sources));
+        log(`Подбор за одобрение: ${ideas.ideas.length} догадки → ${join(out, 'ideas.md')}`);
+        writeCost(out);
+        process.exit(0);
+    }
+    if (evidence) sources = EVIDENCE.usedSources(evidence.sources);
 }
 const saveSources = (dir) => { if (sources.length) writeFileSync(join(dir, 'sources.json'), JSON.stringify(sources, null, 1)); };
 if (opt.topic) {
     log(`Пиша по сценария: ${opt.topic}`);
     const w = SHORT
         ? await writeShort({ topic: opt.topic, material: evidence?.material || '', generate, parseJson, apiKey: KEY, spokenRules: SPOKEN_RULES, channel: (CATEGORY === 'health' ? HEALTH_RULES : '') + CHANNEL })
-        : await writeNarration({ apiKey: KEY, mode: 'topic', input: evidence ? `${opt.topic}\n\n${evidence.material}` : opt.topic, scenario: scenarioFor, minChars: Number(opt['max-chars']) || 25000, onProgress: (f, l) => l && process.stdout.write(`\r  ${l.slice(0, 90).padEnd(90)}`) });
+        : await writeNarration({ apiKey: KEY, mode: 'topic', input: evidence ? `${opt.topic}\n\n${evidence.material}` : opt.topic, scenario: scenarioFor, minChars: Math.min(12000, Number(opt['max-chars']) || 12000), onProgress: (f, l) => l && process.stdout.write(`\r  ${l.slice(0, 90).padEnd(90)}`) });
     process.stdout.write('\n');
     text = w.text;
     title ||= w.title;
+    if (evidence) sources = EVIDENCE.usedSources(evidence.sources, w.plan?.facts);
     // Written by our writer under the voice rules already: only paragraphs with leftovers
     // (digits, symbols, Latin) go through the editor — not the whole text again
     const ps = text.split(/\n\s*\n/);
@@ -205,7 +224,12 @@ if (opt.topic) {
         mkdirSync(out, { recursive: true });
         writeFileSync(join(out, 'script.txt'), text.trim() + '\n');
         writeFileSync(join(out, 'script-title.txt'), String(title || '').trim() + '\n');
+        // the writer's facts with their sources, its idea, and what the review changed and why
+        if (w?.plan) writeFileSync(join(out, 'script-plan.json'), JSON.stringify(w.plan, null, 1));
+        if (ideas) writeFileSync(join(out, 'ideas.json'), JSON.stringify(ideas, null, 1));
         saveSources(out);
+        if (!SHORT) for (const m of (await import('./opening.mjs')).narrationFaults(splitSentences(text, 'bg', 450))) log(`Разказът: ${m}`);
+        if (!SHORT) for (const m of (await import('./opening.mjs')).openingFaults({ sentences: splitSentences(text.slice(0, 2500), 'bg', 450).map((x) => ({ text: x })), title })) log(`Началото: ${m}`);
         log(`Сценарий за одобрение: „${title}“, ${text.length} знака → ${join(out, 'script.txt')}`);
         writeCost(out);
         process.exit(0);
@@ -225,7 +249,7 @@ let { paras, pauseAfter, accentAfter } = parsePauses(text, prepareLongText);
 if (SHORT) {
     pauseAfter.clear(); accentAfter.clear();
     // a given text: whole paragraphs up to about a minute (an approved script is made as approved)
-    if (!opt.topic && !opt['no-review']) { const n = paras.length; paras = cutShort(paras, Number(opt['max-chars']) || SHORT_MAX); if (paras.length < n) log(`Short: първите ${paras.length} от ${n} абзаца (~${Math.round(paras.join('').length / CHARS_PER_SEC)} с)`); }
+    if (!opt.topic && !opt['no-review']) { const n = paras.length; paras = cutShort(paras, Number(opt['max-chars']) || SHORT_MAX); if (paras.length < n) log(`Short: първите ${paras.length} от ${n} абзаца (~${Math.round(paras.join('').length / PACE)} с)`); }
 }
 // The length asked for. A text written from a topic was written FOR it (introduction, body,
 // finale — about 10% over): it is never cut, or the finale would be what is lost (it was: the
@@ -258,7 +282,21 @@ title ||= paras[0].slice(0, 60);
 const LANG = String(opt.lang || 'bg').toLowerCase();
 const LANG_NAME = { bg: 'Bulgarian', en: 'English', de: 'German', es: 'Spanish', fr: 'French' }[LANG] || LANG;
 let source = null;
-if (LANG !== 'bg') {
+if (LANG !== 'bg' && opt['main-text']) {
+    // the script already written in the main language (--main-text, --main-title), its Bulgarian text beside it: the
+    // same paragraphs in the same order, so nothing is translated and the Bulgarian track lines up
+    const own = parsePauses(readFileSync(resolve(opt['main-text']), 'utf8'), prepareLongText);
+    const same = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
+    if (own.paras.length !== paras.length || !same(own.pauseAfter, pauseAfter) || !same(own.accentAfter, accentAfter)) {
+        console.error(`Двата текста не съвпадат: ${paras.length} абзаца и ${pauseAfter.size} паузи на български, ${own.paras.length} и ${own.pauseAfter.size} на основния език.`);
+        process.exit(1);
+    }
+    // (no Bulgarian text yet: the English stands for both, and is no Bulgarian original for a later dub)
+    source = paras.join('\n') === own.paras.join('\n') ? null : { lang: 'bg', title, paragraphs: paras };
+    paras = own.paras;
+    title = opt['main-title'] || title;
+    log(`Готов текст на ${LANG_NAME}: ${paras.length} абзаца — без превод`);
+} else if (LANG !== 'bg') {
     const { translateScript } = await import('./translate.mjs');
     source = { lang: 'bg', title, paragraphs: paras };
     const r = await translateScript({ paras, title, lang: LANG, category: CATEGORY, generate, parseJson, apiKey: KEY, log });
@@ -310,8 +348,9 @@ const blockSents = blocks.map((block) => {
     return out;
 });
 // estimated times, replaced by the real ones once the voice is ready
-{ let t = 0; for (const s of sentences) { s.start = t; t += s.text.length / CHARS_PER_SEC + 0.35 + (s.pause || 0); } }
-let total = sentences.length ? sentences[sentences.length - 1].start + sentences[sentences.length - 1].text.length / CHARS_PER_SEC : 0;
+let total = estimate(sentences);
+// Too long a film stops HERE, before anything is paid (a film came out at 15:16: nobody had counted).
+if (!SHORT && opt.stage !== 'footage') { const m = tooLong(total, maxMinutes); if (m) { console.error(`СПИРАМ преди плащане: ${m}`); process.exit(1); } }
 const sentEnd = (i) => (i + 1 < sentences.length ? sentences[i + 1].start : total);
 
 // ---------- 2a. the voice (runs while the footage is chosen) ----------
@@ -328,6 +367,7 @@ const cache = {
     put: async (k, pcm) => writeFileSync(join(cacheDir, `${k}.pcm`), Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength)),
 };
 const FOOTAGE_ONLY = opt.stage === 'footage';
+const voiceBad = [];         // takes still wrong after every try: the film stops before its pictures are paid
 const voiceDone = FOOTAGE_ONLY ? Promise.resolve() : (async () => {
     const parts = new Array(blocks.length);
     let n = 0;
@@ -335,9 +375,10 @@ const voiceDone = FOOTAGE_ONLY ? Promise.resolve() : (async () => {
         const idx = blockSents[b];
         // a take where a sentence lasts far longer than its words (≥ 1.7× and ≥ 3 s over) has a
         // repeated or stalled passage: voiced again (twice at most), the shortest take kept
+        // (the third time paragraph by paragraph: a shorter request does not drift into a repetition)
         let best = null;
         for (let take = 0; take < 3; take++) {
-            const res = await (process.env.LLM_FAKE ? (await import('./test/fake-models.mjs')).fakeNarrate : narrateBlocks)([block], {
+            const res = await (process.env.LLM_FAKE ? (await import('./test/fake-models.mjs')).fakeNarrate : narrateBlocks)(take < 2 ? [block] : block.split('\n'), {
                 engine: 'gemini', voice: gemini.voice, voiceKey: Object.values(gemini).join('|'), gemini, apiKey: KEY,
                 freeKey: '', cache: take ? null : cache, concurrency: 1, onIssue: (m) => log(`  ⚠ глас: ${m}`),
                 afterGemini: (r) => meter.addVoice(geminiCost(gemini.model, r.inTokens || 0, r.outTokens || 0)),
@@ -354,11 +395,12 @@ const voiceDone = FOOTAGE_ONLY ? Promise.resolve() : (async () => {
                 const want = sentences[i].text.length / cps;
                 return len > want * 1.7 && len > want + 3;
             });
-            if (!best || dur < best.pcm.length / RATE) best = { pcm: res.pcm, marks };
-            if (bad < 0) break;
+            if (bad < 0) { best = { pcm: res.pcm, marks }; break; }
+            if (!best || dur < best.pcm.length / RATE) best = { pcm: res.pcm, marks, bad: sentences[idx[bad]].text };
             log(`  ⚠ глас, част ${b + 1}: изречението „${sentences[idx[bad]].text.slice(0, 60)}…“ звучи твърде дълго (повторение?) — озвучавам частта отново`);
         }
         parts[b] = best;
+        if (best.bad) voiceBad.push(`гласът казва нещо два пъти или спира около „${best.bad.slice(0, 60)}…“ и след три прочита`);
         log(`Глас: ${++n} от ${blocks.length} части (${el()})`);
     });
     // parts meet at a paragraph break: each take keeps 0.3 s of quiet at both ends, + 0.15 s
@@ -393,6 +435,7 @@ const voiceDone = FOOTAGE_ONLY ? Promise.resolve() : (async () => {
     }
     // no hard stop before a silence, no hard start after one, and TAIL seconds of quiet after the last
     // word while the picture fades to black (soften.mjs; the times do not move)
+    { const c = unclick(voice, RATE); if (c.length) log(`Щракания с уста в паузите, заглушени: ${c.length} (${c.slice(0, 8).map((t) => t.toFixed(1)).join(', ')} с)`); }
     voice = softEdges(voice, RATE, { tail: END }).pcm;
     writeFileSync(join(OUT, 'voice.wav'), Buffer.from(await pcmToWav(voice, RATE).arrayBuffer()));
     log(`Глас готов: ${(total / 60).toFixed(1)} мин, ${sentences.length} изречения (${el()})`);
@@ -426,10 +469,12 @@ Rules:
 - "subject": when the narration in this scene names or plainly refers to ONE specific, real, identifiable thing — a person, a building or monument, an artwork, a coin or artifact, a book or document, a ship, machine or instrument, a historical event, an organisation, a place, a species, a named experiment or discovery — {"name": "its exact English Wikipedia title (e.g. Napoleon Hill, Parthenon, Rosetta Stone, Think and Grow Rich, Battle of Verdun)", "hint": "3–6 English words that tell it apart from namesakes (e.g. American self-help author; ancient Egyptian stele)", "type": "person|place|building|object|artwork|book|event|organisation|species|other", "label": "its name exactly as the narration says it (${LANG_NAME})", "role": "a person only: who they are in 2–5 words (${LANG_NAME}), only what the narration says or what is certain: profession and field"}; otherwise null. One subject per scene — the one the passage is about. Start a new scene where a specific thing is first named, so its picture comes with its name; every later scene that speaks about the same thing — by name OR by "she", "he", "his study", "her team" — repeats the same subject, so it too shows that thing (or, for a person with no picture, no stranger in their place). Never a subject for a generic thing ("a scientist", "a book about success", "the brain"), and never for an idea, movement, method, therapy, theory or field ("bibliotherapy", "New Thought", "cognitive therapy", "positive psychology") — those have no picture of their own. For a scene about a person, the queries never ask for people (a stranger would be taken for them): ask for their place, institution, instruments, papers or era ("university campus", "1930s printing press").
 - "field": the scene's subject area — one of history, biology, medicine, psychology, society, philosophy, math, physics, space.
 - "era": when what is shown happens, if it matters for the picture ("1914-1918", "ancient Greece", "1950s"); "any" when the shot is timeless (a microscope view, a heart beating, a galaxy, a forest). For an era, add the era to the queries ("ww1 …", "1920s …", "vintage …").
+- NEVER GIVE THE STORY AWAY. The picture may not tell the viewer what the narrator has not said yet. Before a question is answered, a myth broken or a twist told, the picture shows only what the viewer already knows or believes: the question itself, the familiar thing, the old belief, the person who does not know yet — never the answer, its substance, its object or its symbol ("what is really on that scale?" → the feet on the scale, never water; "medicine itself fell for it" → an old street, never the doctor or the operation still to come). The answer gets its OWN scene, starting exactly at the sentence that says it: never put the question and its answer in one scene. Read the whole script for this. For every scene give "hold": in a few words what its picture must not show yet, because the narrator reveals it only later ("water, salt"), or null; and "reveal": true when this scene is the one that says such an answer.
+- THE FIRST 15 SECONDS decide who stays. Cut them fast: one sentence or one image a scene. Each shows a person or a thing in MOTION, close, doing exactly what the narrator says (hands, feet, a face, an object being used); never an establishing view, a building, a map, a document or a landscape. If a ⟨PAUSE⟩ comes within the first 30 seconds, what stands before it is a TEASER, the film's strongest claims thrown out one after another: one scene a sentence, cut from two or three quick clips, so its three queries name three DIFFERENT moving things the sentence itself says ("A zoo bans bananas" → "monkey eating", "bananas market", "monkeys zoo"), concrete, close, in motion.
 - Keep a visual thread: a recurring subject looks consistent; avoid faces in close-up unless the text is about a person.
 - Also give "broad": 4 general footage terms for the WHOLE film (era, place, field: "ww1 soldiers", "vintage hospital", "old surgery", "microscope bacteria") — used when a scene finds nothing of its own.
 - "genre", once for the whole film: history | politics | society | philosophy | health | biology | psychology | physics | space | technology | nature. Every scene's "field" and its pictures stay within that genre: a war, an election or a revolution is told with pictures of its time and place, not with laboratories, microscopes or hospitals, unless the sentence itself is plainly about medicine; a health or biology film is not illustrated with battles or politicians.
-Return only JSON: {"genre":"biology","broad":["…"],"scenes":[{"from":0,"to":2,"visual":"…","queries":["neurons firing","brain cells signals","microscope cells"],"kind":"video","field":"biology","era":"any","subject":null}]}`;
+Return only JSON: {"genre":"biology","broad":["…"],"scenes":[{"from":0,"to":2,"visual":"…","queries":["neurons firing","brain cells signals","microscope cells"],"kind":"video","field":"biology","era":"any","subject":null,"hold":null,"reveal":false}]}`;
 
 // Strip camera / style words a model sometimes still slips into a query, and keep the noun
 const CAMERA = /\b(ultra|extreme|slow[- ]?motion|slow|motion|time[- ]?lapse|timelapse|high[- ]?speed|tracking|handheld|steadicam|dolly|pan(ning)?|zoom|aerial|drone|overhead|top[- ]?down|close[- ]?up|macro|wide|medium|establishing|cinematic|editorial|archival|footage|b[- ]?roll|4k|8k|hd|shot|clip|view|animation|visualization|visualisation|render|3d|still|photograph|photo|portrait|side|front|rear|dark|bright|minimalist|sudden|intense)\b/gi;
@@ -439,12 +484,15 @@ function cleanQuery(q) {
 }
 
 const broad = [];          // general footage terms for the whole film (the planner's "broad")
+// the film's turns, once for every element after this (turns.mjs)
+const { mapTurns, turnsFor, holdsFor, rhythm } = await import('./turns.mjs');
+const turns = SHORT ? [] : await mapTurns({ sentences, title, ask, log });
 async function planScenes(first, last, depth = 0) {
     const lines = [];
     for (let i = first; i <= last; i++) lines.push(`${i}. [${(sentEnd(i) - sentences[i].start).toFixed(1)} s] ${sentences[i].text}${sentences[i].pause ? '   ⟨PAUSE AFTER — key line⟩' : ''}`);
     // (the whole script: the director knows the arc — where the story turns, what comes back — before
     // deciding any one picture)
-    const prompt = `Title: ${title}\nThe WHOLE script (read it first: the story's arc, its turns, what returns):\n${paras.join('\n').slice(0, 24000)}\n\nSentences ${first}–${last} (index, duration, text):\n${lines.join('\n')}\n\nCut sentences ${first}–${last} into scenes.`;
+    const prompt = `Title: ${title}\nThe WHOLE script (read it first: the story's arc, its turns, what returns):\n${paras.join('\n').slice(0, 24000)}\n\nSentences ${first}–${last} (index, duration, text):\n${lines.join('\n')}${turnsFor(turns, first, last)}\n\nCut sentences ${first}–${last} into scenes.`;
     const r = await ask({ task: 'scenes', system: SHORT ? SCENE_SYSTEM + SHORT_DIRECTION : SCENE_SYSTEM, prompt, json: true, maxTokens: 32768, what: `сцени ${first}–${last}` });
     for (const q of (r.json.broad || []).map(cleanQuery)) if (q.length > 1 && !broad.includes(q)) broad.push(q);
     if (r.json.genre) genres.push(String(r.json.genre).toLowerCase());
@@ -463,7 +511,7 @@ async function planScenes(first, last, depth = 0) {
         // (a Short shows what the line is about, not where it happened: a university, a city or a
         // journal behind a study is no picture for "they tested seven trackers" — SHORT_DIRECTION)
         const shortOff = SHORT && subject && /^(place|building|organisation|organization|event)$/.test(subject.type);
-        out.push({ ...s, from, to, queries, subject: shortOff ? null : subject, kind: s.kind === 'photo' ? 'photo' : 'video' });
+        out.push({ ...s, from, to, queries, hold: typeof s.hold === 'string' && s.hold.trim() && !/^(null|none)$/i.test(s.hold.trim()) ? s.hold.trim().slice(0, 160) : null, reveal: s.reveal === true, subject: shortOff ? null : subject, kind: s.kind === 'photo' ? 'photo' : 'video' });
         next = to + 1;
         if (next > last) break;
     }
@@ -488,7 +536,40 @@ const chunks = [];
 for (let i = 0; i < sentences.length; i += 30) chunks.push([i, Math.min(sentences.length - 1, i + 29)]);
 log(`Сцени: ${chunks.length} ${chunks.length === 1 ? 'заявка' : 'заявки наведнъж'}…`);
 const scenes = (await Promise.all(chunks.map(([a, b]) => planScenes(a, b)))).flat();
+// NO SCENE LONGER THAN ~12 s: the director is told so and still gave one picture to 34 s of story (no picture carried it,
+// and one photo of a man in sand stood there for 26 s). Such a stretch is asked for once more on its own; if it comes back
+// whole, it is cut in the middle, at a sentence.
+{
+    const LONG = 13, len = (s) => sentEnd(s.to) - sentences[s.from].start;
+    const long = scenes.filter((s) => s.to > s.from && len(s) > LONG);
+    const halves = (s) => {
+        if (s.to === s.from || len(s) <= LONG) return [s];
+        const mid = sentences[s.from].start + len(s) / 2;
+        let k = s.from + 1;
+        for (let i = s.from + 1; i <= s.to; i++) if (Math.abs(sentences[i].start - mid) < Math.abs(sentences[k].start - mid)) k = i;
+        return [...halves({ ...s, to: k - 1 }), ...halves({ ...s, from: k, queries: [...(s.queries || []).slice(1), ...(s.queries || []).slice(0, 1)] })];
+    };
+    if (long.length) {
+        await pool(long, 6, async (s) => {
+            const again = await planScenes(s.from, s.to, 2).catch(() => [s]);
+            scenes.splice(scenes.indexOf(s), 1, ...again.flatMap(halves));
+        });
+        log(`Дълги сцени: ${long.length} разделени (над ${LONG} с с една картина) → ${scenes.length} сцени`);
+    }
+}
+holdsFor(scenes, turns);
 const timeScene = (s) => { s.start = sentences[s.from].start; s.end = sentEnd(s.to); s.text = sentences.slice(s.from, s.to + 1).map((x) => x.text).join(' '); };
+// the teaser, if the script has one: its sentences are scenes of their own (teaser.mjs)
+const { teaserLast, teaserScenes, cutTeaser, TEASE } = await import('./teaser.mjs');
+const ownVisuals = !SHORT && opt.visuals && opt.visuals !== 'off' ? JSON.parse(readFileSync(opt.visuals, 'utf8')) : null;
+for (const o of (ownVisuals?.teaser || []).filter((x) => x.url)) {
+    const m = (await import('./media.mjs')).mediaList([o.url])[0];
+    if (m && !m.error) o.url = m.url; else { log(`  тийзър: „${o.cue}“ — ${m?.error || 'не е връзка'}`); o.url = ''; }
+}
+{
+    const last = SHORT ? -1 : teaserLast(sentences, TEASE + 6);      // (estimated times)
+    if (last >= 0) scenes.splice(0, scenes.length, ...teaserScenes(scenes, last, ownVisuals?.teaser, sentences));
+}
 scenes.forEach((s, i) => { s.idx = i; timeScene(s); });
 // The film's genre decides where pictures may come from: a scene's own field stays inside it. A
 // history or politics film got laboratory and microscope pictures (one scene marked "medicine"
@@ -523,7 +604,11 @@ const SAME_PHOTO = 0.95;        // CLIP likeness of two files of one photograph 
 const thumbOf = (url) => { if (!thumbs.has(url)) thumbs.set(url, thumb64(url)); return thumbs.get(url); };
 const CLIP_OK = 0.2;          // cosine similarity below which a picture is no fit at all (ViT-B/32)
 // the film's key moments: its opening, a line before a pause for thought, its last scene
-const keyMoment = (s) => s.idx < 2 || s.idx === scenes.length - 1 || sentences.slice(s.from, s.to + 1).some((x) => x.pause);
+// may the next scene's picture come early? With the map every answer is marked as a reveal and that alone
+// stops it (nearly every scene has some secret still closed); without it the director's own note does.
+const closed = (s) => (turns.length ? null : s.hold || null);
+const opens = (s) => !SHORT && s.start < 14;     // the first 15 s: short shots, so more pictures (assemble.mjs open)
+const keyMoment = (s) => s.idx < 2 || opens(s) || s.big || s.idx === scenes.length - 1 || sentences.slice(s.from, s.to + 1).some((x) => x.pause);
 
 // CLIP's ordering of a scene's search results, with what a real 40-min test taught it: colourful
 // abstractions, CGI and (in a past era) modern machines step back; archive material steps forward
@@ -557,6 +642,12 @@ async function ownCandidates(s) {
     if (s.kind === 'photo') l = [...l, ...(await searchAll(q, 'photo', keys, log, s.field || '', s.era || ''))];
     // a key moment (the opening, a pause, the end) also asks Coverr (its clips are better; 50 requests an hour)
     if (keys.coverr && keyMoment(s)) l = [...(await coverr(q, keys.coverr).catch(() => [])), ...l];
+    // (a teaser's sentence is cut from two or three clips of DIFFERENT things: each of its searches gives some)
+    if (s.tease) {
+        const each = await Promise.all(s.queries.slice(0, 4).map((x) => searchAll(x, 'video', fk, log, s.field || '', s.era || '').catch(() => []).then((r) => r.map((c) => ({ ...c, q: x })))));
+        const seen = new Set(), lists = await Promise.all(each.map((r, k) => rank({ ...s, visual: s.queries[k] }, r.filter((c) => c.thumb && (!c.duration || c.duration >= 3) && !seen.has(c.id) && seen.add(c.id)))));
+        return lists.flatMap((r) => r.slice(0, 3)).slice(0, 10);
+    }
     const dur = Math.min(s.end - s.start, MAX_SHOT);
     l = [...new Map(l.filter((c) => c.thumb && (c.kind !== 'video' || !c.duration || c.duration >= dur / 1.6 + 1)).map((c) => [c.id, c])).values()];
     // (mostly clips: CLIP ranks sharp photos above clips' frames, and the Eye then had few clips to score —
@@ -692,7 +783,8 @@ if (pastKeys.size) log(`История на кадрите: ${pastKeys.size} к�
             exact = Array.from({ length: n }, (_, j) => e.items[(k * 2 + j) % e.items.length])
                 .map((c) => ({ ...c, exact: true, person: s.subject.type === 'person' ? s.subject.name.toLowerCase() : null }));
         }
-        const near = [scenes[i - 1], scenes[i + 1]].map((x) => x?.own?.[0]).filter(Boolean);
+        // (the next scene's picture is no candidate where it would give the answer away)
+        const near = [scenes[i - 1], closed(s) || scenes[i + 1]?.reveal ? null : scenes[i + 1]].map((x) => x?.own?.[0]).filter(Boolean);
         s.cands = [...new Map([...exact, ...s.own, ...near].map((c) => [c.id, c])).values()].slice(0, 10);
     });
     log(`Събиране: ${scenes.reduce((a, s) => a + s.cands.length, 0)} кандидата за ${scenes.length} сцени (${Math.round((Date.now() - t) / 1000)} с, ${el()})`);
@@ -749,7 +841,7 @@ async function scoreGroup(items) {
     items.forEach(({ scene, cands }, n) => {
         const era = past(scene) ? ` Era: ${scene.era}.` : '';
         const sub = scene.subject ? ` It names: ${scene.subject.name} (${scene.subject.type}).` : '';
-        parts.push({ text: `\nScene ${L[n]} — narration (${LANG_NAME}): "${scene.text.slice(0, 500)}"\nIntended visual: ${scene.visual}.${era}${sub}` });
+        parts.push({ text: `\nScene ${L[n]} — narration (${LANG_NAME}): "${scene.text.slice(0, 500)}"\nIntended visual: ${scene.visual}.${era}${sub}${scene.hold ? ` MUST NOT SHOW YET (the narrator reveals it later; a candidate that shows or hints at it scores 0, unless the line itself speaks of that very thing): ${scene.hold}.` : ''}` });
         cands.forEach((c, k) => parts.push({ text: `${L[n]}${k + 1} (${c.kind}${c.exact ? ', EXACT' : ''}):` }, { inline_data: { mime_type: c.t.mime, data: c.t.data } }));
     });
     try {
@@ -777,6 +869,24 @@ async function look(list) {
     for (const s of list) s.cands = s.cands.filter((c) => c.score != null);
     return terms;
 }
+// The voice is ready by now: what it shows is checked BEFORE the dear part (the Eye is two thirds of a film's price).
+await voiceDone;
+scenes.forEach(timeScene);
+if (!SHORT) {
+    const faults = [...voiceBad];
+    const m = tooLong(total, maxMinutes && maxMinutes + 0.1);       // (the estimate already held it: this is the voice's own word)
+    if (m) faults.push(m);
+    if (opt.stage !== 'footage') faults.push(...(await import('./teaser.mjs')).voiceFaults(readFileSync(join(OUT, 'voice.wav')).subarray(44), RATE, sentences));
+    if (faults.length) { faults.forEach((x) => console.error(`СПИРАМ преди картините: ${x}`)); writeCost(OUT); process.exit(1); }
+}
+// what the film's own diagrams cover needs no second or third search: the footage there is only a stand-in
+const covered = new Set();
+if (!SHORT && ownVisuals?.diagrams?.length) {
+    const { timed } = await import('./diagrams.mjs');
+    const list = sentences.map((x, i) => ({ text: x.text, start: x.start, end: sentEnd(i), pause: x.pause || 0, paraStart: !!x.paraStart }));
+    for (const d of ownVisuals.diagrams) { const r = timed(d, list); if (!r.error) for (const s of scenes) if (s.start > r.start - 0.5 && s.end < r.end + 0.5) covered.add(s); }
+}
+const IDEA_SYSTEM = `You are a documentary's picture researcher. For each scene below no library had a fitting picture for the first idea. Give ANOTHER idea that carries the same meaning and that free stock libraries surely hold in many copies: an everyday, physical thing or action a viewer reads at once ("a hallway full of moving boxes", "an overflowing letterbox", "a tired woman at a kitchen table"). When the narrator tells a comparison (a house, a door, a guard), show THE COMPARISON, not the cell. Never a microscope view of a process, never an abstract, never a picture that gives away what the narrator says only later. Return only JSON: {"<scene number>": {"visual": "…", "queries": ["1–3 words", "…", "…"]}, …}`;
 {
     const t = Date.now();
     const terms = await look(scenes);
@@ -784,7 +894,7 @@ async function look(list) {
     // (fewer than two fitting: one fitting picture is shown once, and a second slot or a pause then repeats
     // something like it — the critic's most common complaint)
     const fits = (s) => s.cands.filter((c) => c.score >= OK).length;
-    const again = scenes.filter((s) => best(s) < (keyMoment(s) ? KEY_OK : OK) || fits(s) < 2);
+    const again = scenes.filter((s) => !covered.has(s) && (best(s) < (keyMoment(s) ? KEY_OK : OK) || fits(s) < (opens(s) ? 4 : 2)));
     await Promise.all([
         pool(again, 8, async (s) => {
             const more = await moreCandidates(s, terms.get(s) || [], new Set(s.cands.map((c) => c.id)));
@@ -796,16 +906,34 @@ async function look(list) {
     if (again.length) await look(again);
     const web = again.filter((s) => s.web);
     if (web.length) log(`Мрежа: ${web.length} сцени, страници ${web.reduce((a, s) => a + s.web.asked, 0)}, със свободен лиценз ${web.reduce((a, s) => a + s.web.kept, 0)}, подходящи (≥ ${OK}) ${again.reduce((a, s) => a + s.cands.filter((c) => c.web && c.score >= OK).length, 0)}`);
+    // Scenes still without a picture for each of their shots. (Until now the assembly gave them a neighbour's picture with
+    // the score it had THERE: a caterpillar for a house full of boxes, a smoky city for a green drink — 18 shots of a film.)
+    // First another idea for the scene, then the neighbours' pictures, both judged by the Eye for THIS line.
+    const poor = () => scenes.filter((s) => !covered.has(s) && !s.tease && fits(s) < Math.max(1, Math.ceil((s.end - s.start) / 8)));
+    const lost = poor();
+    if (lost.length && !SHORT) {
+        try {
+            const j = (await ask({ task: 'scenes', system: IDEA_SYSTEM, prompt: `Film: "${title}" — genre: ${GENRE}.\n\n${lost.map((s) => `Scene ${s.idx + 1}: "${s.text.slice(0, 400)}"\nFirst idea, not found: ${s.visual}.${s.hold ? ` Must not show yet: ${s.hold}.` : ''}`).join('\n\n')}`, json: true, maxTokens: 8192, what: `друга идея за ${lost.length} сцени` })).json || {};
+            await pool(lost, 8, async (s) => {
+                const x = j[String(s.idx + 1)], qs = (Array.isArray(x?.queries) ? x.queries : []).map(cleanQuery).filter((q) => q.length > 1).slice(0, 3);
+                if (!qs.length) return;
+                s.visual = String(x.visual || s.visual).slice(0, 300);
+                s.cands.push(...await moreCandidates({ ...s, queries: [] }, qs, new Set(s.cands.map((c) => c.id))));
+            });
+        } catch (e) { log(`  друга идея: ${e.message.slice(0, 120)}`); }
+        const { borrowable } = await import('./assemble.mjs');
+        for (const s of lost) s.cands.push(...borrowable(scenes.map((x) => ({ ...x, hold: closed(x), reveal: !!x.reveal })), s.idx).slice(0, 4).map((c) => ({ ...c, score: null })));
+        await look(lost);
+        log(`Втори шанс: ${lost.length} сцени без достатъчно кадри, след друга идея и кадрите на съседите остават ${poor().length}`);
+    }
     const fit = scenes.filter((s) => best(s) >= OK).length;
-    log(`Око: ${scenes.length} сцени — с подходящ кадър (≥ ${OK}) ${fit}, второ търсене ${again.length} (помогна на ${again.filter((s) => best(s) >= OK).length}); ${Math.round((Date.now() - t) / 1000)} с`);
+    log(`Око: ${scenes.length} сцени — с подходящ кадър (≥ ${OK}) ${fit}, второ търсене ${again.length} (помогна на ${again.filter((s) => best(s) >= OK).length}), под собствени схеми ${covered.size}; ${Math.round((Date.now() - t) / 1000)} с`);
 }
 
 // ---------- 5. THE ASSEMBLY: the whole film at once, by the scores (assemble.mjs, no model) ----------
-await voiceDone;
-scenes.forEach(timeScene);
 const { assemble } = await import('./assemble.mjs');
 const forAssembly = scenes.map((s) => ({
-    start: s.start, end: s.end, key: keyMoment(s), subject: s.subject || null,
+    start: s.start, end: s.end, key: keyMoment(s), subject: s.subject || null, hold: closed(s), reveal: !!s.reveal,
     starts: sentences.slice(s.from + 1, s.to + 1).map((x) => x.start),
     cands: s.cands.map((c) => ({ ...c, past: pastKeys.has(assetKey(c)) })),
 }));
@@ -838,6 +966,38 @@ const shots = built.shots.map((p) => {
     log(`Подреждане: ${shots.length} кадъра (${shots.length - photos} клипа, ${photos} снимки, ${Math.round((photos / shots.length) * 100)} %), точни ${shots.filter((sh) => sh.assets[0].exact).length}, със скромна оценка 5: ${built.log.weak}, от съседна сцена: ${built.log.borrowed || 0}, слети празни места: ${built.log.merged}${mine.length ? `, свои кадри: ${built.log.mine} от ${mine.length}${built.log.mineLeft.length ? ` (без място: ${built.log.mineLeft.map((id) => `№${id.replace('mine-', '')} — най-добра оценка ${Math.max(0, ...scenes.flatMap((x) => x.cands.filter((c) => c.id === id).map((c) => c.score ?? 0)))}`).join(', ')})` : ''}` : ''}`);
 }
 
+// ---------- 5a. THE TEASER, cut to the voice's own silences (teaser.mjs) ----------
+{
+    const last = SHORT ? -1 : teaserLast(sentences, FOOTAGE_ONLY ? TEASE + 6 : TEASE);
+    let pauses = [];
+    if (last >= 0 && !FOOTAGE_ONLY) {
+        const { hushes } = await import('./teaser.mjs');
+        const b = readFileSync(join(OUT, 'voice.wav')).subarray(44, 44 + 2 * Math.round(RATE * (sentences[last + 1].start + 1)));
+        pauses = hushes(new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.byteLength & ~1))), RATE);
+    }
+    const n = cutTeaser(shots, sentences, last, { pauses, own: ownVisuals?.teaser || [],
+        cands: (i) => (scenes.find((s) => i >= s.from && i <= s.to)?.cands || []).filter((c) => c.score >= OK && c.kind !== 'card').sort((a, b) => b.score - a.score) });
+    if (n) log(`Тийзър: ${n} кадъра за ${sentences[last + 1].start.toFixed(1)} с, удари: ${shots.filter((s) => s.strike != null).map((s) => (s.start + s.strike).toFixed(1)).join(', ') || '—'}`);
+}
+
+// ---------- 5b. THE FILM'S OWN DIAGRAMS and the names of its sources (diagrams.mjs) ----------
+// Where no camera could show it: the film draws it. The footage found for that time stays as the stand-in.
+if (!SHORT && opt.visuals !== 'off') {
+    const D = await import('./diagrams.mjs');
+    const list = sentences.map((x, i) => ({ text: x.text, start: x.start, end: sentEnd(i), pause: x.pause || 0, paraStart: !!x.paraStart }));
+    const own = ownVisuals || await D.planVisuals({ sentences: list, title, sources, ask, log });
+    await D.locate(own.diagrams || [], { log });
+    const ready = [];
+    for (const d of own.diagrams || []) {
+        const r = D.timed(d, list);
+        if (r.error) log(`  схема (${d.kind}, „${String(d.from).slice(0, 40)}“): отпада — ${r.error}`); else ready.push(r);
+    }
+    const n = D.placeDiagrams(shots, ready, list);
+    for (const x of ready) if (!x.placed) log(`  схема (${x.spec.kind}): отпада — ${x.error || 'няма място'}`);
+    const p = D.placeProofs(shots, D.proofsAt(own.proofs, sources, list));
+    log(`Собствени схеми: ${n} от ${(own.diagrams || []).length} (${ready.filter((x) => x.placed).map((x) => x.spec.kind).join(', ') || '—'}); източници на екрана: ${p}`);
+}
+
 // The pauses for thought: a cut exactly where the voice comes back (render.mjs beatFilter). A pause
 // freezes only a picture worthy of it — the exact thing, or one scored ≥ KEY_OK for its line;
 // otherwise the voice's silence passes over the moving picture.
@@ -847,7 +1007,8 @@ const shots = built.shots.map((p) => {
         if (!x.pause || i + 1 >= sentences.length) return;
         const stop = sentences[i + 1].start - x.pause - 0.1;
         const a = shots.find((sh) => sh.start <= stop + 0.05 && sh.end > stop)?.assets[0];
-        if (a && !a.exact && (a.score ?? 0) < KEY_OK) { x.skipped = x.pause; x.pause = 0; weak++; }
+        // (the pause that ends a teaser stays: the whole opening is built on it — sound.mjs TEASE)
+        if (a && !a.exact && (a.score ?? 0) < KEY_OK && !(x.pauseStyle === 'accent' && stop <= 30)) { x.skipped = x.pause; x.pause = 0; weak++; }
     });
     if (weak) log(`Паузи без застиване: ${weak} (кадърът под ключовата мисъл не е достатъчно силен)`);
     const n = placeBeats(shots, sentences);
@@ -864,26 +1025,26 @@ const shots = built.shots.map((p) => {
 // a picture that repeats the one before, breaks the mood, or says nothing at a strong moment. Its
 // scores are the film's quality (plan.quality); its weak shots are then mended (mend, below) and what
 // is left is reported by check-plan.mjs — never a stop.
-const CRITIC = `You are the critic of a documentary before it is released. You see its shots in order, each with the line the narrator says over it. Score every shot 0–10 for how well the picture serves the film AT THAT MOMENT: it shows the meaning of the line (not a keyword in it), it fits the story's mood, it is not a near repeat of the shot before, and a strong moment (marked KEY: the opening, a line before a pause, the end) has a strong, telling image. 8+ a viewer feels it is exactly right; 6–7 good; 5 weak but acceptable; 4 or less a viewer would find it random, wrong or repetitive. Be strict and honest — the film is not released below the bar. Return only JSON: {"scores": [{"n": <shot number>, "score": <0-10>, "why": "<short, only when ≤ 5>"}]}`;
+const CRITIC = `You are the critic of a documentary before it is released. You see its shots in order, each with the line the narrator says over it. Score every shot 0–10 for how well the picture serves the film AT THAT MOMENT: it shows the meaning of the line (not a keyword in it), it fits the story's mood, it is not a near repeat of the shot before, and a strong moment (marked KEY: the opening, a line before a pause, a big answer, the end) has a strong, telling image. 8+ a viewer feels it is exactly right; 6–7 good; 5 weak but acceptable; 4 or less a viewer would find it random, wrong or repetitive. A picture that gives away what the narrator says only in a LATER shot (the answer to a question still open, the twist, the thing that breaks the myth) scores at most 3, however good it is; where a shot is marked HOLD, that is what it must not show. Be strict and honest — the film is not released below the bar. Return only JSON: {"scores": [{"n": <shot number>, "score": <0-10>, "why": "<short, only when ≤ 5>", "search": ["<only when ≤ 4: two search terms of 1–3 words, everyday things a free stock library surely holds, for a picture that would be right here>"]}]}`;
 async function critic() {
     const t = Date.now();
     const list = shots.map((sh, n) => ({ sh, n: n + 1 })).filter(({ sh }) => sh.assets[0]?.thumb);
     const groups = [];
     for (let i = 0; i < list.length; i += 24) groups.push(list.slice(i, i + 24));
     const lineOf = (sh) => sentences.filter((x) => x.start < sh.end - 0.05 && sentEnd(sentences.indexOf(x)) > sh.start + 0.05).map((x) => x.text).join(' ').slice(0, 260);
-    const keyShot = (sh) => sh.start < 12 || sh.end > total - 10 || !!sh.beat;
+    const keyShot = (sh) => sh.start < 12 || sh.end > total - 10 || !!sh.beat || !!sh.big;
     await pool(groups, 3, async (g) => {
         const parts = [{ text: `Film: "${title}" (${LANG_NAME}, ${GENRE}). Shots ${g[0].n}–${g[g.length - 1].n} of ${shots.length}.` }];
         for (const { sh, n } of g) {
             const th = await thumbOf(sh.assets[0].thumb);
             if (!th) continue;
-            parts.push({ text: `\n${n}${keyShot(sh) ? ' (KEY)' : ''} — ${(sh.end - sh.start).toFixed(0)} s, ${sh.assets[0].kind}: "${lineOf(sh)}"` }, { inline_data: { mime_type: th.mime, data: th.data } });
+            parts.push({ text: `\n${n}${keyShot(sh) ? ' (KEY)' : ''} — ${(sh.end - sh.start).toFixed(0)} s, ${sh.assets[0].kind}${sh.hold ? `, HOLD: ${sh.hold}` : ''}: "${lineOf(sh)}"` }, { inline_data: { mime_type: th.mime, data: th.data } });
         }
         try {
             const j = (await ask({ task: 'look', system: CRITIC, parts, json: true, maxTokens: 4096, what: `критик ${g[0].n}–${g[g.length - 1].n}` })).json;
             for (const x of Array.isArray(j?.scores) ? j.scores : []) {
                 const sh = shots[Number(x.n) - 1];
-                if (sh && Number.isFinite(Number(x.score))) { sh.critic = Number(x.score); sh.criticWhy = String(x.why || '').slice(0, 160); }
+                if (sh && Number.isFinite(Number(x.score))) { sh.critic = Number(x.score); sh.criticWhy = String(x.why || '').slice(0, 160); sh.wanted = (Array.isArray(x.search) ? x.search : []).map(cleanQuery).filter((q) => q.length > 1).slice(0, 2); }
             }
         } catch (e) { log(`  критик: ${e.message}`); }
     });
@@ -906,6 +1067,16 @@ async function mend() {
         sh.assets.slice(1).filter((a) => a.thumb && a.kind !== 'card' && !usedNow.has(assetKey(a))).slice(0, 2)
             .forEach((a) => tries.push({ sh, a }));
     }
+    // a weak shot with no stand-in (14 of 19 in one film, and so they stayed): looked for by the critic's own words, and
+    // whatever is found is scored by the critic in the same request as the stand-ins
+    const bare = shots.filter((sh) => sh.critic <= 4 && !sh.assets[0].exact && sh.assets[0].kind !== 'diagram' && !sh.tease && !sh.label && sh.wanted?.length && !tries.some((x) => x.sh === sh)).slice(0, 20);
+    await pool(bare, 6, async (sh) => {
+        const near = shots.slice(Math.max(0, shots.indexOf(sh) - 3), shots.indexOf(sh) + 4).filter((x) => x !== sh).map((x) => x.assets[0].thumb);
+        const got = await moreCandidates({ ...sh, visual: sh.wanted[0], queries: [] }, sh.wanted, new Set(shots.flatMap((x) => x.assets.map((a) => a.id)))).catch(() => []);
+        got.filter((c) => !usedNow.has(assetKey(c)) && !pastKeys.has(assetKey(c)) && !near.some((n) => (imageSim(c.thumb, n) ?? 0) > 0.78)
+            && !(c.kind === 'video' && c.duration && c.duration < (sh.end - sh.start) / 1.6 + 1)).slice(0, 3)
+            .forEach((c) => tries.push({ sh, a: { ...c, ok: true, found: true } }));
+    });
     if (!tries.length) return 0;
     const t = Date.now();
     const parts = [{ text: `Film: "${title}" (${LANG_NAME}, ${GENRE}). These are candidate pictures for single shots of the film; each is numbered and shown with the line the narrator says over it. Score each candidate exactly as you would that shot.` }];
@@ -923,10 +1094,11 @@ async function mend() {
     for (const s of Array.isArray(j?.scores) ? j.scores : []) { const x = shown[Number(s.n) - 1]; if (x && Number.isFinite(Number(s.score))) x.score = Number(s.score); }
     let n = 0;
     for (const sh of new Set(shown.map((x) => x.sh))) {
-        const best = shown.filter((x) => x.sh === sh && x.score > sh.critic && !usedNow.has(assetKey(x.a))).sort((a, b) => b.score - a.score)[0];
+        const best = shown.filter((x) => x.sh === sh && x.score > sh.critic && (!x.a.found || x.score >= 5) && !usedNow.has(assetKey(x.a))).sort((a, b) => b.score - a.score)[0];
         if (!best) continue;
         const was = sh.critic;
         usedNow.delete(assetKey(sh.assets[0])); usedNow.add(assetKey(best.a));
+        if (best.a.found) best.a.score = best.score;
         sh.assets = [best.a, ...sh.assets.filter((a) => a !== best.a)];
         sh.critic = best.score; sh.criticWhy = '';
         log(`  сменен ${Math.floor(sh.start / 60)}:${String(Math.floor(sh.start % 60)).padStart(2, '0')}: ${was} → ${best.score}`);
@@ -944,7 +1116,7 @@ await mend();
 
 // this film's stock pictures join the history (not for a footage check: nothing is published)
 if (HISTORY_FILE && opt.stage !== 'footage') {
-    const keys = [...new Set(shots.flatMap((sh) => sh.assets.slice(0, 1)).filter((a) => !a.exact).map(assetKey).filter(Boolean))];
+    const keys = [...new Set(shots.flatMap((sh) => sh.assets.slice(0, 1)).filter((a) => !a.exact && a.kind !== 'diagram').map(assetKey).filter(Boolean))];
     const videos = [...(historyData.videos || []).filter((v) => v.title !== title), {     // a re-planned film replaces its own entry
          date: new Date().toISOString().slice(0, 10), title, keys }].slice(-40);
     try { mkdirSync(resolve(HISTORY_FILE, '..'), { recursive: true }); writeFileSync(HISTORY_FILE, JSON.stringify({ videos })); log(`История на кадрите: ${keys.length} кадъра записани (${videos.length} видеа)`); } catch (e) { log(`История на кадрите: ${e.message}`); }
@@ -958,10 +1130,11 @@ if (shots.length && !shots[shots.length - 1].beat) shots[shots.length - 1].endFa
 // a short dip through black where a new paragraph begins
 shots.forEach((s, i) => { s.dipIn = i > 0 && s.paraStart && !s.lead && !shots[i - 1].beat; if (i > 0 && s.dipIn) shots[i - 1].dipOut = true; });
 // a shot as the plan (and the rule check, check-plan.mjs) has it
-const planShot = (s, keep) => ({ start: s.start, end: s.end, frames: s.frames, dipIn: !!s.dipIn, dipOut: !!s.dipOut, visual: s.visual, label: s.label || null,
+const planShot = (s, keep) => ({ start: s.start, end: s.end, frames: s.frames, dipIn: !!s.dipIn, dipOut: !!s.dipOut, visual: s.visual, label: s.label || null, ...(s.main ? { main: true } : {}), ...(s.proof ? { proof: s.proof } : {}),
     ...(Number.isFinite(s.critic) ? { critic: s.critic } : {}),
     ...(s.endFade ? { endFade: Math.round(s.endFade * 100) / 100 } : {}),
-    ...(s.beat ? { beat: { style: s.beat.style, at: Math.round((s.beat.stop - s.start) * 100) / 100, text: s.beat.text } } : {}), ...(s.lead ? { lead: Math.round(s.lead * 100) / 100 } : {}),
+    ...(s.tease ? { tease: true } : {}), ...(s.strike != null ? { strike: Math.round(s.strike * 100) / 100 } : {}),
+    ...(s.beat ? { beat: { style: s.beat.style, at: Math.round((s.beat.stop - s.start) * 100) / 100, text: s.tease ? '' : s.beat.text } } : {}), ...(s.lead ? { lead: Math.round(s.lead * 100) / 100 } : {}),
     assets: s.assets.filter((a) => a.url || a.resolve || a.kind === 'card').map(keep) });
 const planSentences = () => sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i), para: !!s.paraStart, pause: s.pause || 0 }));
 
@@ -978,7 +1151,7 @@ if (FOOTAGE_ONLY) {
         const a = sh.assets[0];
         const f = join(dir, `f-${String(k++).padStart(4, '0')}.jpg`);
         const t = a?.thumb ? await thumbOf(a.thumb) : null;
-        const tag = `${Math.floor(sh.start / 60)}:${String(Math.floor(sh.start % 60)).padStart(2, '0')}${sh.label ? ` ${sh.label.name}` : ''}${a?.exact ? ' ✓' : ''}${a?.kind === 'card' ? ' [карта]' : ''}`;
+        const tag = `${Math.floor(sh.start / 60)}:${String(Math.floor(sh.start % 60)).padStart(2, '0')}${sh.label ? ` ${sh.label.name}` : ''}${a?.exact ? ' ✓' : ''}${a?.kind === 'card' ? ' [карта]' : a?.kind === 'diagram' ? ` [схема ${a.diagram.kind}]` : ''}`;
         const src = join(dir, 'src');
         if (t) writeFileSync(src, Buffer.from(t.data, 'base64'));
         const input = t ? ['-i', src] : ['-f', 'lavfi', '-i', 'color=c=0x14171c:s=384x216'];
@@ -1022,7 +1195,7 @@ writeFileSync(join(OUT, 'captions.srt'), sentences.map((s, i) => `${i + 1}\n${ts
 const intro = paras.find((p) => p.length > 120) || paras[0];
 // The publishing package: chapters, A/B titles, thumbnail texts, pinned comment, poll, Shorts
 const { makePackage } = await import('./package.mjs');
-const pack = await makePackage({ sentences: sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i) })), total, title, lang: LANG, generate, parseJson, apiKey: KEY, log });
+const pack = await makePackage({ sentences: sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i) })), total, title, turns, lang: LANG, generate, parseJson, apiKey: KEY, log });
 // the film and its Shorts in every language YouTube dubs into (titles, hook, chapters): reach
 if (pack) {
     const { localize, LOCALES } = await import('./locales.mjs');
@@ -1034,18 +1207,24 @@ if (pack) {
     }, { generate, parseJson, apiKey: KEY, log, codes });
 }
 // (thumb: the picture the Eye approved — the render takes the part of a clip that looks like it)
-const keep = (a) => ({ kind: a.kind, url: a.url, ...(a.kind === 'video' && /^https?:/.test(a.thumb || '') ? { thumb: a.thumb } : {}), duration: a.duration || 0, source: a.source, page: a.page, author: a.author, license: a.license, score: a.score, why: a.why, ok: !!a.ok, exact: !!a.exact, ...(a.label ? { label: a.label } : {}) });
+const keep = (a) => ({ kind: a.kind, url: a.url, ...(a.diagram ? { diagram: a.diagram } : {}), ...(a.kind === 'video' && /^https?:/.test(a.thumb || '') ? { thumb: a.thumb } : {}), duration: a.duration || 0, source: a.source, page: a.page, author: a.author, license: a.license, score: a.score, why: a.why, ok: !!a.ok, exact: !!a.exact, ...(a.mine ? { mine: true } : {}), ...(a.from != null ? { from: a.from } : {}), ...(a.label ? { label: a.label } : {}) });
 const plan = {
     category: CATEGORY, lang: LANG, source, ...(SHORT ? { format: 'short' } : {}), voice: gemini.voice, style: gemini.style, sources, package: pack,
-    sentences: planSentences(),
+    sentences: planSentences(), turns,
     res: 1080, crf: 22, quality,
     title, total, intro: `${intro.slice(0, 400)}${intro.length > 400 ? '…' : ''}`, burnSubtitles: !!opt['burn-subtitles'],
     shots: shots.map((s) => planShot(s, keep)).map((s) => ({ ...s, assets: s.assets.filter((a) => a.url) })),
 };
 writeFileSync(join(OUT, 'plan.json'), JSON.stringify(plan));
+// the channel's intro after the teaser (intro.mjs): everything after it moves with it (--intro off: without)
+if (!SHORT && opt.intro !== 'off') (await import('./intro.mjs')).introduce(OUT, { log });
 writeFileSync(join(OUT, 'scenes.json'), JSON.stringify(shots.map((s) => ({ start: s.start, end: s.end, text: s.text, visual: s.visual, queries: s.queries, field: s.field, era: s.era, subject: s.subject || null, label: s.label || null, assets: s.assets.map(keep) })), null, 2));
 const clipsN = shots.filter((s) => s.assets[0]?.kind === 'video').length;
 log(`План: ${shots.length} кадъра (${clipsN} клипа, ${shots.length - clipsN} снимки), ${(total / 60).toFixed(1)} мин (${el()})`);
+if (turns.length) {
+    const r = rhythm(turns, sentences, total), mm = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+    log(`Промени в представата на зрителя: ${r.count} (${r.perMin} на минута), големи ${r.big}${r.gaps.length ? `; празно над 90 с: ${r.gaps.map((g) => `${mm(g.from)}–${mm(g.to)}`).join(', ')}` : ''}`);
+}
 log(`Модели: ${llmStats()}`);
 // The cost of the plan (the voice and every model request), from the tokens Google reported
 writeCost(OUT);

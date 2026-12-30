@@ -7,12 +7,27 @@ const textOf = (prompt, parts) => [prompt, ...(parts || []).map((p) => p.text ||
 
 export function fakeAnswer({ task, system = '', prompt = '', parts = null }) {
     const all = textOf(prompt, parts);
+    // the film's turns (turns.mjs): one every eight sentences
+    if (/chain of changes/.test(system)) {
+        const n = (all.match(/^\d+\. /gm) || []).length;
+        const list = Array.from({ length: Math.floor(n / 8) }, (_, k) => ({ belief: k * 8, question: k * 8 + 3, answer: k * 8 + 6, was: 'fake belief', secret: 'fake secret', now: 'fake truth', size: k % 3 ? 5 : 9 }));
+        return { turns: list, main: list.length - 1 };
+    }
+    // the film's own diagrams (diagrams.mjs): one of the simplest, over the sentences at 40 % of the text; one that must be refused
+    if (/motion designer/.test(system)) {
+        const ss = all.split('The narration:\n')[1].split(/(?<=[.!?])\s+/).filter((x) => x.split(' ').length > 6 && !/PAUSE/.test(x));
+        const k = Math.floor(ss.length * 0.4), w = (s, a = 0, n = 5) => s.split(' ').slice(a, a + n).join(' ');
+        return { diagrams: [{ kind: 'zoom', from: w(ss[k]), to: w(ss[k + 1]), levels: [{ icon: 'body' }, { icon: 'liver', cue: w(ss[k + 1]) }] }, { kind: 'share', from: w(ss[2]), to: w(ss[3]), groups: [{ of: 77, lit: 13, cue: w(ss[2]) }] }], proofs: [{ cue: w(ss[k + 6]), source: 1 }] };
+    }
+    // another idea for a scene no library had a picture for (make-video.mjs IDEA_SYSTEM)
+    if (/documentary's picture researcher/.test(system)) return Object.fromEntries([...all.matchAll(/^Scene (\d+): /gm)].map((x) => [x[1], { visual: 'a doctor talking to a patient', queries: ['doctor patient', 'hospital corridor'] }]));
     if (task === 'scenes') {
         const m = all.match(/Sentences (\d+)–(\d+)/);
         const [a, b] = m ? [Number(m[1]), Number(m[2])] : [0, 0];
         const terms = ['laboratory scientist', 'doctor patient', 'city street crowd', 'microscope cells', 'cigarette smoke', 'hospital corridor'];
         const scenes = [];
-        for (let i = a; i <= b; i += 2) scenes.push({ from: i, to: Math.min(b, i + 1), visual: 'a scientist working in a laboratory', queries: [terms[i % 6], terms[(i + 1) % 6], terms[(i + 2) % 6]], kind: 'video', field: 'medicine', era: 'any', subject: null });
+        const per = Number(process.env.FAKE_SCENE) || 2;     // (a larger one: scenes too long, to try their cutting)
+        for (let i = a; i <= b; i += per) scenes.push({ from: i, to: Math.min(b, i + per - 1), visual: 'a scientist working in a laboratory', queries: [terms[i % 6], terms[(i + 1) % 6], terms[(i + 2) % 6]], kind: 'video', field: 'medicine', era: 'any', subject: null });
         return { genre: 'health', broad: ['laboratory scientist', 'hospital'], scenes };
     }
     // (the web search: one Commons page per scene — the licence is checked for real, from the cassette)
@@ -27,7 +42,7 @@ export function fakeAnswer({ task, system = '', prompt = '', parts = null }) {
     if (/critic of a documentary/.test(system)) {
         const ns = [...all.matchAll(/\n(\d+)(?: \(KEY\))? —/g)].map((x) => Number(x[1]));
         const k = Number(process.env.FAKE_WEAK_EVERY) || 9;   // (a smaller k: more weak shots, to try the mending)
-        return { scores: ns.map((n) => ({ n, score: n % k === 0 ? 4 : 7, why: n % k === 0 ? 'fake: weak' : '' })) };
+        return { scores: ns.map((n) => ({ n, score: n % k === 0 ? 4 : 7, why: n % k === 0 ? 'fake: weak' : '', ...(n % k === 0 ? { search: ['hospital corridor', 'patient'] } : {}) })) };
     }
     // the Eye: every candidate of every scene scored; every third scene finds nothing at first
     const letters = [...new Set([...all.matchAll(/\nScene ([A-H]) —/g)].map((x) => x[1]))];

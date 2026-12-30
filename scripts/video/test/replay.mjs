@@ -38,12 +38,24 @@ if (MODE === 'record' || MODE === 'replay' || MODE === 'resume') {
         const method = (init.method || 'GET').toUpperCase();
         return { url, id: createHash('sha256').update(`${method} ${url.href}\n${body}`).digest('hex').slice(0, 32) };
     };
+    // The same question put to a MODEL again in one run asks for another answer (a voice take that repeated a passage,
+    // an answer that could not be read): the second time is a recording of its own. (The kept answer came back instead:
+    // three "new" takes of a film's voice were one file, and 17 s were spoken twice in the finished film.)
+    const MODEL = /generativelanguage\.googleapis\.com$|openrouter\.ai$|cloudflare\.com$/, asked = new Map();
     globalThis.fetch = async (input, init = {}) => {
         const host = new URL(typeof input === 'string' ? input : input.href || input.url).host;
         if (PASS.test(host)) { stats.pass++; return real(input, init); }
         if (MODE === 'resume' && !PAID.test(host)) { stats.pass++; return real(input, init); }
         const { url, id } = await idOf(input, init);
-        const file = join(DIR, `${id}.json`);
+        const time = MODEL.test(host) ? (asked.get(id) || 0) + 1 : 1;
+        asked.set(id, time);
+        let file = join(DIR, `${id}${time > 1 ? `-${time}` : ''}.json`);
+        if (MODE === 'replay' && time > 1 && !existsSync(file)) file = join(DIR, `${id}.json`);      // (a recording from before this)
+        // (recordings made before the temperature was dropped from the requests: the same request with it)
+        if (MODE !== 'record' && time === 1 && !existsSync(file) && typeof init.body === 'string') for (const t of [0.6, 0.85]) {
+            const f = join(DIR, `${(await idOf(input, { ...init, body: init.body.replace('"generationConfig":{', `"generationConfig":{"temperature":${t},`) })).id}.json`);
+            if (existsSync(f)) { file = f; break; }
+        }
         if (MODE === 'resume' && existsSync(file)) {
             stats.hit++;
             const r = JSON.parse(readFileSync(file, 'utf8'));

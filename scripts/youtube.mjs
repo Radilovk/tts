@@ -258,6 +258,40 @@ export async function update(id, { title, descriptionFile, privacy, publishAt } 
     return r;
 }
 
+// A line missing from the description of a video already up (the music's author), in every language, before the
+// last line (the hashtags): everything else stays as it is on YouTube now, the owner's own changes too.
+// Without --yes only shows what would change.
+export function withLine(text, line) {
+    const t = String(text || '').trimEnd();
+    if (t.includes(line)) return t;
+    const parts = t.split(/\n{2,}/), tags = /^#\S+(\s+#\S+)*$/.test(parts.at(-1)) ? parts.pop() : null;
+    return [...parts, line, tags].filter(Boolean).join('\n\n');
+}
+export async function addLine(id, line, { yes = false } = {}) {
+    if (!id || !line) throw new Error('add-line <videoId> <ред> [--yes]');
+    const get = async () => (await call('GET', `${API}/videos?${q({ part: 'snippet,localizations', id })}`)).items?.[0];
+    const v = await get();
+    if (!v) throw new Error(`Няма видео ${id} в канала.`);
+    const s = v.snippet, loc = v.localizations || {};
+    const snippet = { title: s.title, description: withLine(s.description, line), categoryId: s.categoryId, ...(s.tags ? { tags: s.tags } : {}), ...(s.defaultLanguage ? { defaultLanguage: s.defaultLanguage } : {}), ...(s.defaultAudioLanguage ? { defaultAudioLanguage: s.defaultAudioLanguage } : {}) };
+    const localizations = Object.fromEntries(Object.entries(loc).map(([l, x]) => [l, { title: x.title, description: withLine(x.description, line) }]));
+    const long = [snippet, ...Object.values(localizations)].find((x) => Buffer.byteLength(x.description) > 5000);
+    if (long) throw new Error(`Описанието става над 5000 байта: „${long.title}“`);
+    const need = [s, ...Object.values(loc)].filter((x) => !String(x.description || '').includes(line)).length;
+    log(`${id} — „${s.title}“: редът липсва в ${need} от ${1 + Object.keys(loc).length} описания (${Object.keys(loc).join(', ') || 'без преводи'})`);
+    if (!need) return;
+    log(`--- сега\n${s.description}\n--- ще стане\n${snippet.description}\n---`);
+    if (!yes) { log('Нищо не е променено (за запис: --yes).'); return; }
+    await call('PUT', `${API}/videos?${q({ part: Object.keys(loc).length ? 'snippet,localizations' : 'snippet' })}`, { json: { id, snippet, ...(Object.keys(loc).length ? { localizations } : {}) } });
+    // (YouTube shows the old text for some seconds after a write)
+    let n = await get();
+    for (let i = 0; i < 6 && [n.snippet, ...Object.values(n.localizations || {})].some((x) => !x.description.includes(line)); i++) { await new Promise((r) => setTimeout(r, 10000)); n = await get(); }
+    const nl = n.localizations || {};
+    const kept = n.snippet.title === s.title && JSON.stringify([...(n.snippet.tags || [])].sort()) === JSON.stringify([...(s.tags || [])].sort()) && Object.keys(loc).every((l) => nl[l]?.title === loc[l].title);
+    const done = [n.snippet, ...Object.values(nl)].filter((x) => x.description.includes(line)).length;
+    log(`Записано: редът е в ${done} от ${1 + Object.keys(nl).length} описания; заглавия, етикети и преводи ${kept ? 'непроменени' : 'СЕ РАЗЛИЧАВАТ — провери'}`);
+}
+
 export async function comments(videoId, n = 20) {
     const where = videoId ? { videoId } : { allThreadsRelatedToChannelId: (await myChannel()).id };
     const d = await call('GET', `${API}/commentThreads?${q({ part: 'snippet,replies', ...where, maxResults: Math.min(100, n), order: 'time', textFormat: 'plainText' })}`);
@@ -280,6 +314,17 @@ export async function comment(videoId, text) {
 export async function reply(parentId, text) {
     const r = await call('POST', `${API}/comments?${q({ part: 'snippet' })}`, { json: { snippet: { parentId, textOriginal: unlink(String(text)) } } });
     log(`Отговор: ${r.id}`);
+}
+
+// A comment off the channel's own videos: the channel's own is deleted; anyone else's is hidden
+// (moderation "rejected": only the author still sees it), the way Studio removes it.
+export async function removeComment(id) {
+    try { await call('DELETE', `${API}/comments?${q({ id })}`); log(`Коментар ${id} изтрит.`); }
+    catch (e) {
+        if (!/ 40[03] /.test(e.message)) throw e;
+        await call('POST', `${API}/comments/setModerationStatus?${q({ id, moderationStatus: 'rejected' })}`);
+        log(`Коментар ${id} скрит (чужд коментар: вижда го само авторът).`);
+    }
 }
 
 export async function stats(days = 28) {
@@ -312,7 +357,25 @@ export function retentionAt(rows, ratio) {
     for (const r of rows) if (Math.abs(r[0] - ratio) < Math.abs(best[0] - ratio)) best = r;
     return best[1];
 }
-export async function report(which = 'all') {
+// Does the music hold them? (sound.json of the film's "Make video" run: where the music plays.) The loss of
+// viewers in points a minute with music and with the voice alone, and in the 25 s after each place where the
+// music stops or comes back. The first 30 s (everyone leaves there) and the last 20 s (the end) do not count.
+export function soundRetention(rows, len, { music }) {
+    if (!rows?.length || !music?.length) return null;
+    const at = (t) => {             // the curve between its points (YouTube gives a hundredth of the film each)
+        const x = t / len, i = rows.findIndex((r) => r[0] >= x);
+        if (i <= 0) return rows[i < 0 ? rows.length - 1 : 0][1];
+        const [a, b] = [rows[i - 1], rows[i]];
+        return a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]);
+    };
+    const A = 30, Z = len - 20, loss = (a, b) => at(a) - at(b);
+    const rate = (spans) => { let d = 0, s = 0; for (const [a, b] of spans) { const x = Math.max(a, A), y = Math.min(b, Z); if (y - x < 5) continue; d += loss(x, y); s += y - x; } return s ? { perMin: (d / s) * 60, sec: s } : null; };
+    const bare = music.map(([, b], i) => [b, music[i + 1]?.[0] ?? len]);
+    if (music[0][0] > 0) bare.unshift([0, music[0][0]]);
+    const after = (list) => list.filter((t) => t >= A && t + 25 <= Z).map((t) => ({ t, perMin: (loss(t, t + 25) / 25) * 60 }));
+    return { withMusic: rate(music), voiceAlone: rate(bare), stops: after(music.map((m) => m[1])), returns: after(music.filter((m) => m[0] > 0).map((m) => m[0])) };
+}
+export async function report(which = 'all', { sound = null } = {}) {
     const end = new Date();
     const ymd = (d) => d.toISOString().slice(0, 10);
     const A = 'https://youtubeanalytics.googleapis.com/v2/reports';
@@ -343,6 +406,16 @@ export async function report(which = 'all') {
             let drop = null;
             for (let i = 1; i < r.rows.length; i++) { const d = r.rows[i - 1][1] - r.rows[i][1]; if (!drop || d > drop.d) drop = { d, at: r.rows[i][0] }; }
             if (drop && drop.d > 0.03) { const s = Math.round(drop.at * len); log(`  Най-голям отлив: около ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} (−${Math.round(drop.d * 100)} %)`); }
+            const sr = sound && Math.abs(sound.total - len) < 5 ? soundRetention(r.rows, len, sound) : null;
+            if (sound && !sr) log('  Музика: картата е на друг филм (дължината не съвпада)');
+            if (sr) {
+                const p = (x) => (x ? `${(x.perMin * 100).toFixed(1)} пункта в минута (${Math.round(x.sec)} с)` : 'няма такова време');
+                const places = (l) => l.map((x) => `${Math.floor(x.t / 60)}:${String(Math.round(x.t) % 60).padStart(2, '0')} ${(x.perMin * 100).toFixed(1)}`).join(' · ') || 'няма';
+                log(`  Губим зрители с музика: ${p(sr.withMusic)}; само с глас: ${p(sr.voiceAlone)}`);
+                log(`  След като музиката спре: ${places(sr.stops)}`);
+                log(`  След като се върне: ${places(sr.returns)}`);
+                if (views < 500) log(`  (само ${views} гледания: разликите още може да са случайни)`);
+            }
             const rel = r.rows.map((x) => x[2]).filter((x) => x != null);
             if (rel.length) log(`  Спрямо видеа със същата дължина в YouTube: ${(rel.reduce((a, b) => a + b, 0) / rel.length).toFixed(2)} (0,5 = средно)`);
         }
@@ -363,12 +436,23 @@ async function latestId() {
     return id;
 }
 
-// The playlist of a category (by its title in its default language), created if missing
-async function playlistsByCategory(cfg) {
+// A write costs 50 quota points of the 10 000 a day, a read 1: nothing is written that is already so.
+// same(want, have): every field of `want` equals the one in `have` (extra fields in `have` are ignored;
+// strings compared trimmed, arrays in order)
+export function same(want, have) {
+    if (Array.isArray(want)) return Array.isArray(have) && want.length === have.length && want.every((x, i) => same(x, have[i]));
+    if (want && typeof want === 'object') return !!have && typeof have === 'object' && Object.keys(want).every((k) => same(want[k], have[k]));
+    if (typeof want === 'string' || typeof have === 'string') return String(want ?? '').trim() === String(have ?? '').trim();
+    return want === have || (want == null && have == null);
+}
+
+// The playlist of a category (by its title in its default language), created if missing; with
+// write: false only found (a Short's link needs the id, not an update)
+async function playlistsByCategory(cfg, { write = true } = {}) {
     const have = [];
     let page;
     do {
-        const d = await call('GET', `${API}/playlists?${q({ part: 'snippet,localizations', mine: 'true', maxResults: 50, pageToken: page })}`);
+        const d = await call('GET', `${API}/playlists?${q({ part: 'snippet,status,localizations', mine: 'true', maxResults: 50, pageToken: page })}`);
         have.push(...d.items);
         page = d.nextPageToken;
     } while (page);
@@ -382,11 +466,14 @@ async function playlistsByCategory(cfg) {
             localizations: Object.fromEntries(Object.keys(p.title).filter((l) => l !== dl).map((l) => [l, { title: p.title[l], description: p.description?.[l] || '' }])),
         };
         const found = have.find((x) => x.snippet.title === title);
-        if (found) {
+        if (found && (!write || same(body, { snippet: found.snippet, status: found.status, localizations: found.localizations || {} }))) {
+            if (write) log(`Плейлист (без промяна): ${title} — ${found.id}`);
+            out[p.category] = found.id;
+        } else if (found) {
             await call('PUT', `${API}/playlists?${q({ part: 'snippet,status,localizations' })}`, { json: { id: found.id, ...body } });
             log(`Плейлист (обновен): ${title} — ${found.id}`);
             out[p.category] = found.id;
-        } else {
+        } else if (write) {
             const r = await call('POST', `${API}/playlists?${q({ part: 'snippet,status,localizations' })}`, { json: body });
             log(`Плейлист (нов): ${title} — ${r.id}`);
             out[p.category] = r.id;
@@ -411,10 +498,12 @@ export async function channelApply(file) {
     };
     const localizations = Object.fromEntries(Object.entries(cfg.description).filter(([l]) => l !== dl).map(([l, d]) => [l, { title: cfg.title, description: d }]));
     // (the API takes brandingSettings only on its own)
-    await call('PUT', `${API}/channels?${q({ part: 'brandingSettings' })}`, { json: { id: c.id, brandingSettings: branding } });
-    await call('PUT', `${API}/channels?${q({ part: 'localizations' })}`, { json: { id: c.id, localizations } });
-    log(`Канал: описание (${dl}) + ${Object.keys(localizations).length} превода (${Object.keys(localizations).join(', ')}), ${keywords.length} знака ключови думи, държава ${cfg.country}`);
-    if (typeof cfg.madeForKids === 'boolean') {
+    const sameBrand = same(branding.channel, c.brandingSettings.channel), sameLoc = same(localizations, c.localizations || {});
+    if (!sameBrand) await call('PUT', `${API}/channels?${q({ part: 'brandingSettings' })}`, { json: { id: c.id, brandingSettings: branding } });
+    if (!sameLoc) await call('PUT', `${API}/channels?${q({ part: 'localizations' })}`, { json: { id: c.id, localizations } });
+    if (sameBrand && sameLoc) log('Канал: описанието и настройките вече са такива');
+    else log(`Канал: описание (${dl}) + ${Object.keys(localizations).length} превода (${Object.keys(localizations).join(', ')}), ${keywords.length} знака ключови думи, държава ${cfg.country}`);
+    if (typeof cfg.madeForKids === 'boolean' && c.status?.selfDeclaredMadeForKids !== cfg.madeForKids) {
         await call('PUT', `${API}/channels?${q({ part: 'status' })}`, { json: { id: c.id, status: { selfDeclaredMadeForKids: cfg.madeForKids } } })
             .then(() => log(`Канал: за деца — ${cfg.madeForKids ? 'да' : 'не'}`))
             .catch((e) => log(`Канал: „за деца“ не се зададе през API (${e.message}) — задайте го в Studio → Настройки → Канал → Разширени настройки.`));
@@ -443,21 +532,23 @@ export async function meta(dir, id, { lang, vars = {} } = {}) {
     // a Short's link to its film plays on in the film's playlist (?list=…): after the film YouTube
     // plays our next film, not someone else's
     if (vars.VIDEO && pl && !vars.VIDEO.includes('?')) {
-        const pid = (await playlistsByCategory({ ...cfg, playlists: [pl] }).catch(() => ({})))[pl.category];
+        const pid = (await playlistsByCategory({ ...cfg, playlists: [pl] }, { write: false }).catch(() => ({})))[pl.category];
         if (pid) vars = { ...vars, VIDEO: `${vars.VIDEO}?list=${pid}` };
     }
     // {{VIDEO}} (a Short's link to its film) and other placeholders
     const fill = (t) => String(t).replace(/\{\{(\w+)\}\}/g, (x, k) => vars[k] ?? x);
     m.description = fill(m.description);
     for (const l of Object.keys(m.localizations)) m.localizations[l] = { title: fill(m.localizations[l].title), description: fill(m.localizations[l].description) };
-    const v = (await call('GET', `${API}/videos?${q({ part: 'snippet,status', id })}`)).items?.[0];
+    const v = (await call('GET', `${API}/videos?${q({ part: 'snippet,status,localizations', id })}`)).items?.[0];
     if (!v) throw new Error(`Няма видео ${id} в канала.`);
     const tags = [...new Set([...m.tags, ...(pl?.tags || []), 'GoDeeper'])].filter((t, i, a) => a.slice(0, i + 1).join(',').length <= 480).slice(0, 30);
     const snippet = { title: m.title, description: m.description, categoryId: categoryOf(m.category, cfg), defaultLanguage: m.main, defaultAudioLanguage: m.main, tags };
     const status = { privacyStatus: v.status.privacyStatus, selfDeclaredMadeForKids: false, containsSyntheticMedia: true, embeddable: true, license: v.status.license || 'youtube', publicStatsViewable: true };
     if (v.status.publishAt) status.publishAt = v.status.publishAt;
     const parts = ['snippet', 'status', ...(Object.keys(m.localizations).length ? ['localizations'] : [])];
-    await call('PUT', `${API}/videos?${q({ part: parts.join(',') })}`, { json: { id, snippet, status, ...(parts.includes('localizations') ? { localizations: m.localizations } : {}) } });
+    const want = { snippet, status, ...(parts.includes('localizations') ? { localizations: m.localizations } : {}) };
+    if (same(want, { snippet: v.snippet, status: v.status, localizations: v.localizations || {} })) log(`Видео ${id}: заглавията и описанията вече са такива`);
+    else await call('PUT', `${API}/videos?${q({ part: parts.join(',') })}`, { json: { id, ...want } });
     log(`Видео ${id}: „${m.title}“ (${m.main}${Object.keys(m.localizations).length ? ' + ' + Object.keys(m.localizations).join(', ') : ''}), категория ${CATEGORY_NAME[snippet.categoryId] || snippet.categoryId}, AI отметка, видимост: ${status.privacyStatus}`);
     // captions: the ones already there (by language) are left alone
     const have = await call('GET', `${API}/captions?${q({ part: 'snippet', videoId: id })}`).then((d) => d.items.filter((c) => c.snippet.trackKind !== 'asr').map((c) => c.snippet.language)).catch(() => []);
@@ -470,9 +561,10 @@ export async function meta(dir, id, { lang, vars = {} } = {}) {
     let plan = {};
     try { plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8')); } catch {}
     if (pl && plan.playlist !== false) {
-        const ids = await playlistsByCategory({ ...cfg, playlists: [pl] });
+        const ids = await playlistsByCategory({ ...cfg, playlists: [pl] }, { write: false });
         const pid = ids[pl.category];
-        const inList = await call('GET', `${API}/playlistItems?${q({ part: 'contentDetails', playlistId: pid, videoId: id })}`).then((d) => d.items.length > 0).catch(() => false);
+        if (!pid) log(`Плейлистът „${pl.title[pl.defaultLanguage || cfg.defaultLanguage]}“ липсва — пуснете channel-apply`);
+        const inList = !pid || await call('GET', `${API}/playlistItems?${q({ part: 'contentDetails', playlistId: pid, videoId: id })}`).then((d) => d.items.length > 0).catch(() => false);
         if (!inList) { await call('POST', `${API}/playlistItems?${q({ part: 'snippet' })}`, { json: { snippet: { playlistId: pid, resourceId: { kind: 'youtube#video', videoId: id } } } }); log(`Добавено в плейлиста: ${pl.title[pl.defaultLanguage || cfg.defaultLanguage]}`); }
     }
     // the comment (the film's pinned question and credits, a Short's link to the film) — only once
@@ -533,6 +625,42 @@ export async function uploadShorts(dir, film, { privacy = 'private', publishAt }
     }
 }
 
+// Where the demand is not met (a "content gap"), by the supply YouTube shows for each search: the top
+// 20 videos of a query (search 100 quota points, videos and channels 1 each). A gap: the top results are
+// old, or small channels get views far beyond their size there (viewers take what there is), or few
+// results are long and recent. <file>: one search a line. → a table and gap.json
+export async function gap(file, { out = 'gap.json' } = {}) {
+    const qs = readFileSync(file, 'utf8').split('\n').map((x) => x.trim()).filter((x) => x && !x.startsWith('#'));
+    const now = Date.now(), year = 365.25 * 864e5, med = (a) => { const b = [...a].sort((x, y) => x - y); return b.length ? b[Math.floor(b.length / 2)] : 0; };
+    const rows = [];
+    for (const query of qs) {
+        try {
+            const s = await call('GET', `${API}/search?${q({ part: 'snippet', type: 'video', q: query, maxResults: 20, relevanceLanguage: 'en', order: 'relevance' })}`);
+            const ids = s.items.map((i) => i.id.videoId).filter(Boolean);
+            if (!ids.length) { rows.push({ query, n: 0 }); continue; }
+            const vs = (await call('GET', `${API}/videos?${q({ part: 'snippet,statistics,contentDetails', id: ids.join(',') })}`)).items;
+            const chIds = [...new Set(vs.map((v) => v.snippet.channelId))];
+            const chs = Object.fromEntries((await call('GET', `${API}/channels?${q({ part: 'statistics', id: chIds.join(',') })}`)).items.map((c) => [c.id, +c.statistics.subscriberCount || 0]));
+            const V = vs.map((v) => ({ views: +v.statistics.viewCount || 0, age: (now - Date.parse(v.snippet.publishedAt)) / year, len: seconds(v.contentDetails.duration), subs: chs[v.snippet.channelId] || 0, title: v.snippet.title, id: v.id }));
+            const long = V.filter((v) => v.len >= 240);
+            const r = {
+                query, n: V.length,
+                views: med(V.map((v) => v.views)), top: Math.max(...V.map((v) => v.views)),
+                age: +med(V.map((v) => v.age)).toFixed(1),
+                old: +(V.filter((v) => v.age > 3).length / V.length).toFixed(2),
+                // a video that got more views than its channel has subscribers ×3: demand pulling a small channel up
+                outliers: +(V.filter((v) => v.subs > 0 && v.views > 3 * v.subs).length / V.length).toFixed(2),
+                longRecent: long.filter((v) => v.age < 2).length,
+                best: V.sort((a, b) => b.views - a.views).slice(0, 3).map((v) => ({ title: v.title, views: v.views, age: +v.age.toFixed(1), subs: v.subs, id: v.id })),
+            };
+            rows.push(r);
+            log(`${query.padEnd(42)} 👁 медиана ${String(r.views).padStart(9)}  възраст ${String(r.age).padStart(4)} г.  стари ${Math.round(r.old * 100)}%  малки канали над ръста си ${Math.round(r.outliers * 100)}%  дълги и нови ${r.longRecent}`);
+        } catch (e) { log(`${query}: ${e.message}`); if (/quota/i.test(e.message)) break; }
+    }
+    writeFileSync(out, JSON.stringify(rows, null, 1));
+    return rows;
+}
+
 // Every channel setting the API shows (read-only)
 export async function channel() {
     const d = await call('GET', `${API}/channels?${q({ part: 'id,snippet,brandingSettings,localizations,status,topicDetails,contentDetails,statistics', mine: 'true' })}`);
@@ -581,13 +709,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         else if (cmd === 'list') await list(Number(rest[0]) || 20);
         else if (cmd === 'upload') await upload(rest[0], { privacy: f.privacy || 'private', publishAt: f['publish-at'], lang: f.lang });
         else if (cmd === 'update') await update(rest[0], { title: f.title, descriptionFile: f['description-file'], privacy: f.privacy, publishAt: f['publish-at'] });
+        else if (cmd === 'add-line') await addLine(rest[0], rest.slice(1).join(' '), { yes: !!f.yes });
         else if (cmd === 'captions') await captions(rest[0], rest[1], rest[2]);
         else if (cmd === 'thumbnail') await thumbnail(rest[0], rest[1]);
         else if (cmd === 'comments') await comments(rest[0] && !/^\d+$/.test(rest[0]) ? rest[0] : undefined, Number(rest.find((x) => /^\d+$/.test(x))) || 20);
         else if (cmd === 'reply') await reply(rest[0], rest.slice(1).join(' '));
+        else if (cmd === 'remove-comment') await removeComment(rest[0]);
         else if (cmd === 'comment') await comment(rest[0], f.file ? readFileSync(f.file, 'utf8').trim() : rest.slice(1).join(' '));
         else if (cmd === 'stats') await stats(Number(rest[0]) || 28);
-        else if (cmd === 'report') await report(rest[0] || 'all');
+        else if (cmd === 'report') await report(rest[0] || 'all', { sound: f.sound && existsSync(f.sound) ? JSON.parse(readFileSync(f.sound, 'utf8')) : null });
+        else if (cmd === 'gap') await gap(rest[0], { out: f.out || 'gap.json' });
         else if (cmd === 'delete') { if (!f.yes) throw new Error('Изтриването иска --yes.'); await remove(rest[0]); }
         else { console.error('whoami | list [N] | upload <dir> | update <id> | captions <id> <srt> <lang> | thumbnail <id> <img> | comments [id] [N] | reply <commentId> <text> | stats [days] | report [id|all] | delete <id> --yes'); process.exit(1); }
     } catch (e) { console.error(e.message); process.exit(1); }

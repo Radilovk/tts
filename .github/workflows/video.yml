@@ -19,6 +19,7 @@ on:
     inputs:
       topic: { description: 'Тема (Gemini пише текста по сценария)', required: false, default: '' }
       text: { description: 'Или готов текст', required: false, default: '' }
+      approved: { description: 'Текстът е одобрен: използва се точно както е (без автоматична редакция)', type: boolean, default: false }
       title: { description: 'Заглавие (по желание)', required: false, default: '' }
       voice: { description: 'Глас на Gemini разказвача', required: false, default: 'Enceladus' }
       style: { description: 'Стил: intriguing, warm, dramatic, clear', required: false, default: 'clear' }
@@ -29,6 +30,9 @@ on:
       lang: { description: 'Основен език на видеото: en (сценарият се пише на български и се превежда) или bg', required: false, default: 'en' }
       languages: { description: 'Наш дублаж: езици през запетая — празно = само български писта при en (другите езици ги прави YouTube)', required: false, default: '' }
       queue: { description: 'Само заявките от приложението', type: boolean, default: false }
+      redub_run: { description: 'Само нова писта за готово видео: номерът на run-а му или папката му (video/films/…; празно = ново видео)', required: false, default: '' }
+      redub_lang: { description: 'Езикът на новата писта', required: false, default: 'bg' }
+      redub_text: { description: 'Само текстът ѝ (няколко цента), за преглед преди гласа', type: boolean, default: false }
       youtube: { description: 'Качи в YouTube през API (видео от неодобрен API проект остава заключено частно): off, private, unlisted, public', type: choice, options: ['off', private, unlisted, public], default: 'off' }
   # No push and no schedule: a video is paid, nothing starts it by itself. The app's requests start
   # the workflow at once through the worker (GH_TOKEN, see server/worker.js); otherwise run it by hand.
@@ -42,13 +46,63 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  plan:
+  # One dubbed track made again for a finished run, from that run's plan (the same pictures and voice
+  # timing): after a fix to the dub, without paying for the whole video again. Paid, by hand only.
+  redub:
+    if: github.event_name == 'workflow_dispatch' && inputs.redub_run != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+      - name: The film's folder
+        if: contains(inputs.redub_run, '/')
+        env:
+          FILM: ${{ inputs.redub_run }}
+        run: mkdir -p out && cp -r "$FILM" out/plan
+      - uses: actions/download-artifact@v4
+        if: ${{ !contains(inputs.redub_run, '/') }}
+        with:
+          name: plan
+          path: out/plan
+          run-id: ${{ inputs.redub_run }}
+          github-token: ${{ github.token }}
+      - name: Dub again
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_FREE_KEY: ${{ secrets.GEMINI_FREE_KEY }}
+          LANG_IN: ${{ inputs.redub_lang }}
+          TEXT_IN: ${{ inputs.redub_text && '--text' || '' }}
+        run: node --no-warnings scripts/video/dub.mjs out/plan "${LANG_IN:-bg}" $TEXT_IN
+      - name: Cost
+        if: always()
+        env:
+          LANG_IN: ${{ inputs.redub_lang }}
+        run: |
+          echo "**Цена: $(cat out/plan/dub-${LANG_IN:-bg}/cost-${LANG_IN:-bg}.txt 2>/dev/null || echo 0) \$**" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: redub-${{ inputs.redub_lang }}
+          path: out/plan/dub-${{ inputs.redub_lang }}/
+          if-no-files-found: error
+          retention-days: 30
+
+  plan:
+    if: github.event_name != 'workflow_dispatch' || inputs.redub_run == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
     outputs:
       count: ${{ steps.req.outputs.count }}
       video: ${{ steps.stage.outputs.video }}
       langs: ${{ steps.stage.outputs.langs }}
+      later: ${{ steps.stage.outputs.later }}
       shards: ${{ steps.shards.outputs.list }}
       n: ${{ steps.shards.outputs.n }}
       resume: ${{ steps.resume.outputs.key }}
@@ -65,6 +119,7 @@ jobs:
         env:
           IN_TOPIC: ${{ inputs.topic }}
           IN_TEXT: ${{ inputs.text }}
+          IN_APPROVED: ${{ inputs.approved }}
           IN_TITLE: ${{ inputs.title }}
           IN_VOICE: ${{ inputs.voice }}
           IN_STYLE: ${{ inputs.style }}
@@ -89,10 +144,19 @@ jobs:
             git diff --name-only --diff-filter=AM HEAD~1 HEAD -- 'video/requests/*.json' | head -1 > req/list.txt || true
           else
             node -e '
-              const e = process.env;
-              require("fs").writeFileSync("req/manual.json", JSON.stringify({ topic: e.IN_TOPIC, text: e.IN_TEXT, title: e.IN_TITLE,
+              const e = process.env, fs = require("fs");
+              // (text = video/scripts/<name>.json: a script written and approved outside the app — both languages, the titles, the sources)
+              let own = {};
+              if (/^video\/scripts\/[\w.-]+\.json$/.test(e.IN_TEXT.trim())) {
+                const j = JSON.parse(fs.readFileSync(e.IN_TEXT.trim(), "utf8")), file = (x) => fs.readFileSync("video/scripts/" + require("path").basename(x), "utf8");
+                if (!j.text && !j.text_en) throw new Error("The script has no text.");
+                // (no Bulgarian yet: the English film alone; its Bulgarian track is made later, redub_run)
+                own = { text: file(j.text || j.text_en), ...(j.text ? {} : { no_dub: true, lang: "en" }), text_main: j.text_en ? file(j.text_en) : "", title_main: j.title_en || "", sources: j.sources ? JSON.parse(file(j.sources)) : [], ...(j.visuals ? { visuals: JSON.parse(file(j.visuals)) } : {}), category: j.category || e.IN_CATEGORY, approved: true };
+                e.IN_TITLE = e.IN_TITLE || j.title;
+              }
+              fs.writeFileSync("req/manual.json", JSON.stringify({ topic: e.IN_TOPIC, text: e.IN_TEXT, title: e.IN_TITLE,
                 voice: e.IN_VOICE, style: e.IN_STYLE, max_chars: Number(e.IN_MAX) || 0, burn_subtitles: e.IN_SUBS === "true", mode: e.IN_MODE || "fast",
-                languages: String(e.IN_LANGS || "").split(",").map((x) => x.trim()).filter((x) => /^[a-z]{2}$/.test(x)), lang: e.IN_LANG || "en", youtube: e.IN_YOUTUBE || "off", format: e.IN_FORMAT === "short" ? "short" : "film" }));'
+                languages: String(e.IN_LANGS || "").split(",").map((x) => x.trim()).filter((x) => /^[a-z]{2}$/.test(x)), lang: e.IN_LANG || "en", youtube: e.IN_YOUTUBE || "off", format: e.IN_FORMAT === "short" ? "short" : "film", approved: e.IN_APPROVED === "true" && !!e.IN_TEXT, ...own }));'
             echo req/manual.json > req/list.txt
           fi
           cat req/list.txt
@@ -172,6 +236,7 @@ jobs:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY || secrets.PIXABAY_KEY || secrets.PIXABAY || secrets.PIXABAY_TOKEN }}
           EUROPEANA_API_KEY: ${{ secrets.EUROPEANA_API_KEY }}
           SMITHSONIAN_API_KEY: ${{ secrets.SMITHSONIAN_API_KEY }}
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY || secrets.PEXELS_KEY }}
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
           COVERR_API_KEY: ${{ secrets.COVERR_API_KEY }}
@@ -181,7 +246,7 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
           # Which keys this run actually received (names only, never values)
-          for k in GEMINI_API_KEY GEMINI_FREE_KEY PIXABAY_API_KEY PEXELS_API_KEY UNSPLASH_ACCESS_KEY COVERR_API_KEY EUROPEANA_API_KEY SMITHSONIAN_API_KEY OPENROUTER_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
+          for k in GEMINI_API_KEY GEMINI_FREE_KEY PIXABAY_API_KEY PEXELS_API_KEY UNSPLASH_ACCESS_KEY COVERR_API_KEY EUROPEANA_API_KEY SMITHSONIAN_API_KEY OPENALEX_API_KEY OPENROUTER_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
             if [ -n "${!k}" ]; then echo "ключ $k: има"; else echo "ключ $k: НЯМА"; fi
           done
           [ -n "$PIXABAY_API_KEY" ] || echo "::warning::Няма PIXABAY_API_KEY — без Pixabay видеото има много по-малко модерни клипове."
@@ -198,6 +263,7 @@ jobs:
             // an approved script is made exactly as approved: never cut to the length (the cut took
             // the ritual finale — the question, the share and the next-topic vote)
             if (r.max_chars && !r.approved) a.push("--max-chars", String(r.max_chars));
+            if (r.max_minutes != null) a.push("--max-minutes", String(r.max_minutes));   // (15 when not given; 0: no limit)
             if (r.burn_subtitles) a.push("--burn-subtitles");
             if ((r.mode || "fast") === "fast") a.push("--fast");
             if (r.category) a.push("--category", r.category);
@@ -206,8 +272,12 @@ jobs:
             // the main language: English, except Bulgarian politics (and a request that says bg)
             const main = r.lang || (r.category === "politics-bg" ? "bg" : "en");
             a.push("--lang", main);
+            // the text already written in the main language: nothing is translated
+            if (r.text_main && main === "en") { fs.writeFileSync("req/main.txt", r.text_main); a.push("--main-text", "req/main.txt", ...(r.title_main ? ["--main-title", r.title_main] : [])); }
             // the sources of an approved script (found when it was written)
             if (Array.isArray(r.sources) && r.sources.length) { fs.writeFileSync("req/sources.json", JSON.stringify(r.sources)); a.push("--sources", "req/sources.json"); }
+            // the diagrams drawn for an approved script (diagrams.mjs); without them the model plans its own
+            if (r.visuals && main === "en") { fs.writeFileSync("req/visuals.json", JSON.stringify(r.visuals)); a.push("--visuals", "req/visuals.json"); }
             // the owner own clips and photos (links, or files uploaded from the app): scripts/video/media.mjs
             if (Array.isArray(r.media) && r.media.length) { fs.writeFileSync("req/media.json", JSON.stringify(r.media)); a.push("--media", "req/media.json"); }
             // an approved script is used exactly as approved (no second edit)
@@ -308,8 +378,9 @@ jobs:
             const main = r.lang || (r.category === "politics-bg" ? "bg" : "en");
             const asked = r._job ? [] : (r.languages || []);
             const AUTO = "ar bn nl fr de he iw hi id it ja ko ml pl pt pa ru es ta te uk".split(" ");
-            const l = r.format === "short" ? [] : main === "en" ? ["bg", ...asked.filter((x) => !AUTO.includes(x))] : (r.languages || []);
+            const l = r.format === "short" || r.no_dub ? [] : main === "en" ? ["bg", ...asked.filter((x) => !AUTO.includes(x))] : (r.languages || []);
             console.log(JSON.stringify([...new Set(l)].filter((x) => /^[a-z]{2}$/.test(x) && x !== main)))' "$(head -1 req/list.txt)")" >> "$GITHUB_OUTPUT"
+          grep -q '"no_dub":true' "$(head -1 req/list.txt)" && echo "later=true" >> "$GITHUB_OUTPUT" || true
           if [ "$st" = script ]; then node scripts/video/queue.mjs report "$(head -1 req/list.txt)" out/plan 0; fi
 
       - name: Machines for the render
@@ -368,7 +439,7 @@ jobs:
       - name: Render part ${{ matrix.k }}
         env:
           # the accent's words on the screen only in a film with no other language (a dub would show Bulgarian words)
-          BEAT_TEXT: ${{ needs.plan.outputs.langs == '[]' && 'on' || 'off' }}
+          BEAT_TEXT: ${{ needs.plan.outputs.langs == '[]' && needs.plan.outputs.later != 'true' && 'on' || 'off' }}
         run: node scripts/video/render.mjs shard out/plan ${{ matrix.k }} ${{ needs.plan.outputs.n }}
       - uses: actions/upload-artifact@v4
         with:
@@ -543,6 +614,14 @@ jobs:
           echo "**Цена: до ${total} \$**" >> "$GITHUB_STEP_SUMMARY"
           for f in out/plan/dubs/cost-*.txt; do [ -f "$f" ] && echo "- $(basename "$f" .txt | cut -d- -f2): $(cat "$f") \$" >> "$GITHUB_STEP_SUMMARY"; done; true
           echo '```' >> "$GITHUB_STEP_SUMMARY"; head -40 out/plan/description.txt >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+      # where the music plays: for the audience report a week or two later (YouTube → report <video> <this run>)
+      - uses: actions/upload-artifact@v4
+        if: steps.fin.outcome == 'success'
+        with:
+          name: sound
+          path: out/plan/sound.json
+          retention-days: 90
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: always()
         with:

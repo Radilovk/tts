@@ -30,8 +30,8 @@ const url = (f) => pathToFileURL(m(f)).href;
 // the pictures: two moving clips, a wide photo, an upright portrait (the exact thing: shown whole)
 ff('-f', 'lavfi', '-i', 'mandelbrot=s=1280x720:r=25', '-t', '14', '-pix_fmt', 'yuv420p', m('clip1.mp4'));
 ff('-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=25', '-vf', 'hue=h=90', '-t', '14', '-pix_fmt', 'yuv420p', m('clip2.mp4'));
-ff('-f', 'lavfi', '-i', 'gradients=s=1920x1080:c0=0x2a6f97:c1=0xf2c14e:x0=0:y0=0:x1=1920:y1=1080', '-frames:v', '1', m('wide.jpg'));
-ff('-f', 'lavfi', '-i', 'gradients=s=600x900:c0=0x553322:c1=0xddbb99:type=radial', '-vf', 'drawbox=x=200:y=180:w=200:h=260:color=0x332211:t=fill', '-frames:v', '1', m('portrait.jpg'));
+ff('-f', 'lavfi', '-i', 'gradients=seed=1:s=1920x1080:c0=0x2a6f97:c1=0xf2c14e:x0=0:y0=0:x1=1920:y1=1080', '-frames:v', '1', m('wide.jpg'));
+ff('-f', 'lavfi', '-i', 'gradients=seed=1:s=600x900:c0=0x553322:c1=0xddbb99:type=radial', '-vf', 'drawbox=x=200:y=180:w=200:h=260:color=0x332211:t=fill', '-frames:v', '1', m('portrait.jpg'));
 
 // the voice: 30 s (silence is enough: the test measures the picture)
 const sentences = [
@@ -124,6 +124,28 @@ if (existsSync(video)) {
     const v2 = join(O2, 'video.mp4');
     const l2 = (t) => Math.round(Number((spawnSync('ffmpeg', ['-hide_banner', '-ss', t.toFixed(2), '-i', v2, '-frames:v', '1', '-vf', 'signalstats,metadata=print', '-f', 'null', '-'], { encoding: 'utf8' }).stderr.match(/YAVG=([\d.]+)/) || [])[1]));
     expect(existsSync(v2) && l2(5) > 40 && l2(7) > 40, `две изгубени картини подред: без черно (${existsSync(v2) ? `${l2(5)}, ${l2(7)}` : 'няма видео'})`);
+}
+// A cut-out picture (a PNG with a transparent ground, black and torn pixels hidden under it) stands on white
+{
+    const O4 = join(OUT, 'alpha');
+    mkdirSync(O4, { recursive: true });
+    ff('-f', 'lavfi', '-i', 'color=black@0:s=1600x900,format=rgba,drawbox=x=600:y=300:w=400:h=300:color=red@1:t=fill:replace=1', '-frames:v', '1', join(O4, 'cut.png'));
+    writeFileSync(join(O4, 'plan.json'), JSON.stringify({ title: 'Изрязана', lang: 'bg', res: 720, crf: 26, total: 2, fit: false, package: null, sources: [], sentences: [], shots: [{ start: 0, end: 2, frames: 50, visual: 'a', dipIn: false, dipOut: false, label: null, assets: [{ kind: 'photo', url: pathToFileURL(join(O4, 'cut.png')).href, page: 'test:cut', source: 'test' }] }] }));
+    const px = spawnSync('ffmpeg', ['-v', 'error', '-ss', '1', '-i', await renderShard(O4, 0, 1), '-frames:v', '1', '-vf', 'crop=80:80:20:20,scale=1:1,format=gray', '-f', 'rawvideo', '-']).stdout[0];
+    expect(px > 200, `изрязана снимка: на бяло, не на черно (${px})`);
+}
+// The channel's intro (intro.mjs): between two shots, out of the last frame of the one and into the first of the other
+{
+    const O5 = join(OUT, 'ident');
+    mkdirSync(O5, { recursive: true });
+    const sh = [{ start: 0, end: 2, frames: 50, tease: true, assets: [A('clip2.mp4', 'video', { duration: 14 })] }, { start: 2, end: 11.2, frames: 230, ident: true, assets: [{ kind: 'ident', url: 'ident:', source: 'GoDeeper', ok: true, exact: true }] },
+        { start: 11.2, end: 13.2, frames: 50, assets: [A('wide.jpg', 'photo')] }];
+    writeFileSync(join(O5, 'plan.json'), JSON.stringify({ title: 'Интро', lang: 'bg', res: 720, crf: 26, total: 13.2, fit: false, package: null, sources: [], sentences: [], shots: sh.map((x) => ({ visual: 'a', dipIn: false, dipOut: false, label: null, ...x })) }));
+    const v = await renderShard(O5, 0, 1);
+    const g = (t) => spawnSync('ffmpeg', ['-v', 'error', '-ss', t.toFixed(2), '-i', v, '-frames:v', '1', '-vf', 'scale=64:36,format=gray', '-f', 'rawvideo', '-']).stdout, d = (a, b) => { const x = g(a), y = g(b); return x.reduce((q, _, i) => q + Math.abs(x[i] - y[i]), 0) / x.length; };
+    const n = Number(spawnSync('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', v], { encoding: 'utf8' }).stdout);
+    expect(n === 330, `интро: до кадър толкова дълго, колкото е в плана (${n})`);
+    expect(d(1.96, 2.04) < 6 && d(11.16, 11.24) < 6 && d(2.04, 6) > 15, `интро: излиза от кадъра преди него и влиза в следващия (${d(1.96, 2.04).toFixed(1)}, ${d(11.16, 11.24).toFixed(1)})`);
 }
 // No neighbour can take over (the one before ends in a pause for thought, the one after has no picture
 // either): the last resort is a still from the nearest shot, never a dark screen.

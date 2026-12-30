@@ -9,9 +9,9 @@ const DRAFT = 'rz_video_draft';
 const SEEN = 'rz_video_seen';           // ids of finished videos the owner was already told about
 // Length: the first N characters of the narration (0 = the whole text, or ~25 min from a topic)
 const LENGTHS = [
-    { n: 4000, label: 'Кратко', note: '~4 мин' },
-    { n: 10000, label: 'Средно', note: '~10 мин' },
-    { n: 0, label: 'Пълно', note: '~25 мин' },
+    { n: 4000, label: 'Кратко', note: '~5 мин' },
+    { n: 10000, label: 'Средно', note: '~13 мин' },
+    { n: 0, label: 'Пълно', note: '~15 мин' },
 ];
 const DEFAULT_DRAFT = { source: 'topic', topic: '', myth: '', text: '', title: '', maxChars: 4000, category: 'science', media: '', format: 'film' };
 // a Short: a vertical video of under a minute from its own script (one striking, sourced fact)
@@ -232,7 +232,7 @@ export function openVideo() {
             </div>
             <div class="group">
                 ${draft.format === 'short' ? '' : `<div class="group-title">Дължина</div>
-                <div class="seg" id="vdLen">${LENGTHS.map((l) => `<button data-n="${l.n}" class="${draft.maxChars === l.n ? 'on' : ''}">${l.label} · ${l.note}</button>`).join('')}</div>`}
+                <div class="seg" id="vdLen">${LENGTHS.map((l) => `<button data-n="${l.n}" class="${draft.maxChars === l.n ? 'on' : ''}">${l.label} · ${l.n === 0 && draft.source !== 'topic' ? 'целият текст' : l.note}</button>`).join('')}</div>`}
                 <p class="hint">Глас: ${ui.esc(ui.geminiLabel(st))} — <a href="#" id="vdSetup">смени</a></p>
             </div>
             ${mediaHtml()}

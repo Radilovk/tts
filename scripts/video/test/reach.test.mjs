@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { localize, describe, LOCALES, label } from '../locales.mjs';
 import { window, chunks, wrap } from '../shorts.mjs';
-import { matchShorts, retentionAt } from '../../youtube.mjs';
+import { matchShorts, retentionAt, soundRetention, withLine } from '../../youtube.mjs';
 
 test('the languages YouTube dubs English into are all there, with their Studio codes', () => {
     for (const c of ['de', 'es-US', 'fr', 'it', 'pt', 'nl', 'pl', 'ru', 'uk', 'id', 'ja', 'ko', 'hi', 'ar', 'iw', 'bn', 'pa', 'ta', 'te', 'ml']) assert.ok(LOCALES.includes(c), c);
@@ -93,4 +93,24 @@ test('the thumbnail shows the film\'s subject by the picture\'s own page, not th
     // no shot of the subject at 6 or more: the best shot of all stands in
     plan.shots[2].critic = plan.shots[3].critic = 5;
     assert.equal(bestShot(plan).start, 10);
+});
+
+test('the audience with music and with the voice alone', () => {
+    // a 600 s film that loses 2 points a minute, and 6 while the voice is alone (300–400 s)
+    const left = (t) => 0.7 - (0.02 * t + 0.04 * Math.min(100, Math.max(0, t - 300))) / 60;
+    const rows = Array.from({ length: 100 }, (_, i) => [(i + 1) / 100, left((i + 1) * 6)]);
+    const r = soundRetention(rows, 600, { music: [[0, 300], [400, 600]] });
+    assert.ok(Math.abs(r.withMusic.perMin - 0.02) < 0.002, String(r.withMusic.perMin));
+    assert.ok(Math.abs(r.voiceAlone.perMin - 0.06) < 0.002, String(r.voiceAlone.perMin));
+    assert.deepEqual([r.stops.map((x) => x.t), r.returns.map((x) => x.t)], [[300], [400]]);
+    assert.ok(r.stops[0].perMin > 2 * r.returns[0].perMin);
+    assert.equal(soundRetention([], 600, { music: [[0, 9]] }), null);
+});
+
+test('a line added to a live description: before the hashtags, once, the rest as it was', () => {
+    const t = 'Title #Shorts\n\nThe film: https://youtu.be/x\n\n#History #Shorts', line = 'Music: K';
+    const n = withLine(t, line);
+    assert.equal(n, 'Title #Shorts\n\nThe film: https://youtu.be/x\n\nMusic: K\n\n#History #Shorts');
+    assert.equal(withLine(n, line), n);
+    assert.equal(withLine('Only text', line), 'Only text\n\nMusic: K');
 });

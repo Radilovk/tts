@@ -1,0 +1,141 @@
+// The film's own diagrams (diagrams.mjs): only what the narrator really says, when it is said; free, no network.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { cueAt, numbersIn, isSaid, timed, sourceTag, proofsAt, placeDiagrams, placeProofs, settled, REST, locate, planVisuals, ICONS } from '../diagrams.mjs';
+import { estimate } from './diagrams-preview.mjs';
+import { placeBeats, noRepeat } from '../edit.mjs';
+
+const S = ['One quiet sentence to begin with.', 'In a group of ten patients, seven carried the gene.', 'Only one person in eight has it, they say.', 'The last thing is said here, slowly.', 'And then it ends.']
+    .map((text, i) => ({ text, start: 20 + i * 5, end: 25 + i * 5, pause: 0, paraStart: i === 0 }));
+
+test('a cue is found at the second its words are said', () => {
+    const c = cueAt(S, 'Seven carried');
+    assert.equal(c.i, 1);
+    assert.ok(c.t > 27 && c.t < 28.6, String(c.t));
+    assert.equal(cueAt(S, 'never said'), null);
+    assert.equal(cueAt([{ text: 'in the volunteers blood', start: 0, end: 2 }], "the volunteers' blood").i, 0);
+    assert.equal(cueAt([{ text: 'It’s late, now.', start: 0, end: 2 }], "it's late").i, 0);
+});
+
+test('numbers are read from words as from digits', () => {
+    const has = (t, ...n) => { const g = numbersIn(t); for (const x of n) assert.ok([...g].some((v) => Math.abs(v - x) < 1e-6), `${x} in "${t}": ${[...g]}`); };
+    has('went up by two thousand percent', 2000);
+    has('Ninety-nine point nine nine percent of it', 99.99);
+    has('from seven percent to twenty in only ten years', 7, 20, 10);
+    has('around thirty-eight million dollars', 38e6);
+    has('one person in eight', 1, 8);
+    has('eight hundred and fifty milligrams', 850);
+    has('In 1990, 2,000 people', 1990, 2000);
+    assert.ok(isSaid('$38 M', 'around thirty-eight million dollars') && isSaid('+2000 %', 'by two thousand percent'));
+    assert.ok(!isSaid('60 %', 'went up a little'));
+});
+
+test('a diagram that shows what is not said, or cannot be drawn, is refused with its reason', () => {
+    const share = { kind: 'share', from: 'In a group', to: 'Only one person', groups: [{ of: 10, lit: 7, cue: 'seven carried' }, { of: 8, lit: 1, cue: 'one person in eight' }] };
+    const r = timed(share, S);
+    assert.equal(r.error, undefined);
+    assert.equal(r.spec.t0, 25);
+    assert.ok(r.spec.groups[0].t < r.spec.groups[1].t);
+    assert.match(timed({ ...share, groups: [{ of: 10, lit: 6, cue: 'seven carried' }] }, S).error, /не се казва/);
+    assert.match(timed({ ...share, from: 'other words' }, S).error, /не се казват/);
+    assert.match(timed({ kind: 'flow', from: 'In a group', to: 'Only one person', stations: [{ icon: 'liver' }, { icon: 'no_such' }], events: [{ cue: 'seven', at: 0, does: 'tag' }] }, S).error, /няма картинка/);
+    assert.match(timed(share, S.map((x, i) => (i === 1 ? { ...x, pause: 2 } : x))).error, /пауза/);
+    assert.match(timed({ kind: 'map', from: 'In a group', to: 'Only one person', places: [{ name: 'Nowhere', cue: 'seven' }] }, S).error, /координати/);
+});
+
+test('round and round until something carries it out; the few things lit and put out as they are said', () => {
+    const S = [{ text: 'The gut sends it back again.', start: 0, end: 4 }, { text: 'Then the fiber catches it and takes it out.', start: 4, end: 9 }, { text: 'No fiber, no exit.', start: 9, end: 12 }];
+    const L = { kind: 'loop', from: 'The gut', to: 'takes it out', a: 'liver', b: 'intestine', back: 'back again', with: 'grains', grab: 'catches it' };
+    const l = timed(L, S);
+    assert.ok(l.spec.back > 0 && l.spec.grab > l.spec.back + 1);
+    assert.match(timed({ ...L, grab: 'eats it' }, S).error, /не се казва/);
+    const Q = { kind: 'set', from: 'The gut', to: 'no exit', items: [{ icon: 'liver', cue: 'The gut' }, { icon: 'grains', cue: 'the fiber', off: 'No fiber' }] };
+    const q = timed(Q, S);
+    assert.equal(q.spec.items[0].off, null);
+    assert.ok(q.spec.items[1].off > q.spec.items[1].t);
+    assert.ok(timed({ ...Q, items: Q.items.slice(1) }, S).error);
+});
+
+test('a diagram takes its time from the shots, keeps their footage as a stand-in, and the timeline stays whole', () => {
+    const shots = [[0, 6], [6, 12], [12, 19], [19, 24], [24, 31], [31, 36], [36, 45], [45, 60]].map(([start, end], i) => ({ start, end, scene: i, assets: [{ kind: 'video', page: `clip${i}`, score: 8 }, { kind: 'photo', page: `alt${i}`, score: 7 }], label: null }));
+    const r = timed({ kind: 'share', from: 'In a group', to: 'Only one person', groups: [{ of: 10, lit: 7, cue: 'seven carried' }] }, S);
+    assert.equal(placeDiagrams(shots, [r], S), 1);
+    const k = shots.findIndex((x) => x.assets[0].kind === 'diagram');
+    // (a second of the shot before was left: it joined the diagram)
+    assert.equal(shots[k].start, 24); assert.equal(shots[k].end, 36);
+    assert.equal(shots[k].assets[1].page, 'clip4');
+    shots.forEach((x, i) => { if (i) assert.ok(Math.abs(x.start - shots[i - 1].end) < 1e-9); });
+    noRepeat(shots);
+    assert.equal(shots[k].assets[0].kind, 'diagram');
+    assert.equal(placeDiagrams([{ start: 0, end: 60, assets: [{ kind: 'video', page: 'a' }] }], [{ ...r, start: 5, end: 12 }], S), 0, 'never in the opening');
+    // a pause at its end freezes the drawing itself
+    const S2 = S.map((x, i) => ({ ...x, ...(i === 2 ? { pause: 1.8, pauseStyle: 'accent' } : {}) }));
+    placeBeats(shots, S2);
+    assert.ok(shots.find((x) => x.assets[0].kind === 'diagram').beat);
+});
+
+test('a diagram is not cut off in its last movement: it goes on under the next sentence, never into a pause', () => {
+    const say = ['A first long sentence stands here.', 'Half of the apple is gone in sixty-five minutes.', 'But the smoothie took forty-one.', 'So it is juice with a better reputation.', 'And then something else is said.', 'And the end.'];
+    const mk = (pause) => say.map((text, i) => ({ text, start: 20 + i * 5, end: 25 + i * 5, pause: pause === i ? 1.5 : 0 }));
+    const own = { kind: 'scale', from: 'Half of the apple', to: 'forty-one', items: [{ value: 65, show: '65', cue: 'sixty-five' }, { value: 41, show: '41', cue: 'forty-one' }] };
+    const shots = () => [[0, 25], [25, 30], [30, 35], [35, 40], [40, 60]].map(([start, end], i) => ({ start, end, assets: [{ kind: 'photo', page: `p${i}` }] }));
+    const put = (p) => { const l = mk(p), r = timed(own, l), sh = shots(); assert.equal(r.error, undefined); assert.equal(placeDiagrams(sh, [r], l), 1); return [sh, sh.find((x) => x.assets[0].kind === 'diagram')]; };
+    const [sh, k] = put(-1), g = k.assets[0].diagram;
+    assert.ok(k.end > 35.5 && k.end < 40, String(k.end));
+    assert.ok(k.end + 1e-6 >= g.t0 + settled(g) + REST && Math.abs(g.d - (k.end - g.t0)) < 0.02);
+    sh.forEach((x, i) => { if (i) assert.ok(Math.abs(x.start - sh[i - 1].end) < 1e-9); });
+    assert.equal(put(2)[1].end, 35);        // its own sentence ends in a pause: the drawing finishes in the pause
+    assert.equal(put(3)[1].end, 35);        // the next one does: its picture is left whole
+});
+
+test('a repeated picture beside a diagram never stretches the diagram', () => {
+    const D = { kind: 'diagram', page: 'diagram:0' }, v = (page) => ({ kind: 'video', page });
+    const shots = [{ start: 0, end: 5, assets: [v('a')] }, { start: 5, end: 15, assets: [D, v('a')] }, { start: 15, end: 20, assets: [v('a')] }, { start: 20, end: 26, assets: [v('b')] }];
+    noRepeat(shots);
+    const d = shots.find((x) => x.assets[0].kind === 'diagram');
+    assert.deepEqual([d.start, d.end, d.assets.length], [5, 15, 2]);
+    shots.forEach((x, i) => { if (i) assert.equal(x.start, shots[i - 1].end); });
+});
+
+test('the source in the corner: its short name, while its fact is said, never two at once', () => {
+    assert.equal(sourceTag('Dietary pesticides (99.99% all natural) — Ames et al. (1990), PNAS'), 'Ames et al., PNAS, 1990');
+    assert.equal(sourceTag('A woman hospitalized with liver damage (2025), NBC News'), 'NBC News, 2025');
+    assert.equal(sourceTag('Scientific opinion on green tea — EFSA (2018)'), 'EFSA, 2018');
+    assert.equal(sourceTag('Liver — Wikipedia'), null);
+    const src = [{ title: 'X — Ames et al. (1990), PNAS' }, { title: 'Y (2025), NBC News' }];
+    const p = proofsAt([{ cue: 'seven carried', source: 1 }, { cue: 'one person in eight', source: 2 }, { cue: 'not said', source: 1 }], src, S);
+    assert.equal(p.length, 1);
+    const shots = [{ start: 0, end: 60, assets: [] }];
+    assert.equal(placeProofs(shots, p), 1);
+    assert.equal(shots[0].proof.text, 'Ames et al., PNAS, 1990');
+});
+
+test('map places get their coordinates from Wikipedia, never from the model; no answer leaves the map out', async () => {
+    const d = [{ kind: 'map', places: [{ name: 'Qidong', wiki: 'Qidong, Jiangsu' }] }];
+    await locate(d, { fetcher: async () => ({ json: async () => ({ query: { redirects: [{ from: 'Qidong, Jiangsu', to: 'Qidong' }], pages: { 1: { title: 'Qidong', coordinates: [{ lat: 31.8, lon: 121.7 }] } } } }) }) });
+    assert.equal(d[0].places[0].lat, 31.8);
+    const e = [{ kind: 'map', places: [{ name: 'A', wiki: 'A' }] }];
+    await locate(e, { fetcher: async () => { throw new Error('down'); } });
+    assert.equal(e[0].places[0].lat, undefined);
+});
+
+test('the planner that fails leaves a film without diagrams, not without a film', async () => {
+    const r = await planVisuals({ sentences: S, title: 't', ask: async () => { throw new Error('no'); }, log: () => {} });
+    assert.deepEqual(r, { diagrams: [], proofs: [] });
+});
+
+test('every approved script\'s own diagrams hold: each word said, each number said, each source clear', () => {
+    const dir = new URL('../../../video/scripts/', import.meta.url), read = (f) => readFileSync(new URL(f, dir), 'utf8');
+    for (const f of readdirSync(dir).filter((x) => /\.json$/.test(x) && !/\.(sources|visuals)\.json$/.test(x))) {
+        const j = JSON.parse(read(f));
+        if (!j.visuals) continue;
+        const V = JSON.parse(read(j.visuals)), list = estimate(read(j.text_en)), sources = JSON.parse(read(j.sources));
+        for (const d of V.diagrams) {
+            for (const p of d.places || []) if (p.wiki) { p.lat = 1; p.lon = 1; }
+            assert.equal(timed(d, list).error, undefined, `${f}: ${d.kind} "${d.from}"`);
+        }
+        for (const p of V.proofs) { assert.ok(cueAt(list, p.cue), `${f}: "${p.cue}"`); assert.ok(sourceTag(sources[p.source - 1].title), String(p.source)); }
+    }
+    assert.ok(ICONS.has('liver'));
+});

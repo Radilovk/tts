@@ -72,6 +72,20 @@ const log = (m) => console.log(m);
 const FONT = ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', '/usr/share/fonts/TTF/DejaVuSans.ttf'].find((f) => existsSync(f));
 const FONT_B = ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/TTF/DejaVuSans-Bold.ttf'].find((f) => existsSync(f)) || FONT;
 let labelN = 0;
+// the name of the source, small in the corner, while its fact is said (diagrams.mjs): 5 s at most. Not in an upright
+// Short: its subtitles stand there.
+export function proofFilter(proof, start, d) {
+    if (!proof?.text || !FONT || W < H) return '';
+    const t0 = Math.max(0.3, proof.at - start), t1 = Math.min(d - 0.2, t0 + 5);
+    if (t1 - t0 < 1.4) return '';
+    const dir = join(tmpdir(), `labels-${process.pid}`);
+    mkdirSync(dir, { recursive: true });
+    const f = join(dir, `${labelN++}-proof.txt`);
+    writeFileSync(f, String(proof.text));
+    const esc = (p) => p.replace(/[\\:',;\[\]]/g, '\\$&'), fs = Math.round(H * 0.026);
+    const a = `0.88*if(lt(t,${t0.toFixed(2)}),0,if(lt(t,${(t0 + 0.5).toFixed(2)}),(t-${t0.toFixed(2)})/0.5,if(lt(t,${(t1 - 0.5).toFixed(2)}),1,if(lt(t,${t1.toFixed(2)}),(${t1.toFixed(2)}-t)/0.5,0))))`;
+    return `,drawtext=fontfile=${esc(FONT)}:textfile=${esc(f)}:expansion=none:fontsize=${fs}:x=w-text_w-${Math.round(W * 0.035)}:y=${Math.round(H * 0.925)}:fontcolor=white:alpha='${a}':box=1:boxcolor=black@0.38:boxborderw=${Math.round(fs * 0.5)}:enable='between(t,${t0.toFixed(2)},${t1.toFixed(2)})'`;
+}
 export function labelFilter(label, d, card = false) {
     if (!label?.name || !FONT) return '';
     const t0 = card ? 0.3 : 0.5, t1 = card ? d - 0.2 : Math.min(d - 0.3, 6);
@@ -212,14 +226,23 @@ async function download(a, file, need) {
         return false;
     } finally { done(); }
 }
+// The window of a long film its shot is cut from: { at, len }. An Internet Archive thumbnail names its second
+// (…_000328.jpg) but not exactly (that frame stood at 302: the film showed soldiers where the model had seen farmers),
+// so the window is wide around it and thumbStart (below) finds the very moment the model looked at.
+export function windowOf(a, need) {
+    const m = String(a.thumb || '').match(/archive\.org\/.*_(\d{6})\.jpg$/);
+    const len = Math.min(a.duration, m && need <= 13 ? 70 : Math.min(120, need > 13 ? need * 2.5 : need) + 4);
+    const at = m ? Number(m[1]) - (need > 13 ? len * 0.3 : 40) : a.duration * (need > 13 ? 0.35 : 0.45);
+    return { at: Math.max(0, Math.min(at, a.duration - len)), len };
+}
 async function downloadOnce(a, file, need) {
     // a local file (the render test, scripts/video/test/render-smoke.mjs)
     if (a.url.startsWith('file://')) { copyFileSync(fileURLToPath(a.url), file); if (a.kind === 'video' && !a.duration) a.duration = probeDuration(file); return true; }
     if (a.kind === 'video' && !a.duration) a.duration = Math.round(probeDuration(a.url)) || 0;
     if (a.kind === 'video' && a.duration > 120) {
         // a long shot takes a wider window, so it can be cut from several moments of the film
-        const win = Math.min(120, need > 13 ? need * 2.5 : need) + 4;
-        await ff(['-user_agent', UA, '-ss', (a.duration * (need > 13 ? 0.35 : 0.45)).toFixed(1), '-i', a.url, '-t', win.toFixed(1), '-an',
+        const w = windowOf(a, need);
+        await ff(['-user_agent', UA, '-ss', w.at.toFixed(1), '-i', a.url, '-t', w.len.toFixed(1), '-an',
             '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '18', '-f', 'mp4', file]);
         return statSync(file).size > 10000;
     }
@@ -309,15 +332,38 @@ async function renderCard(shot, out, a = {}) {
         '-vf', `vignette=PI/4,setsar=1${labelFilter(shot.label || a.label, shot.beat ? shot.beat.at : d, true)}${fades}${beatFilter(shot.beat, d)},${NORM}`, ...ENC, out]);
 }
 
+// The film's own diagram (diagrams.mjs): the times in it are the film's, so it starts where the shot starts
+async function renderDrawn(shot, out, a) {
+    const { renderDiagram } = await import('./diagram-render.mjs'), { settled } = await import('./diagrams.mjs');
+    const skip = (shot.start || 0) - a.diagram.t0;
+    const d = shot.frames / FPS, beat = shot.beat && shot.beat.at > 0 && shot.beat.at < d - 0.3 ? shot.beat : null;
+    const end = shot.endFade && !beat ? Math.min(shot.endFade, d) : 0, fo = FO(shot) && !beat ? foOf(FO(shot), d) : null, fi = FI(shot);
+    const fades = `${shot.lead ? `,fade=t=in:st=0:d=${shot.lead.toFixed(3)}` : fi ? `,fade=t=in:st=0:d=${finOf(fi)}` : ''}${end ? `,fade=t=out:st=${(d - end).toFixed(3)}:d=${end.toFixed(3)}` : fo ? `,fade=t=out:st=${fo.st.toFixed(3)}:d=${fo.d}` : ''}`;
+    // (a pause for thought: the drawing stops on the last word, like any picture, but never in the middle of a movement)
+    await renderDiagram({ ...a.diagram, skip, ...(beat ? { stopAt: Math.min(d, Math.max(beat.at, settled(a.diagram) - skip)) } : {}) }, out,
+        { frames: shot.frames, fps: FPS, w: W, h: H, enc: ENC, vf: `setsar=1${proofFilter(shot.proof, shot.start || 0, d)}${fades}${beatFilter(beat, d)},${NORM}` });
+}
+
+// A clip in which nothing moves (a sleeper, a static set, archive stills filmed): the share of the part
+// used that ffmpeg finds frozen. The viewer sees a frozen film (28.12.2026: 14 such stretches in one),
+// so such a clip gets a photo's slow push instead of standing still.
+export function stillShare(file, start, len) {
+    const r = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-ss', start.toFixed(3), '-t', len.toFixed(3), '-i', file, '-an', '-vf', 'fps=12,scale=320:-2,freezedetect=n=0.002:d=0.8', '-f', 'null', '-'], { encoding: 'utf8', timeout: 60000 });
+    const t = String(r.stderr || ''), nums = (k) => [...t.matchAll(new RegExp(`freeze_${k}: ([\\d.]+)`, 'g'))].map((m) => Number(m[1]));
+    const s = nums('start'), e = nums('end');
+    return s.reduce((a, x, i) => a + ((e[i] ?? len) - x), 0) / Math.max(0.1, len);
+}
+
 // One shot → an MP4 of exactly `frames` frames (the timeline is in frames, so nothing drifts)
 // at: a start time forced by the caller (a stand-in shot takes a part of the clip not yet shown)
 // fx: { beat, lead, end } — the pause for thought at the end of this shot (beatFilter), the seconds
 // this shot rises out of black before the voice comes back after one, and (the film's last shot) the
 // seconds it slowly fades to black after the last word
 async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null, label = null, fx = {}) {
-    const d = frames / FPS;
+    if (fx.tease) return renderTease(shot, file, out, frames, at, fx);
+    const d = frames / FPS, proof = fx.proof ? proofFilter(fx.proof, fx.start || 0, d) : '';
     const beat = fx.beat && fx.beat.at > 0 && fx.beat.at < d - 0.3 ? fx.beat : null;
-    const lab = labelFilter(label, beat ? beat.at : d);
+    const lab = labelFilter(label, beat ? beat.at : d) + proof;
     const end = fx.end && !beat ? Math.min(fx.end, d) : 0;
     const fo = fadeOut && !beat ? foOf(fadeOut, d) : null;
     const fades = `${fx.lead ? `,fade=t=in:st=0:d=${fx.lead.toFixed(3)}` : fadeIn ? `,fade=t=in:st=0:d=${finOf(fadeIn)}` : ''}${end ? `,fade=t=out:st=${(d - end).toFixed(3)}:d=${end.toFixed(3)}` : fo ? `,fade=t=out:st=${fo.st.toFixed(3)}:d=${fo.d}` : ''}${beatFilter(beat, d)}`;
@@ -326,7 +372,7 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null
         // A long shot (a scene with no second clip) is cut from several moments of the same
         // footage, ~8 s each — a sequence, not one take held for half a minute
         const head = Math.min(1.5, D * 0.1), avail = D - head - Math.min(4, D * 0.15);
-        const k = at == null && !beat && d > 13 && avail >= d ? Math.min(5, Math.ceil(d / 8)) : 1;
+        const k = at == null && !beat && d > 10.5 && avail >= d ? Math.min(5, Math.ceil(d / 8)) : 1;
         if (k > 1) {
             const parts = [];
             let done = 0;
@@ -336,7 +382,7 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null
                 const len = f / FPS, slot = avail / k;
                 const st = head + j * slot + Math.max(0, (slot - len) / 2);
                 const sub = `${out}.p${j}.mp4`;
-                const fi = (j === 0 && (fadeIn || fx.lead) ? `,fade=t=in:st=0:d=${(fx.lead || finOf(fadeIn)).toFixed(3)}` : '') + (j === 0 ? labelFilter(label, len) : '');
+                const fi = (j === 0 && (fadeIn || fx.lead) ? `,fade=t=in:st=0:d=${(fx.lead || finOf(fadeIn)).toFixed(3)}` : '') + (j === 0 ? labelFilter(label, len) + (fx.proof ? proofFilter(fx.proof, fx.start || 0, len) : '') : '');
                 const fod = fadeOut ? Math.min(len - 0.1, foOf(fadeOut, d).d) : 0;
                 const fo = j === k - 1 && fadeOut ? `,fade=t=out:st=${(len - fod).toFixed(3)}:d=${fod.toFixed(3)}` : '';
                 await ff(['-ss', st.toFixed(3), '-t', (len + 0.5).toFixed(3), '-i', file, '-an',
@@ -355,8 +401,16 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null
         // input-side -t: the clip's tail (outro, logo) is never read; the last good frame is held —
         // which is also the freeze of a pause for thought (the clip is read only up to the last word)
         const read = beat ? Math.min(len, beat.at / slow) : len;
+        // (still, or shorter than its shot — the last frame would be held: a slow push, which comes to rest at a pause)
+        const until = beat ? beat.at : d;
+        const push = stillShare(file, start, read) > 0.35 || read * slow < until - 0.6;
+        const N = Math.max(1, Math.round(until * FPS));
+        const hold = `tpad=stop_mode=clone:stop_duration=${(d + 1).toFixed(3)}`;
+        const size = push
+            ? `scale=${W * 2}:${H * 2}:force_original_aspect_ratio=increase,crop=${W * 2}:${H * 2},fps=${FPS},${hold},zoompan=z='1+${Math.min(0.16, 0.06 + 0.012 * d).toFixed(3)}*min(on,${N})/${N}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${W}x${H}:fps=${FPS}`
+            : `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS}`;
         await ff(['-ss', start.toFixed(3), '-t', read.toFixed(3), '-i', file, '-an',
-            '-vf', `${bars}${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ''}scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=${FPS},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=${(d + 1).toFixed(3)}${lab}${fades},${NORM}`,
+            '-vf', `${bars}${slow > 1 ? `setpts=${slow.toFixed(3)}*PTS,` : ''}${size},setsar=1,${GRADE},tpad=stop_mode=clone:stop_duration=${(d + 1).toFixed(3)}${lab}${fades},${NORM}`,
             '-frames:v', String(frames), ...ENC, out]);
     } else {
         // photos move (Ken Burns): 10–20 % over the shot, eased; drawn from a 2× canvas so the
@@ -373,13 +427,38 @@ async function renderShot(shot, file, out, frames, i, fadeIn, fadeOut, at = null
         // (shown whole when its shape is far from the frame's: upright in a wide film, wide in a Short)
         const fit = shot.exact && w0 && h0 && (W > H ? w0 / h0 < 1.6 : w0 / h0 > 0.75);
         const W2 = W * 2, H2 = H * 2;
-        const base = fit
+        // (a cut-out picture stands on white, as its thumbnail did: its hidden pixels are black and torn)
+        const white = hasAlpha(file) ? 'format=rgba,split[o][w];[w]lutrgb=r=255:g=255:b=255:a=255[w1];[w1][o]overlay,format=rgb24,' : '';
+        const base = white + (fit
             ? `split[a][b];[a]scale=${W2}:${H2}:force_original_aspect_ratio=increase,crop=${W2}:${H2},boxblur=40:3,eq=brightness=-0.18:saturation=0.7[bg];[b]scale=${W2}:${Math.round(H2 * 0.92)}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2`
-            : `scale=${W2}:${H2}:force_original_aspect_ratio=increase,crop=${W2}:${H2}`;
+            : `scale=${W2}:${H2}:force_original_aspect_ratio=increase,crop=${W2}:${H2}`);
         await ff(['-loop', '1', '-i', file, '-frames:v', String(frames),
             '-filter_complex', `${base},zoompan=z='${z}':x='${x}':y='${y}':d=${frames}:s=${W}x${H}:fps=${FPS},setsar=1,${GRADE}${lab}${fades},${NORM}`,
             ...ENC, out]);
     }
+}
+
+// A teaser's shot (teaser.mjs): darker and harder than the film, always pushing in; on the striking word the picture
+// jumps closer in a short flash; at the teaser's end it freezes and dims, but stays on the screen
+export function teaseFilter(d, { beat = null, strike = null } = {}) {
+    const stop = beat ? beat.at : d, k = strike == null ? null : Math.round(strike * FPS), N = Math.max(1, Math.round(stop * FPS));
+    const z = `1.03+0.0019*min(on,${N})${k == null ? '' : `+gte(on,${k})*(0.02+0.16*exp(-max(0,on-${k})/3.3))`}`;
+    const flash = k == null ? '' : `,eq=brightness='0.34*gte(t,${(k / FPS - 0.01).toFixed(3)})*exp(-max(0,t-${(k / FPS).toFixed(3)})/0.055)':eval=frame`;
+    const e = beat ? `clip((t-${stop.toFixed(3)})/${Math.max(0.5, d - stop).toFixed(3)},0,1)` : '';
+    return `zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${W}x${H}:fps=${FPS},setsar=1,eq=contrast=1.18:saturation=0.86:brightness=-0.03,vignette=PI/4.6${flash}`
+        + (beat ? `,eq=brightness='-0.12*${e}':saturation='1-0.7*${e}':eval=frame` : '');
+}
+async function renderTease(a, file, out, frames, at, fx) {
+    const d = frames / FPS, beat = fx.beat && fx.beat.at > 0 && fx.beat.at < d - 0.3 ? fx.beat : null, need = beat ? beat.at : d;
+    const size = `scale=${W * 2}:${H * 2}:force_original_aspect_ratio=increase,crop=${W * 2}:${H * 2},fps=${FPS},tpad=stop_mode=clone:stop_duration=${(d + 1).toFixed(3)},${teaseFilter(d, { beat, strike: fx.strike ?? null })},${NORM}`;
+    if (a.kind !== 'video') return ff(['-loop', '1', '-framerate', String(FPS), '-t', (d + 0.5).toFixed(3), '-i', file, '-vf', size, '-frames:v', String(frames), ...ENC, out]);
+    const D = probeDuration(file) || a.duration || need, start = Math.max(0, Math.min(at ?? (D - need) / 2, D - need - 0.1));
+    await ff(['-ss', start.toFixed(3), '-t', need.toFixed(3), '-i', file, '-an', '-vf', `${detectCrop(file, start)}${size}`, '-frames:v', String(frames), ...ENC, out]);
+}
+
+function hasAlpha(file) {
+    const r = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=pix_fmt', '-of', 'csv=p=0', file], { encoding: 'utf8' });
+    return /rgba|bgra|argb|abgr|ya8|ya16|yuva|gbrap|pal8/.test(r.stdout || '');
 }
 
 // The shots of part k of n: contiguous, about the same number of frames each
@@ -416,43 +495,62 @@ export async function renderShard(dir, k, n) {
     const files = new Array(shots.length);
     // downloads and renders: several at once (network and CPU overlap)
     let done = 0, moved = 0;
-    await pool(shots, Math.max(3, Math.min(8, cpus().length * 2)), async (shot, j) => {
+    // one picture tried for one shot: downloaded, checked, rendered → done
+    const tryAsset = async (shot, j, a, m) => {
         const out = join(work, `s-${String(shot.index).padStart(4, '0')}.mp4`);
-        for (const [m, a] of (shot.assets || []).entries()) {
-            const f = join(work, `a-${shot.index}-${m}${a.kind === 'video' ? '.vid' : '.img'}`);
-            // a name card: the person's name on a dark ground (no free picture of them exists, and
-            // a stranger must never stand in for them)
-            if (a.kind === 'card') {
-                try { await renderCard(shot, out, a); files[j] = out; shot.used = a; shot.usedFile = null; break; } catch (e) { log(`  кадър ${shot.index + 1}: ${e.message}`); continue; }
-            }
-            try {
-                if (!(await download(a, f, shot.frames / FPS))) continue;
-                let at = null;
-                if (a.kind === 'video') {
-                    const D = probeDuration(f);
-                    if (!D) continue;
-                    // (the part that looks like the approved thumbnail, else the middle)
-                    const d = shot.frames / FPS;
-                    at = await matchStart(f, a, d, D).catch(() => null);
-                    const seg = at != null ? { start: at, len: Math.min(d, D - at) } : segment(D, d);
-                    if (await junk(f, seg, shot.visual || '')) { log(`  отхвърлен (лого/надпис): ${a.page}`); continue; }
-                    shot.shown = seg;
-                    if (at != null) moved++;
-                // (text in a photo is refused — unless the Eye scored it strong for its own line: a food label
-                // for "the calories on the label" IS the picture; refusing it held the shot before for 5 s)
-                } else if (!a.exact && (a.score ?? 0) < 7 && hasText(f)) { log(`  отхвърлена снимка (надписи): ${a.page}`); continue; }
-                // (the words name what the planned picture shows: a stand-in picture gets none)
-                await renderShot(a, f, out, shot.frames, shot.index, FI(shot), FO(shot), at, a.exact ? shot.label : null, { beat: shot.beat, lead: shot.lead, end: shot.endFade });
-                files[j] = out;
-                shot.used = a;
-                shot.usedFile = f;
-                break;
-            } catch (e) { log(`  кадър ${shot.index + 1}: ${e.message}`); }
+        // (the channel's intro is drawn last, from the finished shots around it)
+        if (a.kind === 'ident') { files[j] = out; shot.used = a; shot.usedFile = null; return true; }
+        const f = join(work, `a-${shot.index}-${m}${a.kind === 'video' ? '.vid' : '.img'}`);
+        // a name card: the person's name on a dark ground (no free picture of them exists, and
+        // a stranger must never stand in for them)
+        if (a.kind === 'card') {
+            try { await renderCard(shot, out, a); files[j] = out; shot.used = a; shot.usedFile = null; return true; } catch (e) { log(`  кадър ${shot.index + 1}: ${e.message}`); return false; }
         }
+        if (a.kind === 'diagram') {
+            try { await renderDrawn(shot, out, a); files[j] = out; shot.used = a; shot.usedFile = null; return true; } catch (e) { log(`  кадър ${shot.index + 1}: схемата не стана (${e.message}) — кадър вместо нея`); return false; }
+        }
+        try {
+            if (!(await download(a, f, shot.frames / FPS))) return false;
+            let at = null;
+            if (a.kind === 'video') {
+                const D = probeDuration(f);
+                if (!D) return false;
+                // (the part that looks like the approved thumbnail, else the middle)
+                const d = shot.frames / FPS;
+                at = a.from != null ? Math.max(0, Math.min(a.from, D - d - 0.1)) : await matchStart(f, a, d, D).catch(() => null);
+                const seg = at != null ? { start: at, len: Math.min(d, D - at) } : segment(D, d);
+                if (!a.mine && await junk(f, seg, shot.visual || '')) { log(`  отхвърлен (лого/надпис): ${a.page}`); return false; }
+                shot.shown = seg;
+                if (at != null) moved++;
+            // (text in a photo is refused — unless the Eye, which gives 0 to any text, approved it for its own line: cells under a
+            // microscope and an old petrol pump were refused as "captions", and the picture before each stood twice; a food label
+            // for "the calories on the label" IS the picture; refusing it held the shot before for 5 s)
+            } else if (!a.exact && (a.score ?? 0) < 6 && hasText(f)) { log(`  отхвърлена снимка (надписи): ${a.page}`); return false; }
+            // (the words name what the planned picture shows: a stand-in picture gets none)
+            await renderShot(a, f, out, shot.frames, shot.index, FI(shot), FO(shot), at, a.exact ? shot.label : null, { beat: shot.beat, lead: shot.lead, end: shot.endFade, tease: shot.tease, strike: shot.strike, proof: shot.proof, start: shot.start });
+            files[j] = out;
+            shot.used = a;
+            shot.usedFile = f;
+            return true;
+        } catch (e) { log(`  кадър ${shot.index + 1}: ${e.message}`); }
+        return false;
+    };
+    await pool(shots, Math.max(3, Math.min(8, cpus().length * 2)), async (shot, j) => {
+        for (const [m, a] of (shot.assets || []).entries()) if (await tryAsset(shot, j, a, m)) break;
         process.stdout.write(`\rЧаст ${k + 1}/${n}: ${++done} от ${shots.length} кадъра   `);
     });
     process.stdout.write('\n');
     if (moved) log(`  клипове, взети от мястото, което прилича на одобрената снимка: ${moved}`);
+    // A shot whose every asset failed takes a stand-in nobody used from the shots around it (±3: the Eye approved it for a
+    // line close by). (Most shots have no stand-in of their own; four such shots of one film showed the picture before twice.)
+    for (let j = 0; j < shots.length; j++) {
+        if (files[j]) continue;
+        const near = [-1, 1, -2, 2, -3, 3].map((d) => shots[j + d]).filter((s) => s?.used && s.used.kind !== 'card' && !s.tease);
+        for (const s of near) for (const a of s.assets.slice(1)) {
+            if (files[j] || a.kind === 'card' || a.kind === 'diagram' || a.exact || plan.shots.some((q) => (q.assets || [])[0]?.url === a.url) || shots.some((q) => q.used?.url === a.url)) continue;
+            if (await tryAsset(shots[j], j, a, `n${shots.indexOf(s)}`)) log(`  кадър ${shots[j].index + 1}: взема резервна картина от съседен кадър`);
+        }
+    }
     // A shot whose every asset failed. First: an unshown part of a neighbouring CLIP (another moment
     // of the same footage). Otherwise its time goes to a neighbour, rendered again that much longer —
     // the same photo twice in a row looked like a mistake (the render test caught it), and a black
@@ -461,7 +559,8 @@ export async function renderShard(dir, k, n) {
     const again = async (x, frames, extra = {}) => {
         const sx = { ...shots[x], ...extra, frames };
         if (sx.used.kind === 'card') await renderCard(sx, files[x], sx.used);
-        else await renderShot(sx.used, sx.usedFile, files[x], frames, sx.index, FI(sx), FO(sx), null, sx.used.exact ? sx.label : null, { beat: sx.beat, lead: sx.lead, end: sx.endFade });
+        else if (sx.used.kind === 'diagram') await renderDrawn(sx, files[x], sx.used);
+        else await renderShot(sx.used, sx.usedFile, files[x], frames, sx.index, FI(sx), FO(sx), null, sx.used.exact ? sx.label : null, { beat: sx.beat, lead: sx.lead, end: sx.endFade, tease: sx.tease, strike: sx.strike, proof: sx.proof, start: sx.start });
     };
     for (let j = 0; j < shots.length; j++) {
         if (files[j]) continue;
@@ -477,7 +576,7 @@ export async function renderShard(dir, k, n) {
             const at = D - (shown.start + shown.len) - 0.5 >= d ? shown.start + shown.len + 0.5 : shown.start - 0.5 >= d ? shown.start - 0.5 - d : null;
             if (at == null) continue;
             try {
-                await renderShot(shots[x].used, shots[x].usedFile, out, sh.frames, sh.index + 3, FI(sh), FO(sh), at, null, { beat: sh.beat, lead: sh.lead, end: sh.endFade });
+                await renderShot(shots[x].used, shots[x].usedFile, out, sh.frames, sh.index + 3, FI(sh), FO(sh), at, null, { beat: sh.beat, lead: sh.lead, end: sh.endFade, tease: sh.tease, strike: sh.strike });
                 // (its file too: a shot after it may have to run on from it — without the file that
                 // failed and left 7.8 s of black)
                 files[j] = out; sh.used = shots[x].used; sh.usedFile = shots[x].usedFile; sh.shown = { start: at, len: d };
@@ -486,12 +585,12 @@ export async function renderShard(dir, k, n) {
         if (files[j]) continue;
         const prev = j - 1, next = j + 1;
         try {
-            if (prev >= 0 && files[prev] && files[prev] !== 'merged' && shots[prev].used && (shots[prev].usedFile || shots[prev].used.kind === 'card') && !shots[prev].beat && !sh.lead) {
+            if (prev >= 0 && files[prev] && files[prev] !== 'merged' && shots[prev].used && (shots[prev].usedFile || /^(card|diagram)$/.test(shots[prev].used.kind)) && !shots[prev].beat && !sh.lead) {
                 await again(prev, shots[prev].frames + sh.frames, { beat: sh.beat ? { ...sh.beat, at: sh.beat.at + shots[prev].frames / FPS } : undefined, dipOut: sh.dipOut, fadeOut: sh.fadeOut, fadeOutAt: sh.fadeOutAt != null ? sh.fadeOutAt + shots[prev].frames / FPS : undefined, endFade: sh.endFade });
                 shots[prev].frames += sh.frames; files[j] = 'merged'; log(`  кадър ${sh.index + 1}: предишният продължава`); continue;
             }
-            if (next < shots.length && files[next] && files[next] !== 'merged' && shots[next].used && (shots[next].usedFile || shots[next].used.kind === 'card') && !sh.beat) {
-                await again(next, shots[next].frames + sh.frames, { lead: sh.lead, dipIn: sh.dipIn, fadeIn: sh.fadeIn, beat: shots[next].beat ? { ...shots[next].beat, at: shots[next].beat.at + d } : undefined, label: null });
+            if (next < shots.length && files[next] && files[next] !== 'merged' && shots[next].used && (shots[next].usedFile || /^(card|diagram)$/.test(shots[next].used.kind)) && !sh.beat) {
+                await again(next, shots[next].frames + sh.frames, { start: sh.start, lead: sh.lead, dipIn: sh.dipIn, fadeIn: sh.fadeIn, beat: shots[next].beat ? { ...shots[next].beat, at: shots[next].beat.at + d } : undefined, label: null });
                 shots[next].frames += sh.frames; files[j] = 'merged'; log(`  кадър ${sh.index + 1}: следващият започва по-рано`); continue;
             }
         } catch (e) { log(`  кадър ${sh.index + 1}: ${e.message}`); }
@@ -504,12 +603,22 @@ export async function renderShard(dir, k, n) {
             const img = join(work, `still-${sh.index}.jpg`);
             try {
                 await ff(['-ss', ((shots[x].frames / FPS) * 0.6).toFixed(2), '-i', files[x], '-frames:v', '1', '-q:v', '2', img]);
-                await renderShot({ kind: 'photo', exact: false }, img, out, sh.frames, sh.index + 5, FI(sh), FO(sh), null, null, { beat: sh.beat, lead: sh.lead, end: sh.endFade });
+                await renderShot({ kind: 'photo', exact: false }, img, out, sh.frames, sh.index + 5, FI(sh), FO(sh), null, null, { beat: sh.beat, lead: sh.lead, end: sh.endFade, tease: sh.tease, strike: sh.strike });
                 still = true; log(`  кадър ${sh.index + 1}: без картина — спокоен кадър от съседния (${shots[x].index + 1})`);
             } catch (e) { log(`  кадър ${sh.index + 1}: ${e.message}`); }
         }
         if (!still) await ff(['-f', 'lavfi', '-i', `color=c=0x14171c:s=${W}x${H}:r=${FPS}`, '-frames:v', String(sh.frames), '-vf', `vignette=PI/4${sh.lead ? `,fade=t=in:st=0:d=${sh.lead}` : ''}${sh.endFade ? `,fade=t=out:st=${Math.max(0, d - sh.endFade).toFixed(3)}:d=${sh.endFade}` : ''},${NORM}`, ...ENC, out]);
         files[j] = out;
+    }
+    // the channel's intro (intro.mjs), out of the last frame before it and into the first after it
+    for (const [j, sh] of shots.entries()) {
+        if (!sh.ident) continue;
+        const { renderIdent } = await import('./intro.mjs');
+        const p = files.slice(0, j).findLast((f) => f !== 'merged'), q = files.slice(j + 1).find((f) => f !== 'merged'), a = join(work, 'ident-a.jpg'), b = join(work, 'ident-b.jpg');
+        const black = (f) => ff(['-f', 'lavfi', '-i', `color=black:s=${W}x${H}`, '-frames:v', '1', f]);
+        await (p ? ff(['-sseof', '-0.3', '-i', p, '-update', '1', '-q:v', '1', a]) : black(a));
+        await (q ? ff(['-i', q, '-frames:v', '1', '-q:v', '1', b]) : black(b));
+        await renderIdent(a, b, files[j], { w: W, h: H, enc: ENC, vf: NORM, log });
     }
     files.splice(0, files.length, ...files.filter((f) => f !== 'merged'));
     const list = join(work, 'list.txt');
@@ -536,21 +645,23 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     if (plan.sound !== false) {
         const { mixSound, creditOf } = await import('./sound.mjs');
         const mixed = join(dir, 'mix.m4a');
-        music = await mixSound(dir, plan, audio, mixed, { log });
+        music = await mixSound(dir, plan, audio, mixed, { log, map: join(dir, 'sound.json') });
         if (music) {
             audio = mixed;
             plan.musicCredit = creditOf(music);
+            // (its voice alone stays beside it, voice-<lang>.m4a: a Short's dub gets music of its own, shorts.mjs)
             // a dubbed track gets the same beds and sounds (on YouTube it replaces the whole audio)
             const dd = join(dir, 'dubs');
             for (const f of existsSync(dd) ? readdirSync(dd).filter((x) => /^audio-[a-z]{2}\.m4a$/.test(x)) : []) {
                 const tmp = join(dd, `mixed-${f}`);
-                if (await mixSound(dir, plan, join(dd, f), tmp, { log: () => {} })) { renameSync(tmp, join(dd, f)); log(`Звук: ${f} — същата музика и звуци`); }
+                if (await mixSound(dir, plan, join(dd, f), tmp, { log: () => {} })) { renameSync(join(dd, f), join(dd, f.replace('audio-', 'voice-'))); renameSync(tmp, join(dd, f)); log(`Звук: ${f} — същата музика и звуци`); }
             }
         }
     }
     const sub = plan.burnSubtitles ? ['-vf', `subtitles=${join(dir, 'captions.srt').replace(/[:\\']/g, '\\$&')}:force_style='FontSize=20,Outline=1,MarginV=40'`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(plan.crf || 21), '-pix_fmt', 'yuv420p'] : ['-c:v', 'copy'];
     await ff(['-f', 'concat', '-safe', '0', '-i', list, '-i', audio, '-map', '0:v', '-map', '1:a', ...sub,
-        '-c:a', 'aac', '-b:a', plan.res === 720 ? '80k' : '128k', '-ac', '1', '-ar', '48000', '-shortest', '-movflags', '+faststart',
+        // (the mix is stereo already: kept as it is; the voice alone stays mono)
+        ...(music ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', plan.res === 720 ? '80k' : '128k', '-ac', '1', '-ar', '48000']), '-shortest', '-movflags', '+faststart',
         '-metadata', `title=${plan.title}`, '-metadata', 'comment=Озвучено с изкуствен интелект, илюстрирано с истински кадри — Разказвач', video]);
     // Dubbed tracks (scripts/video/dub.mjs) stay separate files (dubs/audio-<lang>.m4a) for YouTube Studio
     // ("Languages"): the film itself carries only its main language, because a player picks an audio
@@ -579,7 +690,7 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     const credits = new Map();
     for (const u of used) {
         const a = u.used;
-        if (a && a.kind !== 'card' && !credits.has(a.page || a.source)) credits.set(a.page || a.source, `${a.source}${a.author ? ` — ${a.author}` : ''}${a.license ? ` (${a.license})` : ''}${a.page ? `: ${a.page}` : ''}`);
+        if (a && !/^(card|diagram|ident)$/.test(a.kind) && !credits.has(a.page || a.source)) credits.set(a.page || a.source, `${a.source}${a.author ? ` — ${a.author}` : ''}${a.license ? ` (${a.license})` : ''}${a.page ? `: ${a.page}` : ''}`);
     }
     if (plan.musicCredit) credits.set('music', plan.musicCredit);
     const creditLines = [...credits.values()].map((c) => `• ${c}`).join('\n');
@@ -590,12 +701,14 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     // list moves to credits.txt (for a pinned comment) — the sources and the AI note always stay
     const srcLinesOf = (cut) => (plan.sources || []).map((s) => `• ${s.title.length > cut ? `${s.title.slice(0, cut - 1)}…` : s.title}${s.url ? ` ${s.url}` : ''}`).join('\n');
     const describe = (l, top, note, head) => {
-        for (const cut of [400, 110, 70]) {
+        for (const cut of [400, 110, 70, 55, 40, 28]) {
             const src = srcLinesOf(cut);
             const block = src ? `${SRC_HEAD[l] || SRC_HEAD.en}:\n${src}\n\n` : '';
             const full = `${top}\n\n${block}${note}\n\n${head}:\n${creditLines}\n`;
             if (full.length <= 4900) return full;
-            if (cut === 70) return `${top}\n\n${block}${note}\n\n${MORE[l] || MORE.en}\n`.slice(0, 4900);
+            // (never cut through the end: the music's author and licence stand there)
+            const short = `${top}\n\n${block}${note}\n\n${MORE[l] || MORE.en}\n`;
+            if (cut <= 70 && (short.length <= 4900 || cut === 28)) return short.length <= 4900 ? short : `${top.slice(0, 4900 - note.length - 80)}\n\n${note}\n\n${MORE[l] || MORE.en}\n`;
         }
     };
     const AI = {
@@ -659,8 +772,9 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
         for (const [l, x] of done) write(l, x);
         if (done.length) log(`Описания на ${done.length} езика: ${done.map(([l]) => l).join(', ')}`);
         // the pinned comment: the finale's question, then the footage credits (CC licences need them)
-        const pin = [P.pinned?.main, creditLines ? `${mainHead}:\n${creditLines}` : ''].filter(Boolean).join('\n\n');
-        if (pin) writeFileSync(join(dir, 'pinned.txt'), pin.slice(0, 9500) + '\n');
+        const { pinnedText } = await import('./package.mjs');
+        const pin = pinnedText(P.pinned?.main, mainHead, creditLines);
+        if (pin) writeFileSync(join(dir, 'pinned.txt'), pin + '\n');
     }
     const clips = used.filter((u) => u.used?.kind === 'video').length;
     log(`Готово: ${video} (${(statSync(video).size / 1048576).toFixed(1)} MB, ${(plan.total / 60).toFixed(1)} мин, ${used.length} кадъра: ${clips} клипа, ${used.length - clips} снимки)`);

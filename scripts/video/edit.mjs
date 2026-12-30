@@ -58,7 +58,8 @@ export function placeBeats(shots, sentences) {
         } else if (j + 1 < shots.length) { sh.end = back; shots[j + 1].start = back; }
         else { x.skipped = x.pause; x.pause = 0; return; }   // the voice's silence stays, over a moving picture
         const nx = shots[j + 1];
-        const lead = x.pauseStyle === 'accent' ? 0 : Math.min(0.8, x.pause * 0.4);
+        // (a picture that gives the answer comes with the voice, not before it)
+        const lead = x.pauseStyle === 'accent' ? 0 : Math.min(nx.reveal ? 0.2 : 0.8, x.pause * 0.4);
         if (lead) { sh.end = back - lead; nx.start = back - lead; nx.lead = lead; }
         sh.beat = { style: x.pauseStyle || 'reflect', stop, text: x.pauseStyle === 'accent' ? x.text : '' };
         nx.paraStart = false;
@@ -82,6 +83,8 @@ export function noRepeat(shots, { pastKeys = new Set(), share = 0.15 } = {}) {
     let pastLeft = Math.floor(stock * share);
     for (const sh of shots) {
         const card = (a) => a.kind === 'card';
+        // (the film's own diagram is never a repetition, and its footage is only a stand-in)
+        if (sh.assets[0]?.kind === 'diagram') continue;
         // (a shot of the exact thing keeps to its exact pictures: its stock may show a stranger)
         const mine = sh.assets[0]?.exact && !card(sh.assets[0]) ? sh.assets.filter((a) => a.exact) : sh.assets;
         let fresh = mine.filter((a) => card(a) || !seen.has(assetKey(a)));
@@ -104,10 +107,12 @@ export function noRepeat(shots, { pastKeys = new Set(), share = 0.15 } = {}) {
     // after a pause, to the one after it — the pause's shot keeps its end where the voice returns)
     for (let i = shots.length - 1; i >= 0 && shots.length > 1; i--) {
         const sh = shots[i], a = sh.assets[0];
-        if (!a || a.kind === 'card' || shots.findIndex((x) => x !== sh && x.assets[0] && assetKey(x.assets[0]) === assetKey(a)) < 0) continue;
+        if (!a || a.kind === 'card' || a.kind === 'diagram' || shots.findIndex((x) => x !== sh && x.assets[0] && assetKey(x.assets[0]) === assetKey(a)) < 0) continue;
         const prev = shots[i - 1], next = shots[i + 1];
-        if (prev && !prev.beat && !sh.lead) { prev.end = sh.end; if (sh.beat) prev.beat = { ...sh.beat }; }
-        else if (next && !sh.beat && !next.lead) { next.start = sh.start; if (sh.lead) next.lead = sh.lead; next.paraStart ||= sh.paraStart; }
+        // (a diagram keeps its own time: it would stand there, finished)
+        const drawn = (x) => x?.assets[0]?.kind === 'diagram';
+        if (prev && !prev.beat && !sh.lead && !drawn(prev)) { prev.end = sh.end; if (sh.beat) prev.beat = { ...sh.beat }; }
+        else if (next && !sh.beat && !next.lead && !drawn(next)) { next.start = sh.start; if (sh.lead) next.lead = sh.lead; next.paraStart ||= sh.paraStart; }
         else continue;
         shots.splice(i, 1);
     }
@@ -154,6 +159,16 @@ export function closingStyle(base, lang) {
     return `${base}; ${CLOSING[lang] || CLOSING.en}`.slice(0, 160);
 }
 
+// A breath or a short word? A word has a voice: most of its sound lies under ~1 kHz; a breath is hiss (measured on a film's
+// own voice: its breaths up to 0.29, "fat" 0.38, "wrong" 0.58). → the share of [a, b) under ~1 kHz
+export const VOICED = 0.33;
+export function voiced(pcm, a, b, rate) {
+    const k = 1 - Math.exp(-2 * Math.PI * 1000 / rate);
+    let l1 = 0, l2 = 0, low = 0, all = 0;
+    for (let i = Math.max(0, a); i < Math.min(pcm.length, b); i++) { l1 += k * (pcm[i] - l1); l2 += k * (l1 - l2); low += l2 * l2; all += pcm[i] * pcm[i]; }
+    return all ? low / all : 0;
+}
+
 // Where the line has died away before `next` (the sample where the next sentence begins): the end of
 // the last sustained speech + ~0.25 s of its natural decay. A breath just before the next sentence
 // (a short sound after a quiet gap) is passed over: the silence goes before it, so the voice breathes
@@ -171,17 +186,39 @@ export function afterTail(pcm, next, rate) {
     for (;;) {
         while (f >= 0 && quiet(f)) f--;
         if (f < 0) return next;
-        // a sound run: a breath if short (< 0.4 s) and quiet comes again before it (≥ 0.12 s)
+        // a sound run: a breath if short (< 0.4 s), quiet before it (≥ 0.12 s) and without a voice (a last word after
+        // a "…" is as short: a film's two seconds of silence once went before its last word, "wrong")
         let g = f;
         while (g >= 0 && !quiet(g)) g--;
         let q = g;
         while (q >= 0 && quiet(q)) q--;
-        if (f - g < 40 && g - q >= 12 && q >= 0 && f < n - 1) { f = g; continue; }
+        if (f - g < 40 && g - q >= 12 && q >= 0 && f < n - 1 && voiced(pcm, from + (g + 1) * F, from + (f + 1) * F, rate) < VOICED) { f = g; continue; }
         break;
     }
-    const end = from + (f + 1) * F + Math.round(rate * 0.25);
-    return Math.min(next, end);
+    // (never into the sound that follows: 0.25 s after "all" lay in the middle of "three", and the film's two seconds of
+    // silence split that word)
+    let k = f + 1;
+    while (k < n && quiet(k)) k++;
+    const end = from + (f + 1) * F + Math.round(rate * 0.25), sound = k < n ? from + Math.max(f + 1, k - 2) * F : next;
+    return Math.min(next, end, sound);
 }
+
+// Words cut while the voice was still loud: a stretch of pure silence (≥ 0.1 s of zeros) that begins, or ends, within 60 ms of
+// full voice. A word that ends by itself falls for longer than that. (Even after softEdges' 50 ms fall it is found.)
+// → [seconds]
+export function cutWords(pcm, rate) {
+    const out = [], w = Math.round(rate * 0.02), min = Math.round(rate * 0.1);
+    const db = (a, b) => { let q = 0; a = Math.max(0, a); b = Math.min(pcm.length, b); for (let i = a; i < b; i++) q += pcm[i] * pcm[i]; return 10 * Math.log10(q / Math.max(1, b - a) / 32768 ** 2 + 1e-12); };
+    for (let i = 0; i < pcm.length;) {
+        if (Math.abs(pcm[i]) > 1) { i++; continue; }
+        let j = i;
+        while (j < pcm.length && Math.abs(pcm[j]) <= 1) j++;
+        if (j - i >= min && i > 0 && db(i - 3 * w, i - 2 * w) > CUT_DB) out.push(i / rate);
+        i = j;
+    }
+    return out;
+}
+const CUT_DB = -24;             // 40–60 ms before pure silence a word that ends by itself is at -34 or lower; the cut "three" was at -17
 
 // The pauses put into the voice: holes = [{ next, len }] (samples), in order. Each silence goes after
 // the line's natural tail (afterTail), the sound fading out over 40 ms before it and back in after,

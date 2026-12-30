@@ -68,3 +68,20 @@ test('everything down: what an earlier run found; and if nothing ever: a reporte
     assert.equal(await lookup(), null);
     assert.ok(S.entityErrors.has('Andrew Carnegie'), 'reported as an error');
 });
+
+test('a library that refuses is asked once in a film; Pixabay always', async () => {
+    const { searchAll } = await import('../sources.mjs?refusals');
+    const real = globalThis.fetch, asked = {}, said = [];
+    globalThis.fetch = async (u) => {
+        const h = new URL(u.url || u).host; asked[h] = (asked[h] || 0) + 1;
+        return h === 'api.openverse.org' ? new Response('', { status: 429 }) : h === 'pixabay.com' ? new Response('', { status: 500 }) : Response.json({});
+    };
+    try {
+        const t = Date.now();
+        for (const q of ['one', 'two', 'three', 'four']) await searchAll(q, 'photo', { pixabay: 'k' }, (x) => said.push(x));
+        assert.equal(asked['api.openverse.org'], 1);
+        assert.equal(asked['pixabay.com'], 4);
+        assert.equal(said.filter((x) => /Openverse/.test(x)).length, 1);
+        assert.ok(Date.now() - t < 5000);
+    } finally { globalThis.fetch = real; }
+});

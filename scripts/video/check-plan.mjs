@@ -11,6 +11,8 @@ import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { assetKey } from './edit.mjs';
+import { openingFaults, narrationFaults } from './opening.mjs';
+import { withoutIntro } from './intro.mjs';
 
 const FPS = 25;
 // the bar a film must pass (the critic's scores 0–10): its average, and the share of weak shots (≤ 4)
@@ -48,7 +50,8 @@ export function checkPlan({ plan = null, scenes = null, history = null }) {
         if (!a || a.kind === 'card') return;
         const k = assetKey(a);
         if (!k) return;
-        if (at.has(k)) {
+        // (the same shot going on after the film's own diagram is no repetition: diagrams.mjs)
+        if (at.has(k) && !(i - at.get(k) > 1 && shots.slice(at.get(k) + 1, i).every((x) => first(x)?.kind === 'diagram'))) {
             const j = at.get(k);
             err(s.start, `${a.exact ? 'същата точна снимка' : 'повторен кадър'} (и в ${mmss(shots[j].start)}): ${k}`);
         }
@@ -60,8 +63,8 @@ export function checkPlan({ plan = null, scenes = null, history = null }) {
         let acc = 0;
         shots.forEach((s, i) => {
             if (!(s.frames >= 2)) err(s.start, `кадър ${i + 1}: ${s.frames} кадъра`);
-            if (s.frames / FPS < 1.2 && !(i > 0 && shots[i - 1].beat)) warn(s.start, `кадър ${i + 1} е само ${(s.frames / FPS).toFixed(1)} с`);
-            if (s.frames / FPS > 16) warn(s.start, `кадър ${i + 1} е ${(s.frames / FPS).toFixed(0)} с`);
+            if (s.frames / FPS < (s.tease ? 0.3 : 1.2) && !shots[i + 1]?.ident && !(i > 0 && shots[i - 1].beat)) warn(s.start, `кадър ${i + 1} е само ${(s.frames / FPS).toFixed(1)} с`);
+            if (s.frames / FPS > 16 && first(s)?.kind !== 'diagram') warn(s.start, `кадър ${i + 1} е ${(s.frames / FPS).toFixed(0)} с`);
             if (i && s.start + 0.05 < shots[i - 1].start) err(s.start, `кадър ${i + 1} започва преди предишния`);
             acc += s.frames || 0;
             if (!(s.assets || []).some((a) => a.url)) err(s.start, `кадър ${i + 1} без нито една картина`);
@@ -78,11 +81,13 @@ export function checkPlan({ plan = null, scenes = null, history = null }) {
         sents.forEach((x, i) => {
             if (!x.pause || i + 1 >= sents.length) return;
             const back = sents[i + 1].start, stop = back - x.pause - 0.1;
+            // (the channel's intro is this pause's picture: it must end where the voice comes back)
+            if (plan.ident && Math.abs(plan.ident.end - back) < 0.15) return;
             const j = shots.findIndex((s) => s.beat && Math.abs(s.start + s.beat.at - stop) < 0.15);
             if (j < 0) { err(back - x.pause, `паузата след „${x.text.slice(0, 50)}…“ няма ефект в картината`); return; }
             const s = shots[j], d = s.frames / FPS, nx = shots[j + 1];
             if (!(s.beat.at > 0 && s.beat.at < d - 0.3)) err(s.start, `паузата е извън кадъра си (${s.beat.at} от ${d.toFixed(1)} с)`);
-            if (s.beat.style === 'accent' && !s.beat.text) warn(s.start, 'акцент без текст (дублиран филм: само застиване)');
+            if (s.beat.style === 'accent' && !s.beat.text && !s.tease) warn(s.start, 'акцент без текст (дублиран филм: само застиване)');
             if (s.beat.style === 'accent' && s.beat.text.length > 90) err(s.start, 'акцентът е твърде дълъг за екрана');
             if (s.beat.style === 'reflect' && !nx?.lead) err(s.start, 'размисъл без изплуване на следващия кадър');
             if (nx?.lead && nx.dipIn) err(nx.start, 'двойно потъмняване след паузата');
@@ -90,6 +95,11 @@ export function checkPlan({ plan = null, scenes = null, history = null }) {
         });
         shots.forEach((s) => { if (s.lead && !shots[shots.indexOf(s) - 1]?.beat) err(s.start, 'изплуване без пауза преди него'); });
     }
+
+    // 4b. the first 15 seconds (opening.mjs)
+    if (plan?.sentences && plan.format !== 'short') for (const m of openingFaults({ ...(({ sentences, shots }) => ({ sentences, shots }))(withoutIntro({ ...plan, shots })), title: plan.package?.titles?.[0]?.main || plan.title })) warn(0, `началото: ${m}`);
+
+    if (plan?.sentences && plan.format !== 'short') for (const m of narrationFaults(plan.sentences)) warn(0, `разказът: ${m}`);
 
     // 5. pictures from earlier films: at most ~15 % of the stock shots (the exact thing is exempt)
     if (history?.videos?.length) {

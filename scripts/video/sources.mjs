@@ -51,10 +51,10 @@ async function pixabayTurn() {
     }
 }
 
-async function getJson(url, headers = {}) {
-    for (let i = 0; i < 4; i++) {
+async function getJson(url, headers = {}, tries = 4) {
+    for (let i = 0; i < tries; i++) {
         const r = await fetch(url, { headers: { 'User-Agent': UA, ...headers }, signal: AbortSignal.timeout(20000) });
-        if (r.status === 429) { await sleep(5000 * (i + 1)); continue; }
+        if (r.status === 429) { if (i + 1 < tries) await sleep(5000 * (i + 1)); continue; }
         if (!r.ok) throw new Error(`${new URL(url).host}: HTTP ${r.status}`);
         const j = await r.json();
         // Wikimedia says "too busy" with a 200 and an error in the body (a check lost Andrew Carnegie's
@@ -444,8 +444,10 @@ export async function nasa(query) {
 }
 
 // ---- Openverse (no key): free-licensed images from many collections ----
+// Without a key it allows few searches a day from one address, and a build machine's address is shared: once it says
+// "too many", waiting does not help (77 refusals of 50 s each in one film). So it is asked once, without waiting.
 export async function openverse(query) {
-    const d = await getJson(`https://api.openverse.org/v1/images/?${new URLSearchParams({ q: query, license_type: 'commercial', aspect_ratio: UPRIGHT ? 'tall' : 'wide', size: 'large', page_size: '15' })}`);
+    const d = await getJson(`https://api.openverse.org/v1/images/?${new URLSearchParams({ q: query, license_type: 'commercial', aspect_ratio: UPRIGHT ? 'tall' : 'wide', size: 'large', page_size: '15' })}`, {}, 1);
     return (d.results || []).filter((r) => !r.width || (UPRIGHT ? r.height >= W * 0.8 : r.width >= W * 0.8)).map((r) => ({
         id: `openverse-${r.id}`, source: `Openverse/${r.source || r.provider || ''}`, kind: 'photo', url: r.url, thumb: r.thumbnail || r.url,
         width: r.width || 0, height: r.height || 0, author: r.creator || '', page: r.foreign_landing_url || '', license: `${(r.license || '').toUpperCase()} ${r.license_version || ''}`.trim(),
@@ -475,6 +477,10 @@ export function searchAll(query, kind, keys, log = () => {}, field = '', era = '
     if (!cache.has(k)) cache.set(k, searchAllNow(query, kind, keys, log, field, era));
     return cache.get(k);
 }
+// A library that has refused once is not asked again in this film (the next film asks it anew); one that does not answer,
+// after two times. Never Pixabay and Pexels: most of a film's clips are theirs, and their limit passes in a minute.
+const closed = new Map();
+const MAIN = /^(Pixabay|Pexels)$/;
 async function searchAllNow(query, kind, keys, log, field, era) {
     // the fast mode: Pixabay, 50 results per search (one search feeds a shared pool)
     // (+ for a scene set in a past era: Europeana and Internet Archive film, Europeana photographs —
@@ -517,7 +523,13 @@ async function searchAllNow(query, kind, keys, log, field, era) {
             ...(BIO_FIELDS.test(field) ? [['Wellcome', () => wellcome(query)]] : []),
             ['Openverse', () => openverse(query)]];
     const out = await Promise.all(jobs.map(async ([name, fn]) => {
-        try { return await fn(); } catch (e) { log(`  ${name}: ${e.message}`); return []; }
+        if ((closed.get(name) || 0) >= 2) return [];
+        try { return await fn(); } catch (e) {
+            const was = closed.get(name) || 0, n = MAIN.test(name) ? 0 : was + (/лимит/.test(e.message) ? 2 : 1);
+            closed.set(name, n);
+            if (was < 2) log(`  ${name}: ${e.message}${n >= 2 ? ' — не се търси повече там до края на филма' : ''}`);
+            return [];
+        }
     }));
     // Interleaved, one from each source in turn: the caller keeps the first dozen, and a flat
     // list gave all of them to the first source (a test video came out 100% Pixabay — no

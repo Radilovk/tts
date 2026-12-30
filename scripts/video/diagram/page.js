@@ -1,0 +1,372 @@
+// The film's own diagrams, drawn on a canvas in a headless browser (diagram-render.mjs): start(spec) once, then
+// draw(t) for every frame. A frame depends on t alone (seeded chance), so any machine draws the same film.
+// THE LOOK, the same in every film: a dark ground, warm paper-white shapes, one gold for the thing followed,
+// coral for danger, teal for safe. No sentences on the screen: the voice explains, the film is heard in many
+// languages; only numbers and names are written.
+/* global ICONS, WORLD */
+const C = { ink: '#ece5d6', dim: '#5d6f7f', slate: '#33424f', gold: '#f3b63f', coral: '#f0604d', teal: '#46c2ae', bg0: '#1d2832', bg1: '#0b0f14' };
+const cv = document.createElement('canvas'), g = cv.getContext('2d');
+document.body.appendChild(cv);
+let W, H, U, tall, S, scene, bgc;
+
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = (x) => { x = clamp(x); return x * x * (3 - 2 * x); };
+const on = (t, at, d = 0.7) => ease((t - at) / d);
+const pop = (t, at, d = 0.7) => { const x = clamp((t - at) / d); return x <= 0 ? 0 : x >= 1 ? 1 : 1 + 2.2 * (x - 1) ** 3 + 1.2 * (x - 1) ** 2; };
+const mix = (a, b, x) => a + (b - a) * x;
+const rnd = (n) => { let x = Math.imul((n | 0) ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); x ^= x >>> 16; return (x >>> 0) / 4294967296; };
+const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const col = (a, b, x) => { const p = rgb(a), q = rgb(b); return `#${p.map((v, i) => Math.round(mix(v, q[i], clamp(x))).toString(16).padStart(2, '0')).join('')}`; };
+const alpha = (h, a) => { const p = rgb(h); return `rgba(${p[0]},${p[1]},${p[2]},${a})`; };
+
+const paths = {};
+const shape = (name) => (paths[name] ||= (ICONS[name] || ICONS.circle).d.map((d) => new Path2D(d)));
+// an icon, its middle at x, y, `size` across
+function icon(name, x, y, size, color, o = {}) {
+    if (size <= 0.5 || o.a === 0) return;
+    const I = ICONS[name] || ICONS.circle;
+    g.save();
+    g.globalAlpha *= o.a ?? 1;
+    g.translate(x, y); g.rotate(o.rot || 0);
+    if (o.glow) { g.shadowColor = o.glowColor || color; g.shadowBlur = o.glow * U; }
+    const k = size / I.v; g.scale(k, k); g.translate(-I.v / 2, -I.v / 2);
+    if (o.flat) g.fillStyle = color;
+    else { const gr = g.createLinearGradient(0, 0, 0, I.v); gr.addColorStop(0, col(color, '#ffffff', 0.16)); gr.addColorStop(1, col(color, '#000000', 0.22)); g.fillStyle = gr; }
+    for (const p of shape(name)) g.fill(p, I.e ? 'evenodd' : 'nonzero');
+    g.restore();
+}
+function text(s, x, y, size, color = C.ink, o = {}) {
+    g.save(); g.globalAlpha *= o.a ?? 1;
+    g.font = `800 ${size}px Manrope`; g.textAlign = o.align || 'center'; g.textBaseline = 'middle';
+    g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 14 * U; g.fillStyle = color; g.fillText(s, x, y); g.restore();
+}
+function ball(x, y, r, color) {
+    const q = g.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
+    q.addColorStop(0, col(color, '#ffffff', 0.55)); q.addColorStop(0.45, color); q.addColorStop(1, col(color, '#000000', 0.45));
+    g.fillStyle = q; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+}
+// a molecule: a few joined balls, turning slowly; danger = spikes, broken = its balls apart, tag = a teal flag
+function molecule(seed, x, y, r, t, o = {}) {
+    const n = 4 + Math.floor(rnd(seed) * 3), rot = rnd(seed + 1) * 7 + t * (rnd(seed + 2) - 0.5) * 1.6;
+    const danger = o.danger || 0, apart = o.broken || 0, tag = o.tag || 0;
+    const color = col(col(o.color || C.gold, C.coral, danger), C.teal, tag * 0.85);
+    g.save(); g.globalAlpha *= o.a ?? 1;
+    if (danger > 0) {
+        const p = 1 + 0.12 * Math.sin(t * 9 + seed);
+        g.strokeStyle = alpha(C.coral, 0.85 * danger); g.lineWidth = 3.2 * U; g.lineCap = 'round'; g.beginPath();
+        for (let i = 0; i < 9; i++) { const a = rot * 0.6 + (i * Math.PI * 2) / 9; g.moveTo(x + Math.cos(a) * r * 1.25, y + Math.sin(a) * r * 1.25); g.lineTo(x + Math.cos(a) * r * 1.62 * p, y + Math.sin(a) * r * 1.62 * p); }
+        g.stroke();
+    }
+    const at = [];
+    for (let i = 0; i < n; i++) { const a = rot + (i * Math.PI * 2) / (n - 1), d = i ? r * 0.68 : 0; at.push([x + Math.cos(a) * d * (1 + apart * 2.2), y + Math.sin(a) * d * (1 + apart * 2.2)]); }
+    g.strokeStyle = alpha(col(color, '#000000', 0.3), 1 - apart); g.lineWidth = r * 0.24; g.beginPath();
+    for (let i = 1; i < n; i++) { g.moveTo(...at[0]); g.lineTo(...at[i]); }
+    g.stroke();
+    at.forEach(([a, b], i) => ball(a, b, r * (i ? 0.34 + 0.12 * rnd(seed + i * 7) : 0.44) * (1 - apart * 0.25), color));
+    if (tag > 0) {     // the tag: a small label on a string
+        const s = r * 1.05 * tag, tx = x + r * 0.75, ty = y - r * 1.15;
+        g.strokeStyle = alpha(C.ink, 0.9); g.lineWidth = 2.4 * U; g.beginPath(); g.moveTo(x + r * 0.2, y - r * 0.25); g.lineTo(tx, ty); g.stroke();
+        g.fillStyle = C.ink; g.beginPath(); g.moveTo(tx - s * 0.1, ty); g.lineTo(tx + s * 0.25, ty - s * 0.42); g.lineTo(tx + s * 1.25, ty - s * 0.42); g.lineTo(tx + s * 1.25, ty + s * 0.42); g.lineTo(tx + s * 0.25, ty + s * 0.42); g.closePath(); g.fill();
+        g.fillStyle = C.teal; g.beginPath(); g.arc(tx + s * 0.3, ty, s * 0.12, 0, 7); g.fill();
+    }
+    g.restore();
+}
+// the thing followed: a molecule, or one of the icons
+function thing(look, seed, x, y, r, t, o = {}) {
+    if (!look || look === 'molecule') return molecule(seed, x, y, r, t, o);
+    const c = col(col(o.color || C.gold, C.coral, o.danger || 0), C.teal, (o.tag || 0) * 0.85);
+    icon(look, x, y, r * 2.4 * (1 - (o.broken || 0) * 0.6), c, { a: (o.a ?? 1) * (1 - (o.broken || 0)), rot: Math.sin(t * 1.3 + seed) * 0.15 });
+}
+function shake(t, at, len = 0.8) { const x = t - at; return x < 0 || x > len ? 0 : Math.sin(x * 46) * (1 - x / len); }
+
+// ---- the kinds ----
+const KIND = {};
+
+// FLOW: things travel through stations; at each something happens to them, from the moment the voice says it.
+// stations: [{ icon }], events: [{ t, at, does, with?, show? }]
+KIND.flow = (s) => {
+    const n = s.stations.length, P = (k) => (tall ? [W * 0.5, H * (0.16 + (0.68 * (k + 0.5)) / n)] : [W * (0.1 + (0.84 * (k + 0.5)) / n), H * 0.47]);
+    const size = Math.min(390 * U, (tall ? H * 0.62 : W * 0.74) / n);
+    const st = s.stations.map((x, k) => ({ ...x, p: P(k), ev: s.events.filter((e) => e.at === k).sort((a, b) => a.t - b.t) }));
+    const modeAt = (k, t) => { let m = null; for (const e of st[k].ev) if (e.t <= t + 1e-6) m = e.does; return m; };
+    const speed = (tall ? 330 : 420) * U, gap = 0.5, exit = tall ? W * 0.62 : H * 0.62;
+    // every thing's journey, worked out once: [{ t0, t1, a: [x, y], b: [x, y], state }]
+    const items = [];
+    const last = st.map(() => -9);
+    const N = Math.min(420, Math.ceil(s.d / gap) + 6);
+    const from = tall ? [W * 0.5, -60 * U] : [-80 * U, H * 0.47];
+    const first = st[0].ev[0]?.t ?? 1.5;
+    const begin = Math.max(0.1, first - Math.hypot(P(0)[0] - from[0], P(0)[1] - from[1]) / speed - 0.6);
+    for (let i = 0; i < N; i++) {
+        const off = [(rnd(i * 5) - 0.5) * 74 * U, (rnd(i * 5 + 1) - 0.5) * 74 * U];
+        const legs = [];
+        let t = begin + i * gap + rnd(i) * 0.12, pos = [from[0] + off[0], from[1] + off[1]], state = 'raw', gone = false;
+        for (let k = 0; k < n && !gone; k++) {
+            const to = [st[k].p[0] + off[0] * 2.3, st[k].p[1] + off[1] * 2], d = Math.hypot(to[0] - pos[0], to[1] - pos[1]) / speed;
+            legs.push({ t0: t, t1: t + d, a: pos, b: to, state }); t += d; pos = to;
+            const e0 = st[k].ev[0];
+            // (a station nothing is said of lets them through; one waiting for its word holds them; the last keeps them)
+            if (!e0) { if (k === n - 1) { legs.push({ t0: t, t1: 1e9, a: pos, b: pos, state }); break; } t += 0.15; continue; }
+            const leave = Math.max(t + 0.45, e0.t + 0.1, last[k] + gap * 0.55), does = modeAt(k, leave);
+            if (does === 'stop' || does === 'hit' || does === 'fill') { legs.push({ t0: t, t1: 1e9, a: pos, b: pos, state, held: k, at: t, end: does }); break; }
+            last[k] = leave;
+            legs.push({ t0: t, t1: leave, a: pos, b: pos, state }); t = leave;
+            if (does === 'tag' || does === 'break') {
+                state = does === 'tag' ? 'tag' : 'broken';
+                const out = tall ? [pos[0] + exit, pos[1]] : [pos[0] + off[0] * 0.4, pos[1] + exit];
+                legs.push({ t0: t, t1: t + exit / (speed * 0.75), a: pos, b: out, state, since: t }); gone = true;
+            } else if (does === 'arm') { state = 'danger'; legs.push({ t0: t, t1: t + 0.01, a: pos, b: pos, state, since: t }); }
+        }
+        items.push({ i, legs });
+    }
+    const armed = items.map((it) => it.legs.find((l) => l.state === 'danger')?.t0 ?? 1e9);
+    const heldAt = st.map((_, k) => items.map((it) => it.legs.at(-1)).filter((l) => l.held === k).map((l) => l.at).sort((a, b) => a - b));
+    return (t) => {
+        // the way they travel: a soft channel, and one leading out where they are thrown out
+        const line = (a, b, w, c) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); };
+        const grow = ease(t / 1.4), end = st[n - 1].p;
+        const tip = [mix(from[0], end[0], grow), mix(from[1], end[1], grow)];
+        line(from, tip, 178 * U, alpha(C.slate, 0.35)); line(from, tip, 150 * U, alpha(C.bg0, 0.9));
+        st.forEach((x) => { const o = x.ev.find((e) => /^(tag|break)$/.test(e.does)); if (!o) return; const k = on(t, o.t, 0.8), q = tall ? [x.p[0] + exit * k, x.p[1]] : [x.p[0], x.p[1] + exit * k]; if (k > 0) { line(x.p, q, 178 * U, alpha(C.slate, 0.35 * k)); line(x.p, q, 150 * U, alpha(C.bg0, 0.9 * k)); } });
+        line(from, tip, 150 * U, alpha(C.bg0, 0.55));
+        st.forEach((x, k) => {
+            const e = x.ev.filter((v) => v.t <= t).at(-1), born = pop(t, 0.25 + k * 0.22, 0.8);
+            const act = e ? on(t, e.t, 0.5) * (0.7 + 0.3 * Math.sin((t - e.t) * 3)) : 0;
+            const off = e?.does === 'off' ? on(t, e.t, 0.6) : 0;
+            const harm = e?.does === 'hit' ? clamp(heldAt[k].filter((h) => h <= t).length / 10) : 0;
+            const late = e?.does === 'hit' ? heldAt[k].filter((h) => h <= t).at(-1) : null;
+            const j = late != null ? shake(t, late, 0.45) * 9 * U : 0;
+            const c = col(col(C.dim, '#7f93a5', act * (1 - off)), C.coral, harm * 0.85);
+            icon(x.icon, x.p[0] + j, x.p[1], size * born * (1 + 0.03 * act), col(c, C.slate, off * 0.8), { a: born, glow: 50 * act * (1 - off), glowColor: harm > 0.1 ? C.coral : /^(arm)$/.test(e?.does) ? C.coral : C.teal });
+        });
+        for (const { i, legs } of items) {
+            const l = legs.find((v) => t >= v.t0 && t < v.t1) || (t >= legs.at(-1).t1 ? null : undefined);
+            if (!l) continue;
+            const x = l.t1 > 1e8 ? 0 : clamp((t - l.t0) / Math.max(0.01, l.t1 - l.t0));
+            const wob = [Math.sin(t * 2.1 + i) * 9 * U, Math.cos(t * 1.7 + i * 2) * 9 * U];
+            const out = l.state === 'tag' || l.state === 'broken' ? x : 0;
+            thing(s.thing, i * 31, mix(l.a[0], l.b[0], x) + wob[0], mix(l.a[1], l.b[1], x) + wob[1], 33 * U, t, {
+                danger: l.state === 'danger' ? on(t, armed[i], 0.35) : 0, tag: l.state === 'tag' ? on(t, l.since, 0.3) : 0,
+                broken: l.state === 'broken' ? on(t, l.since, 0.6) : 0, a: (1 - ease((out - 0.55) / 0.4)) * (l.end === 'hit' ? 1 - on(t, l.at + 0.9, 0.8) : 1) });
+        }
+        // what joins in at an event (the pepper beside the liver), and the number said there
+        for (const e of s.events) {
+            const p = st[e.at].p, k = pop(t, e.t - 0.25, 0.7);
+            const side = size * 0.52;
+            if (e.with && k > 0) { g.save(); g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 24 * U; g.fillStyle = '#26333e'; g.beginPath(); g.arc(p[0] + side, p[1] - side - (1 - k) * 160 * U, 86 * U * Math.min(1, k), 0, 7); g.fill(); g.restore(); icon(e.with, p[0] + side, p[1] - side - (1 - k) * 160 * U, 112 * U * k, C.gold); }
+            if (e.show) figure(e.show, tall ? p[0] : p[0], p[1] - size * 0.5 - (tall ? 30 : 96) * U, 104 * U, t, e.showAt ?? e.t);
+        }
+    };
+};
+
+// MEET: two things kept apart; the wall breaks, they mix, the blow travels to a target, the target answers
+// { a, b, by, target, makes, t: { breaks, burst, hit, makes } }
+KIND.meet = (s) => {
+    const c = tall ? [W * 0.5, H * 0.32] : [W * (s.target ? 0.31 : 0.5), H * 0.5], R = Math.min(330 * U, W * 0.36);
+    const T = tall ? [W * 0.5, H * 0.72] : [W * 0.76, H * 0.5], q = s.t, M = 26;
+    const pan = (t) => (s.target ? ease((t - q.hit - 0.6) / 2.2) : 0);
+    const inRoom = (i, side, t) => { const a = rnd(i * 3) * 7 + t * (0.25 + rnd(i) * 0.3) * (i % 2 ? 1 : -1), d = 0.28 + 0.5 * rnd(i * 3 + 1); return [c[0] + side * R * 0.45 + Math.cos(a) * d * R * 0.46, c[1] + Math.sin(a) * d * R * 0.95]; };
+    return (t) => {
+        const br = on(t, q.breaks, 0.5), mixd = on(t, q.breaks + 0.3, 1.8), burst = q.burst, born = pop(t, 0.1, 0.9), k = shake(t, q.breaks, 0.5) * 8 * U;
+        const go = pan(t), alone = s.target ? 1 - ease((t - (q.hit - 3.2)) / 1.6) : 0;
+        g.save(); g.translate(W / 2, H / 2); g.scale(1 + 0.28 * go, 1 + 0.28 * go); g.translate(-W / 2 - (T[0] - W / 2) * go - (c[0] - W / 2) * alone, -H / 2 - (T[1] - H / 2) * go - (c[1] - H / 2) * alone);
+        g.save(); g.translate(k, 0); g.globalAlpha = 1 - 0.75 * go;
+        g.save(); g.globalAlpha *= born; g.fillStyle = alpha(C.slate, 0.35); g.strokeStyle = col('#4b6072', C.coral, on(t, burst, 0.4) * 0.8); g.lineWidth = 9 * U;
+        g.beginPath(); g.arc(...c, R * born, 0, 7); g.fill(); g.stroke(); g.restore();
+        // the wall between the rooms, falling to pieces when it is bitten
+        for (let i = 0; i < 9; i++) { const y = c[1] - R + (R * 2 * (i + 0.5)) / 9; g.save(); g.globalAlpha *= born * (1 - br); g.translate(c[0] + (rnd(i + 40) - 0.5) * 260 * U * br, y + br * br * 120 * U); g.rotate((rnd(i) - 0.5) * 4 * br); g.fillStyle = C.ink; g.fillRect(-5 * U, (-R / 9) * 0.92, 10 * U, ((R * 2) / 9) * 0.92); g.restore(); }
+        const fire = (i) => burst + rnd(i * 11) * 1.6;
+        for (let i = 0; i < M; i++) for (const side of [-1, 1]) {
+            const p = inRoom(i * 2 + (side > 0 ? 1 : 0), side, t), z = inRoom(i * 2 + (side > 0 ? 1 : 0), side * (rnd(i * 17) - 0.45) * 1.6, t);
+            const d = on(t, fire(i), 0.25);
+            thing(side < 0 ? s.a : s.b, i * 13 + side, mix(p[0], z[0], mixd), mix(p[1], z[1], mixd), 22 * U * born, t, { color: side < 0 ? C.gold : '#8fb7d9', danger: d, a: born * (1 - on(t, Math.max(fire(i) + 2.4, s.target ? q.hit + 0.4 + rnd(i) : 0), 1)) });
+        }
+        g.restore();
+        if (s.by) { const x = on(t, q.breaks - 1.1, 1), away = on(t, q.breaks + 1.0, 0.9); icon(s.by, mix(c[0] - (tall ? 0 : 1) * W * 0.4, c[0] - R * 0.98, x) - away * 90 * U, c[1] - R * (tall ? 1.05 : 0.72) - (1 - x) * 120 * U, 170 * U, C.ink, { a: x * (1 - away), rot: Math.sin(t * 14) * 0.06 * (1 - away) }); }
+        // the blow: rings that travel on
+        for (let w = 0; w < Math.max(7, s.target ? Math.ceil((q.hit - burst) / 0.95) + 2 : 0); w++) { const x = (t - burst - (w < 4 ? w * 0.55 : 1.65 + (w - 3) * 0.95)) / 1.9; if (x > 0 && x < 1) { g.strokeStyle = alpha(C.coral, 0.75 * (1 - x) ** 1.3); g.lineWidth = (10 - 6 * x) * U; g.beginPath(); g.arc(...c, R * (0.6 + 2.3 * x), 0, 7); g.stroke(); } }
+        if (!s.target) { g.restore(); return; }
+        const hit = on(t, q.hit, 0.4), j = t > q.hit ? Math.sin((t - q.hit) * 22) * 0.13 * Math.exp(-(t - q.hit) * 0.35) : 0;
+        const calm = s.makes ? on(t, q.makes, 1.2) : 0, tb = pop(t, Math.max(0.5, q.hit - 2.6), 0.9);
+        icon(s.target, T[0], T[1], 300 * U * tb * (1 + 0.05 * hit), col(col(C.dim, C.coral, hit * 0.9), C.teal, calm), { a: tb, rot: j, glow: 60 * hit, glowColor: calm > 0.5 ? C.teal : C.coral });
+        if (s.makes) for (let i = 0; i < 12; i++) { const at = q.makes + i * 0.22, x = pop(t, at, 0.7); if (x <= 0) continue; const a = -Math.PI / 2 + (i * Math.PI * 2) / 12 + (t - q.makes) * 0.12, d = mix(90, 262, ease((t - at) / 1.1)) * U; icon(s.makes, T[0] + Math.cos(a) * d, T[1] + Math.sin(a) * d, 84 * U * x, C.teal, { glow: 12 }); }
+        g.restore();
+    };
+};
+
+// SHARE: so many out of so many — groups: [{ of, lit, t }]
+KIND.share = (s) => {
+    const n = s.groups.length;
+    const boxes = s.groups.map((q, k) => (tall ? { x: W * 0.12, y: H * (0.14 + (0.74 * k) / n), w: W * 0.76, h: (H * 0.66) / n } : { x: W * (0.07 + (0.88 * k) / n), y: H * 0.16, w: (W * 0.8) / n, h: H * 0.68 }));
+    const plan = s.groups.map((q, k) => {
+        const b = boxes[k], num = 190 * U, h = b.h - num;
+        let best = null;
+        for (let c = 1; c <= q.of; c++) { const r = Math.ceil(q.of / c), z = Math.min(b.w / c, h / r, 230 * U); if (!best || z > best.z + 0.5) best = { c, r, z }; }
+        return { ...q, ...best, b, num };
+    });
+    return (t) => plan.forEach((q) => {
+        const x0 = q.b.x + (q.b.w - q.c * q.z) / 2, y0 = q.b.y + q.num + (q.b.h - q.num - q.r * q.z) / 2;
+        const born0 = Math.max(0.1, q.t - 1.6), lit = clamp((t - q.t) / Math.min(1.6, 0.35 * q.lit), 0, 1) * q.lit;
+        for (let i = 0; i < q.of; i++) {
+            const row = Math.floor(i / q.c), inRow = row === q.r - 1 ? q.of - row * q.c : q.c, x = x0 + ((q.c - inRow) * q.z) / 2 + ((i % q.c) + 0.5) * q.z, y = y0 + (row + 0.5) * q.z;
+            const b = pop(t, born0 + (i * 0.7) / q.of, 0.5), l = i < q.lit ? clamp(lit - i) : 0;
+            icon(s.icon || 'user', x, y, q.z * 0.94 * b * (1 + 0.06 * Math.sin(l * Math.PI)), col(C.slate, C.gold, l), { a: b, glow: 34 * l });
+        }
+        const a = on(t, q.t, 0.5);
+        if (a > 0) { g.save(); g.globalAlpha = a; text(`${Math.max(1, Math.round(lit))} / ${q.of}`, q.b.x + q.b.w / 2, q.b.y + q.num * 0.45, 132 * U, C.gold); g.restore(); }
+    });
+};
+
+// SCALE: quantities drawn to scale — items: [{ value, show, icon, t, base? }]
+KIND.scale = (s) => {
+    const n = s.items.length, max = Math.max(...s.items.map((x) => x.value)), base = H * (tall ? 0.72 : 0.76), top = H * (tall ? 0.24 : 0.2), w = Math.min(230 * U, (W * 0.6) / n);
+    return (t) => {
+        g.fillStyle = alpha(C.dim, 0.7 * ease(t / 0.8)); g.fillRect(W * 0.5 - W * 0.4 * ease(t / 1.2), base, W * 0.8 * ease(t / 1.2), 5 * U);
+        s.items.forEach((q, i) => {
+            const x = W * (0.5 + (0.72 * (i + 0.5 - n / 2)) / n), k = clamp((t - q.t) / 1.5), up = 1 - (1 - k) ** 3, h = Math.max(6 * U, ((base - top) * q.value) / max) * up, c = q.base ? '#7f93a5' : q.bad ? C.coral : C.gold;
+            if (k > 0) {
+                const gr = g.createLinearGradient(0, base - h, 0, base); gr.addColorStop(0, c); gr.addColorStop(1, alpha(c, 0.25));
+                g.save(); g.shadowColor = alpha(c, 0.7); g.shadowBlur = 40 * U; g.fillStyle = gr; g.beginPath(); g.roundRect(x - w / 2, base - h, w, h, [Math.min(16 * U, h / 2), Math.min(16 * U, h / 2), 0, 0]); g.fill(); g.restore();
+                if (q.show) figure(q.show, x, base - h - 72 * U, 92 * U, t, q.t, c);
+            }
+            if (q.icon) icon(q.icon, x, base + 96 * U, 130 * U * pop(t, Math.max(0.2, q.t - 0.9 - i * 0.1)), C.ink);
+        });
+    };
+};
+// a number that counts up to what the voice says ("+2000 %", "$38 M")
+function figure(show, x, y, size, t, at, color = C.gold) {
+    const a = on(t, at, 0.35); if (a <= 0) return;
+    const k = 1 - (1 - clamp((t - at) / 1.3)) ** 3;
+    const s = String(show).replace(/\d[\d\u202f]*([.,]\d+)?/, (m) => { const v = Number(m.replace(/\u202f/g, '').replace(',', '.')), dec = (m.split(/[.,]/)[1] || '').length; const z = (v * k).toFixed(dec); return v >= 10000 ? z.replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f') : z; });
+    text(s, x, y, size * (0.9 + 0.1 * a), color, { a });
+}
+
+// LOOP: round and round between two places, until something catches it on the way and carries it out
+// { a, b, thing, with?, danger, back, grab? }
+KIND.loop = (s) => {
+    const A = tall ? [W * 0.5, H * 0.24] : [W * 0.25, H * 0.43], B = tall ? [W * 0.5, H * 0.6] : [W * 0.72, H * 0.43], size = 330 * U, N = 16, turn = 5.2;
+    const bow = tall ? [250 * U, 0] : [0, 235 * U], down = tall ? H * 0.55 : H * 0.75;
+    // u 0→1: there over the top, 1→2: back underneath
+    const way = (u) => { const go = u < 1, x = ease(go ? u : u - 1), p = go ? A : B, q = go ? B : A, k = Math.sin(Math.PI * x) * (go ? -1 : 1); return [mix(p[0], q[0], x) + bow[0] * k, mix(p[1], q[1], x) + bow[1] * k]; };
+    const path = (from, to, a) => { if (a <= 0) return; g.strokeStyle = alpha(C.slate, 0.6 * a); g.lineWidth = 96 * U; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); for (let i = 0; i <= 30; i++) { const p = way(from + ((to - from) * i * a) / 30); if (i) g.lineTo(...p); else g.moveTo(...p); } g.stroke(); };
+    const early = s.back <= 0.01;
+    const items = Array.from({ length: N }, (_, i) => {
+        const t0 = 0.6 + (i * turn) / N + (rnd(i) - 0.5) * 0.15;          // when it leaves A
+        const wait = early ? 0 : Math.max(0, s.back + (i * turn) / N - (t0 + turn / 2));   // it stays at B until the voice sends them back, one after another
+        let out = null;
+        if (s.grab != null) { let k = 0; const at = () => t0 + turn / 2 + wait + k * turn; while (at() < s.grab + 0.4) k++; out = at() + rnd(i * 3) * 0.3; }
+        return { i, t0, wait, out };
+    });
+    return (t) => {
+        path(0, 1, ease(t / 1.2)); path(1, 1.9999, early ? ease((t - 0.4) / 1.2) : on(t, s.back - 0.3, 1.1));
+        const leave = s.grab != null ? on(t, s.grab, 0.9) : 0;
+        if (leave > 0) { g.strokeStyle = alpha(C.teal, 0.2 * leave); g.lineWidth = 120 * U; g.lineCap = 'round'; g.beginPath(); g.moveTo(...B); g.lineTo(B[0], B[1] + down * leave); g.stroke(); }
+        icon(s.a, ...A, size * pop(t, 0.1, 0.8), col(C.dim, '#7f93a5', 0.5 + 0.5 * Math.sin(t * 2)));
+        icon(s.b, ...B, size * pop(t, 0.3, 0.8), col(C.dim, C.teal, leave * 0.45), { glow: 45 * leave, glowColor: C.teal });
+        for (const { i, t0, wait, out } of items) {
+            if (t < t0) continue;
+            let x = t - t0, p, a = Math.min(1, x / 0.3), carried = 0;
+            if (out != null && t >= out) { const k = (t - out) / 2.6; carried = Math.min(1, k * 4); p = [B[0] + (rnd(i * 5) - 0.5) * 60 * U, B[1] + down * k * k]; a = 1 - clamp((k - 0.8) / 0.2); }
+            else {
+                if (x > turn / 2) x = Math.max(turn / 2, x - wait);
+                p = way(((x / turn) * 2) % 2);
+                if (x <= turn / 2 + 1e-6 && t > t0 + turn / 2) p = [B[0] + Math.sin(t * 1.4 + i * 2) * 70 * U, B[1] + Math.cos(t * 1.1 + i * 3) * 70 * U];
+            }
+            if (a <= 0) continue;
+            p = [p[0] + (rnd(i * 7) - 0.5) * 34 * U, p[1] + (rnd(i * 9) - 0.5) * 34 * U];
+            if (carried && s.with) icon(s.with, p[0], p[1], 120 * U * pop(carried, 0, 1), C.ink, { a });
+            thing(s.thing, i * 31, p[0], p[1] - (carried ? 34 * U : 0), 32 * U, t, { danger: s.danger ? 1 : 0, a });
+        }
+    };
+};
+
+// SET: the few things the story stands on, lit one by one as they are named, put out as they are taken away
+// items: [{ icon, t, off? }]
+KIND.set = (s) => {
+    const n = s.items.length, size = Math.min(330 * U, (tall ? H * 0.6 : W * 0.7) / n), P = (k) => (tall ? [W * 0.5, H * (0.14 + (0.72 * (k + 0.5)) / n)] : [W * (0.08 + (0.84 * (k + 0.5)) / n), H * 0.47]);
+    return (t) => s.items.forEach((q, k) => {
+        const [x, y] = P(k), born = pop(t, 0.2 + k * 0.2, 0.8), lit = pop(t, q.t, 0.6), off = q.off != null ? on(t, q.off, 0.45) : 0, live = Math.min(1, lit) * (1 - off);
+        const r = size * 0.72 * born;
+        g.save(); g.globalAlpha = born; g.fillStyle = alpha(C.slate, 0.4); g.strokeStyle = col(C.slate, off > 0.02 ? C.coral : C.gold, Math.max(live, off * 0.8)); g.lineWidth = 7 * U;
+        if (live > 0) { g.shadowColor = C.gold; g.shadowBlur = 55 * U * live; }
+        g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.stroke(); g.restore();
+        icon(q.icon, x + shake(t, q.off ?? 1e9, 0.5) * 9 * U, y, size * 0.82 * born * (1 + 0.1 * Math.sin(clamp((t - q.t) / 0.6) * Math.PI)), col(C.dim, C.gold, live), { a: 1 - 0.35 * off });
+        if (off > 0) { const d = r * 0.71; g.save(); g.strokeStyle = C.coral; g.lineWidth = 16 * U; g.lineCap = 'round'; g.beginPath(); g.moveTo(x - d, y - d); g.lineTo(x - d + 2 * d * off, y - d + 2 * d * off); g.stroke(); g.restore(); }
+    });
+};
+
+// ZOOM: deeper and deeper — levels: [{ icon, t }]
+KIND.zoom = (s) => {
+    const n = s.levels.length;
+    return (t) => {
+        for (let k = 0; k < n; k++) {
+            const q = s.levels[k], nx = s.levels[k + 1], into = nx ? ease((t - (nx.t - 1.0)) / 1.7) : 0, here = k ? ease((t - (q.t - 0.5)) / 1.3) : pop(t, 0.1, 0.9);
+            if (here <= 0 || into >= 1) continue;
+            const z = (k ? 0.12 + 0.88 * here : here) * (1 + into ** 2 * 7), a = Math.min(here, 1) * (1 - into ** 1.4);
+            // (the circle of light the eye goes through)
+            g.save(); g.globalAlpha = a; const r = 430 * U * z, gr = g.createRadialGradient(W / 2, H / 2, r * 0.1, W / 2, H / 2, r); gr.addColorStop(0, alpha(k === n - 1 ? C.gold : C.dim, 0.35)); gr.addColorStop(0.92, alpha(C.slate, 0.35)); gr.addColorStop(1, alpha(C.slate, 0)); g.fillStyle = gr; g.beginPath(); g.arc(W / 2, H / 2, r, 0, 7); g.fill();
+            g.strokeStyle = alpha(C.ink, 0.35); g.lineWidth = 3 * U; g.beginPath(); g.arc(W / 2, H / 2, r * 0.93, 0, 7); g.stroke(); g.restore();
+            icon(q.icon, W / 2, H / 2, 470 * U * z, k === n - 1 ? C.gold : C.ink, { a, rot: Math.sin(t * 0.7) * 0.02, glow: k === n - 1 ? 40 : 0 });
+        }
+    };
+};
+
+// MAP: from the wide world to the place — places: [{ name, lat, lon, t }], route: true draws the way between them
+KIND.map = (s) => {
+    const arcs = WORLD.arcs.map((a) => { let x = 0, y = 0; return a.map(([p, q]) => { x += p; y += q; return [x * WORLD.transform.scale[0] + WORLD.transform.translate[0], y * WORLD.transform.scale[1] + WORLD.transform.translate[1]]; }); });
+    const ring = (r) => r.flatMap((i, k) => { const a = i < 0 ? [...arcs[~i]].reverse() : arcs[i]; return k ? a.slice(1) : a; });
+    const rings = WORLD.objects.countries.geometries.flatMap((q) => (q.type === 'Polygon' ? [q.arcs] : q.type === 'MultiPolygon' ? q.arcs : [])).flatMap((p) => p.map(ring));
+    const my = (lat) => (Math.log(Math.tan(Math.PI / 4 + (clamp(lat, -80, 84) * Math.PI) / 360)) * 180) / Math.PI;
+    // (the map is turned so that the places lie in its middle, never across its edge)
+    const P = s.places, sx = P.reduce((a, p) => a + Math.cos((p.lon * Math.PI) / 180), 0), sy = P.reduce((a, p) => a + Math.sin((p.lon * Math.PI) / 180), 0), mid = (Math.atan2(sy, sx) * 180) / Math.PI;
+    const X = (lon) => ((((lon - mid + 180) % 360) + 360) % 360) - 180;
+    const pt = P.map((p) => [X(p.lon), -my(p.lat)]);
+    const flat = rings.map((r) => { const o = []; let prev = null; for (const [a, b] of r) { let x = X(a); if (prev != null) { while (x - prev > 180) x -= 360; while (x - prev < -180) x += 360; } prev = x; o.push([x, -my(b)]); } return o; });
+    const land = new Path2D(); for (const o of flat) for (const sh of [0, -360, 360]) { if (o.every((q) => Math.abs(q[0] + sh) > 200)) continue; o.forEach((q, i) => (i ? land.lineTo(q[0] + sh, q[1]) : land.moveTo(q[0] + sh, q[1]))); land.closePath(); }
+    const xs = pt.map((p) => p[0]), ys = pt.map((p) => p[1]), span = Math.max((Math.max(...xs) - Math.min(...xs)) / W, (Math.max(...ys) - Math.min(...ys)) / H);
+    const near = Math.min(W / (tall ? 14 : 26), 0.52 / Math.max(span, 1e-6)), far = W / (tall ? 90 : 170), c1 = [(Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...ys) + Math.min(...ys)) / 2];
+    return (t) => {
+        const go = ease((t - 0.3) / Math.max(2.2, P[0].t + 0.4)), z = far * (Math.max(near, far) / far) ** go * (1 + 0.004 * t);
+        const at = (p) => [W / 2 + (p[0] - c1[0]) * z, H / 2 + (p[1] - c1[1]) * z];
+        g.save(); g.translate(W / 2 - c1[0] * z, H / 2 - c1[1] * z); g.scale(z, z);
+        g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 30 * U; g.fillStyle = '#3a4a57'; g.fill(land, 'evenodd'); g.shadowBlur = 0;
+        g.strokeStyle = 'rgba(236,229,214,.22)'; g.lineWidth = (2 * U) / z; g.lineJoin = 'round'; g.stroke(land); g.restore();
+        if (s.route) for (let i = 1; i < P.length; i++) {
+            const k = ease((t - (P[i].t - 1.4)) / 1.4); if (k <= 0) continue;
+            const a = at(pt[i - 1]), b = at(pt[i]), m = [(a[0] + b[0]) / 2 - (b[1] - a[1]) * 0.16, (a[1] + b[1]) / 2 + (b[0] - a[0]) * 0.16 * (b[0] > a[0] ? -1 : 1)];
+            g.save(); g.strokeStyle = C.gold; g.lineWidth = 7 * U; g.lineCap = 'round'; g.setLineDash([2 * U, 17 * U]); g.beginPath();
+            for (let v = 0; v <= 40; v++) { const u = (v / 40) * k, x = (1 - u) ** 2 * a[0] + 2 * u * (1 - u) * m[0] + u * u * b[0], y = (1 - u) ** 2 * a[1] + 2 * u * (1 - u) * m[1] + u * u * b[1]; if (v) g.lineTo(x, y); else g.moveTo(x, y); }
+            g.stroke(); g.restore();
+        }
+        P.forEach((p, i) => {
+            const k = pop(t, p.t, 0.6); if (k <= 0) return;
+            const [x, y] = at(pt[i]);
+            for (let w = 0; w < 3; w++) { const v = ((t - p.t) * 0.45 + w / 3) % 1; g.strokeStyle = alpha(C.gold, 0.6 * (1 - v)); g.lineWidth = 4 * U; g.beginPath(); g.arc(x, y, (16 + 95 * v) * U, 0, 7); g.stroke(); }
+            ball(x, y, 17 * U * k, C.gold);
+            text(p.name, x, y - 74 * U, 66 * U, C.ink, { a: on(t, p.t + 0.15, 0.5) });
+        });
+    };
+};
+
+window.start = async (spec, w, h) => {
+    S = spec; W = w; H = h; U = Math.min(w, h) / 1080; tall = h > w; cv.width = w; cv.height = h;
+    await Promise.all([...document.fonts].map((f) => f.load()));
+    bgc = document.createElement('canvas'); bgc.width = w; bgc.height = h;
+    const b = bgc.getContext('2d'), q = b.createRadialGradient(w / 2, h * 0.46, 0, w / 2, h * 0.5, Math.hypot(w, h) * 0.56);
+    q.addColorStop(0, C.bg0); q.addColorStop(1, C.bg1); b.fillStyle = q; b.fillRect(0, 0, w, h);
+    // (a fine grain: a smooth dark gradient shows bands once it is compressed)
+    const im = b.getImageData(0, 0, w, h); for (let i = 0; i < im.data.length; i += 4) { const z = (rnd(i) - 0.5) * 7; im.data[i] += z; im.data[i + 1] += z; im.data[i + 2] += z; } b.putImageData(im, 0, 0);
+    scene = KIND[spec.kind](spec);
+    return true;
+};
+window.draw = (t) => {
+    if (S.stopAt) t = Math.min(t, S.stopAt);
+    t += S.skip || 0;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.drawImage(bgc, 0, 0);
+    for (let i = 0; i < 46; i++) { const x = ((rnd(i) + t * 0.004 * (rnd(i + 90) + 0.3)) % 1) * W, y = ((rnd(i + 50) - t * 0.006 * (rnd(i + 70) + 0.2) + 5) % 1) * H; g.fillStyle = `rgba(236,229,214,${0.05 + 0.09 * rnd(i + 9)})`; g.beginPath(); g.arc(x, y, (1.5 + 3 * rnd(i + 3)) * U, 0, 7); g.fill(); }
+    // (the camera never stands still)
+    const z = 1 + 0.035 * clamp(t / Math.max(6, S.d)); g.translate(W / 2, H / 2); g.scale(z, z); g.translate(-W / 2, -H / 2);
+    scene(t);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+};
+window.shot = (t) => { window.draw(t); return cv.toDataURL('image/jpeg', 0.95).slice(23); };

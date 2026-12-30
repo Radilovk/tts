@@ -21,7 +21,7 @@ if (o >= 0) argv[o + 1] = out; else argv.push('--out', out);
 const mi = process.argv.indexOf('--media');
 if (mi > 0) argv.push('--media', resolve(process.argv[mi + 1]));
 const env = { ...process.env, REPLAY: 'replay', REPLAY_DIR: cassette, REPLAY_LIVE_FREE: process.argv.includes('--offline') ? '' : '1' };
-for (const k of Object.keys(env)) if (/^(GEMINI_|PIXABAY|PEXELS|EUROPEANA|SMITHSONIAN|CLOUDFLARE|OPENROUTER)/.test(k)) delete env[k];     // (never a real key: nothing may be paid for)
+for (const k of Object.keys(env)) if (/^(GEMINI_|PIXABAY|PEXELS|EUROPEANA|SMITHSONIAN|OPENALEX|CLOUDFLARE|OPENROUTER)/.test(k)) delete env[k];     // (never a real key: nothing may be paid for)
 const r = spawnSync('node', ['--import', resolve('scripts/video/test/replay.mjs'), ...argv], { stdio: 'inherit', env });
 spawnSync('node', [resolve('scripts/video/check-plan.mjs'), out], { stdio: 'inherit' });
 process.exit(r.status ?? 1);
