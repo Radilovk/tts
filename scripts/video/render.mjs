@@ -494,46 +494,60 @@ export async function renderShard(dir, k, n) {
     const files = new Array(shots.length);
     // downloads and renders: several at once (network and CPU overlap)
     let done = 0, moved = 0;
-    await pool(shots, Math.max(3, Math.min(8, cpus().length * 2)), async (shot, j) => {
+    // one picture tried for one shot: downloaded, checked, rendered → done
+    const tryAsset = async (shot, j, a, m) => {
         const out = join(work, `s-${String(shot.index).padStart(4, '0')}.mp4`);
-        for (const [m, a] of (shot.assets || []).entries()) {
-            const f = join(work, `a-${shot.index}-${m}${a.kind === 'video' ? '.vid' : '.img'}`);
-            // a name card: the person's name on a dark ground (no free picture of them exists, and
-            // a stranger must never stand in for them)
-            if (a.kind === 'card') {
-                try { await renderCard(shot, out, a); files[j] = out; shot.used = a; shot.usedFile = null; break; } catch (e) { log(`  кадър ${shot.index + 1}: ${e.message}`); continue; }
-            }
-            if (a.kind === 'diagram') {
-                try { await renderDrawn(shot, out, a); files[j] = out; shot.used = a; shot.usedFile = null; break; } catch (e) { log(`  кадър ${shot.index + 1}: схемата не стана (${e.message}) — кадър вместо нея`); continue; }
-            }
-            try {
-                if (!(await download(a, f, shot.frames / FPS))) continue;
-                let at = null;
-                if (a.kind === 'video') {
-                    const D = probeDuration(f);
-                    if (!D) continue;
-                    // (the part that looks like the approved thumbnail, else the middle)
-                    const d = shot.frames / FPS;
-                    at = a.from != null ? Math.max(0, Math.min(a.from, D - d - 0.1)) : await matchStart(f, a, d, D).catch(() => null);
-                    const seg = at != null ? { start: at, len: Math.min(d, D - at) } : segment(D, d);
-                    if (!a.mine && await junk(f, seg, shot.visual || '')) { log(`  отхвърлен (лого/надпис): ${a.page}`); continue; }
-                    shot.shown = seg;
-                    if (at != null) moved++;
-                // (text in a photo is refused — unless the Eye scored it strong for its own line: a food label
-                // for "the calories on the label" IS the picture; refusing it held the shot before for 5 s)
-                } else if (!a.exact && (a.score ?? 0) < 7 && hasText(f)) { log(`  отхвърлена снимка (надписи): ${a.page}`); continue; }
-                // (the words name what the planned picture shows: a stand-in picture gets none)
-                await renderShot(a, f, out, shot.frames, shot.index, FI(shot), FO(shot), at, a.exact ? shot.label : null, { beat: shot.beat, lead: shot.lead, end: shot.endFade, tease: shot.tease, strike: shot.strike, proof: shot.proof, start: shot.start });
-                files[j] = out;
-                shot.used = a;
-                shot.usedFile = f;
-                break;
-            } catch (e) { log(`  кадър ${shot.index + 1}: ${e.message}`); }
+        const f = join(work, `a-${shot.index}-${m}${a.kind === 'video' ? '.vid' : '.img'}`);
+        // a name card: the person's name on a dark ground (no free picture of them exists, and
+        // a stranger must never stand in for them)
+        if (a.kind === 'card') {
+            try { await renderCard(shot, out, a); files[j] = out; shot.used = a; shot.usedFile = null; return true; } catch (e) { log(`  кадър ${shot.index + 1}: ${e.message}`); return false; }
         }
+        if (a.kind === 'diagram') {
+            try { await renderDrawn(shot, out, a); files[j] = out; shot.used = a; shot.usedFile = null; return true; } catch (e) { log(`  кадър ${shot.index + 1}: схемата не стана (${e.message}) — кадър вместо нея`); return false; }
+        }
+        try {
+            if (!(await download(a, f, shot.frames / FPS))) return false;
+            let at = null;
+            if (a.kind === 'video') {
+                const D = probeDuration(f);
+                if (!D) return false;
+                // (the part that looks like the approved thumbnail, else the middle)
+                const d = shot.frames / FPS;
+                at = a.from != null ? Math.max(0, Math.min(a.from, D - d - 0.1)) : await matchStart(f, a, d, D).catch(() => null);
+                const seg = at != null ? { start: at, len: Math.min(d, D - at) } : segment(D, d);
+                if (!a.mine && await junk(f, seg, shot.visual || '')) { log(`  отхвърлен (лого/надпис): ${a.page}`); return false; }
+                shot.shown = seg;
+                if (at != null) moved++;
+            // (text in a photo is refused — unless the Eye, which gives 0 to any text, approved it for its own line: cells under a
+            // microscope and an old petrol pump were refused as "captions", and the picture before each stood twice; a food label
+            // for "the calories on the label" IS the picture; refusing it held the shot before for 5 s)
+            } else if (!a.exact && (a.score ?? 0) < 6 && hasText(f)) { log(`  отхвърлена снимка (надписи): ${a.page}`); return false; }
+            // (the words name what the planned picture shows: a stand-in picture gets none)
+            await renderShot(a, f, out, shot.frames, shot.index, FI(shot), FO(shot), at, a.exact ? shot.label : null, { beat: shot.beat, lead: shot.lead, end: shot.endFade, tease: shot.tease, strike: shot.strike, proof: shot.proof, start: shot.start });
+            files[j] = out;
+            shot.used = a;
+            shot.usedFile = f;
+            return true;
+        } catch (e) { log(`  кадър ${shot.index + 1}: ${e.message}`); }
+        return false;
+    };
+    await pool(shots, Math.max(3, Math.min(8, cpus().length * 2)), async (shot, j) => {
+        for (const [m, a] of (shot.assets || []).entries()) if (await tryAsset(shot, j, a, m)) break;
         process.stdout.write(`\rЧаст ${k + 1}/${n}: ${++done} от ${shots.length} кадъра   `);
     });
     process.stdout.write('\n');
     if (moved) log(`  клипове, взети от мястото, което прилича на одобрената снимка: ${moved}`);
+    // A shot whose every asset failed takes a stand-in nobody used from the shots around it (±3: the Eye approved it for a
+    // line close by). (Most shots have no stand-in of their own; four such shots of one film showed the picture before twice.)
+    for (let j = 0; j < shots.length; j++) {
+        if (files[j]) continue;
+        const near = [-1, 1, -2, 2, -3, 3].map((d) => shots[j + d]).filter((s) => s?.used && s.used.kind !== 'card' && !s.tease);
+        for (const s of near) for (const a of s.assets.slice(1)) {
+            if (files[j] || a.kind === 'card' || a.kind === 'diagram' || a.exact || plan.shots.some((q) => (q.assets || [])[0]?.url === a.url) || shots.some((q) => q.used?.url === a.url)) continue;
+            if (await tryAsset(shots[j], j, a, `n${shots.indexOf(s)}`)) log(`  кадър ${shots[j].index + 1}: взема резервна картина от съседен кадър`);
+        }
+    }
     // A shot whose every asset failed. First: an unshown part of a neighbouring CLIP (another moment
     // of the same footage). Otherwise its time goes to a neighbour, rendered again that much longer —
     // the same photo twice in a row looked like a mistake (the render test caught it), and a black

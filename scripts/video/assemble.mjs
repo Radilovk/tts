@@ -272,7 +272,7 @@ export function assemble(scenes, { sim = () => null, rules = RULES } = {}) {
     // 6. each shot keeps two stand-ins (its own scene's fitting pictures nobody shows), used only if its
     // file fails to download or a pause needs a second picture
     const shots = slots.filter((x) => x.asset).map((x) => {
-        const alts = scenes[x.scene].cands.filter((c) => !usedIds.has(c.id) && c.score >= OK && c.kind !== 'card'
+        const alts = scenes[x.scene].cands.filter((c) => !usedIds.has(c.id) && c.score >= OK - 1 && c.kind !== 'card'
             && used.every((u) => like(c, u.c) < R.copy)).sort((a, b) => b.score - a.score).slice(0, 2);
         alts.forEach((c) => usedIds.add(c.id));
         return { scene: x.scene, start: x.start, end: x.end, asset: x.asset, alts, weak: !!x.weak, borrowed: !!x.borrowed };
