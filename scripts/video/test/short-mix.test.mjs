@@ -29,6 +29,10 @@ test('several pictures share one sentence', () => {
     const [a, b] = ['a', 'b'].map((u) => m.shots.find((x) => x.assets[0].url === u));
     assert.ok(a.end === b.start && Math.abs(a.end - 6) < 0.05);
 });
+test('a first sentence that starts between two frames never gets a time before zero', () => {
+    const p = { ...plan, sentences: plan.sentences.map((x) => ({ ...x, start: x.start + 0.025 })) };
+    assert.ok(mixPlan(p, runs('2,3')).sentences.every((x) => x.start >= 0));
+});
 test('another picture stands exactly on its sentence', () => {
     const m = repaint(mixPlan(plan, runs('0-2,4')), { 1: { kind: 'video', url: 'new' }, 4: { kind: 'video', url: 'last' } });
     whole(m);

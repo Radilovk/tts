@@ -2,7 +2,7 @@
 // and Shorts recognised among the uploads by their length (youtube.mjs). No network.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { localize, describe, LOCALES, label } from '../locales.mjs';
+import { localize, describe, hashtags, LOCALES, label } from '../locales.mjs';
 import { window, chunks, wrap } from '../shorts.mjs';
 import { matchShorts, retentionAt, soundRetention, withLine } from '../../youtube.mjs';
 
@@ -113,4 +113,11 @@ test('a line added to a live description: before the hashtags, once, the rest as
     assert.equal(n, 'Title #Shorts\n\nThe film: https://youtu.be/x\n\nMusic: K\n\n#History #Shorts');
     assert.equal(withLine(n, line), n);
     assert.equal(withLine('Only text', line), 'Only text\n\nMusic: K');
+});
+
+test('hashtags: the subject first, then documentary; nothing but real hashtags, none twice', () => {
+    assert.equal(hashtags('en', '#Detox #Health'), '#Detox #Health #Documentary');
+    assert.equal(hashtags('de', 'Detox, #Gesundheit #Doku'), '#Gesundheit #Doku');
+    assert.equal(hashtags('en', '', '#Shorts'), '#Shorts');
+    assert.match(describe('fr', { title: 'T', hook: 'H', hashtags: '#Détox #Santé' }), /\n\n#Détox #Santé #documentaire\n$/);
 });

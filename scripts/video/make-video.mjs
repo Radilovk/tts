@@ -1201,7 +1201,7 @@ if (pack) {
     const { localize, LOCALES } = await import('./locales.mjs');
     const codes = [...LOCALES, ...(LANG === 'en' ? [] : ['en'])].filter((c) => c !== LANG && c.split('-')[0] !== LANG);
     pack.i18n = await localize({
-        title: pack.titles?.[0]?.main || title, hook: pack.hook?.main || '',
+        title: pack.titles?.[0]?.main || title, hook: pack.hook?.main || '', hashtags: pack.hashtags?.main || '',
         chapters: (pack.chapters || []).map((c) => c.main),
         shorts: (pack.shorts || []).map((x) => ({ title: x.title?.main || x.hook?.main || '', line: x.line?.main || '' })),
     }, { generate, parseJson, apiKey: KEY, log, codes });

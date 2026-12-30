@@ -10,7 +10,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { label } from './locales.mjs';
+import { label, hashtags } from './locales.mjs';
 import { mixSound, soundEvents, creditOf } from './sound.mjs';
 
 const sec = (t) => { const [h, m, s] = t.replace(',', '.').split(':'); return +h * 3600 + +m * 60 + +s; };
@@ -126,10 +126,13 @@ export async function shorts(dir, { log = console.log } = {}) {
         // the texts: {{VIDEO}} becomes the film's link when they are put on YouTube
         // (the music's author is named here too, as its licence asks)
         const themes = piece?.own ? [piece.own.bed.track.title] : existsSync(join(dir, 'mix.m4a')) ? soundEvents(plan).beds.filter((b) => b.from < z && b.to > a).map((b) => b.track.title) : [];
-        const text = (l, title, line) => [`${title} #Shorts`, line, `${label(l).film}: https://youtu.be/{{VIDEO}}`, creditOf(themes), `${label(l).tags} #Shorts`].filter(Boolean).join('\n\n') + '\n';
-        writeFileSync(join(f, 'description.txt'), text(main, sh.title?.main || sh.hook?.main || plan.title, sh.line?.main || ''));
-        if (main !== 'bg' && (sh.title?.bg || sh.hook?.bg)) writeFileSync(join(f, 'description-bg.txt'), text('bg', sh.title?.bg || sh.hook?.bg, sh.line?.bg || ''));
-        for (const [l, x] of Object.entries(P.i18n || {})) if (x.shorts?.[k]) writeFileSync(join(f, `description-${l}.txt`), text(l, x.shorts[k].title, x.shorts[k].line));
+        // pictures whose licence asks for their author's name (CC BY): named under the Short they are in
+        const shown = piece ? plan.shots.filter((x) => x.end > sh.start + 0.05 && x.start < sh.end - 0.05).map((x) => x.assets?.[0]).filter((x) => /^CC BY/i.test(x?.license || '')) : [];
+        const pics = [...new Map(shown.map((x) => [x.page, `• ${x.author} (${x.license}): ${x.page}`])).values()].join('\n');
+        const text = (l, title, line, tags) => [`${title} #Shorts`, line, `${label(l).film}: https://youtu.be/{{VIDEO}}`, creditOf(themes), pics, hashtags(l, tags || (l === main ? P.hashtags?.main : l === 'bg' ? P.hashtags?.bg : P.i18n?.[l]?.hashtags), '#Shorts')].filter(Boolean).join('\n\n') + '\n';
+        writeFileSync(join(f, 'description.txt'), text(main, sh.title?.main || sh.hook?.main || plan.title, sh.line?.main || '', sh.tags?.main));
+        if (main !== 'bg' && (sh.title?.bg || sh.hook?.bg)) writeFileSync(join(f, 'description-bg.txt'), text('bg', sh.title?.bg || sh.hook?.bg, sh.line?.bg || '', sh.tags?.bg));
+        for (const [l, x] of Object.entries(P.i18n || {})) if (x.shorts?.[k]) writeFileSync(join(f, `description-${l}.txt`), text(l, x.shorts[k].title, x.shorts[k].line, x.shorts[k].tags));
         if (bg && bg.length === subs.length) writeFileSync(join(f, 'captions-bg.srt'), window(subs.map((s, i) => ({ ...s, text: bg[i].text })), a, z));
         writeFileSync(join(f, 'comment.txt'), `${label(main).film} 👉 https://youtu.be/{{VIDEO}}\n`);
         // the Short's Bulgarian audio track, cut from the film's Bulgarian dub at the same sentences and

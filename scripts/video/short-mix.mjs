@@ -35,7 +35,7 @@ export function mixPlan(plan, list, gap = 0.2) {
             rest.assets = s.assets.map((x) => (x.kind === 'diagram' ? { ...x, diagram: { ...x.diagram, t0: x.diagram.t0 - a + t } } : x));
             shots.push({ ...rest, start, end, frames: Math.max(2, fr(end) - fr(start)), dipIn: false, dipOut: false });
         });
-        for (let n = i; n <= j; n++) sentences.push({ ...S[n], from: n, start: S[n].start - a + t, end: S[n].end - a + t });
+        for (let n = i; n <= j; n++) sentences.push({ ...S[n], from: n, start: Math.max(0, S[n].start - a + t), end: S[n].end - a + t });
         cuts.push({ a, z });
         t = fr(t + d + gap) / FPS;
     }
@@ -80,13 +80,25 @@ export function mix(dir, out, spec, texts, gap = 0.2) {
     const bg = join(dir, 'captions-bg.srt');
     if (existsSync(bg)) {
         const B = readSrt(bg);
-        if (B.length === plan.sentences.length) writeFileSync(join(out, 'captions-bg.srt'), srt(m.sentences.map((s) => ({ a: s.start, z: s.end - 0.05, text: texts.trim?.[s.from]?.bg || B[s.from].text }))));
+        const same = B.length === plan.sentences.length, dubs = join(dir, 'dubs');
+        // the Bulgarian dub, cut at the same sentences: each run starts where its picture starts and is
+        // hurried only when it is longer than its place (the film's own dub is already laid over the picture)
+        for (const f of ['voice-bg.m4a', 'audio-bg.m4a']) if (same && existsSync(join(dubs, f))) {
+            const list = runs(spec), D = m.cuts.map((c) => c.z - c.a + gap);
+            const parts = list.map(([i, j], k) => {
+                const a = B[i].a, z = B[j].z + 0.05, r = Math.max(1, (z - a) / (D[k] - 0.04));
+                return `[0:a]atrim=${a.toFixed(3)}:${z.toFixed(3)},asetpts=PTS-STARTPTS,atempo=${r.toFixed(4)},afade=t=in:d=0.015,apad,atrim=0:${D[k].toFixed(3)}[p${k}]`;
+            });
+            const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', join(dubs, f), '-filter_complex', `${parts.join(';')};${list.map((_, k) => `[p${k}]`).join('')}concat=n=${list.length}:v=0:a=1[o]`, '-map', '[o]', '-c:a', 'aac', '-b:a', '192k', join(out, 'dubs', f)]);
+            if (r.status) throw new Error(String(r.stderr).slice(0, 300));
+        }
+        if (same) writeFileSync(join(out, 'captions-bg.srt'), srt(m.sentences.map((s) => ({ a: s.start, z: s.end - 0.05, text: texts.trim?.[s.from]?.bg || B[s.from].text }))));
     }
     writeFileSync(join(out, 'video.mp4'), '');   // (the Short is made from the shots, not from the film's picture)
-    const { mood = 'mystery', title, line, i18n = {} } = texts;
+    const { mood = 'mystery', title, line, tags, i18n = {} } = texts;
     const p = { ...plan, total: m.total, shots: m.shots, sentences: m.sentences.map(({ from, ...s }) => s), turns: [], ident: undefined,
         package: { subject: plan.package?.subject, titles: [title], chapters: [{ t: 0, mood, main: title.main }], i18n: Object.fromEntries(Object.entries(i18n).map(([l, x]) => [l, { shorts: [x] }])),
-            shorts: [{ start: 0, end: m.sentences.at(-1).end, title, hook: title, line }] } };
+            shorts: [{ start: 0, end: m.sentences.at(-1).end, title, hook: title, line, tags }] } };
     writeFileSync(join(out, 'plan.json'), JSON.stringify(p));
     return p;
 }

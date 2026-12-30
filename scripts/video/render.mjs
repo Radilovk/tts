@@ -700,7 +700,9 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     // YouTube takes at most 5000 characters: the study titles are shortened first, then the footage
     // list moves to credits.txt (for a pinned comment) — the sources and the AI note always stay
     const srcLinesOf = (cut) => (plan.sources || []).map((s) => `• ${s.title.length > cut ? `${s.title.slice(0, cut - 1)}…` : s.title}${s.url ? ` ${s.url}` : ''}`).join('\n');
-    const describe = (l, top, note, head) => {
+    const { hashtags } = await import('./locales.mjs');
+    const describe = (l, top, note, head) => `${described(l, top, note, head)}\n${hashtags(l, l === main ? plan.package?.hashtags?.main : l === 'bg' ? plan.package?.hashtags?.bg : plan.package?.i18n?.[l]?.hashtags)}\n`;
+    const described = (l, top, note, head) => {
         for (const cut of [400, 110, 70, 55, 40, 28]) {
             const src = srcLinesOf(cut);
             const block = src ? `${SRC_HEAD[l] || SRC_HEAD.en}:\n${src}\n\n` : '';
@@ -767,7 +769,7 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
         const times = (P.chapters || []).map((c) => fmtTime(c.t));
         const sourcesText = srcLinesOf(110);
         const write = (l, x) => writeFileSync(join(dir, `description-${l}.txt`), L10N.describe(l, { ...x, times, sources: sourcesText, music: plan.musicCredit }));
-        if (main !== 'bg' && !have.has('bg') && P.titles?.[0]?.bg) write('bg', { title: P.titles[0].bg, hook: P.hook?.bg || '', chapters: (P.chapters || []).map((c) => c.bg || c.main) });
+        if (main !== 'bg' && !have.has('bg') && P.titles?.[0]?.bg) write('bg', { title: P.titles[0].bg, hook: P.hook?.bg || '', hashtags: P.hashtags?.bg, chapters: (P.chapters || []).map((c) => c.bg || c.main) });
         const done = Object.entries(P.i18n || {}).filter(([l]) => !have.has(l));
         for (const [l, x] of done) write(l, x);
         if (done.length) log(`Описания на ${done.length} езика: ${done.map(([l]) => l).join(', ')}`);

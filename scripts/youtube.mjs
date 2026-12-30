@@ -14,7 +14,7 @@
 //   node scripts/youtube.mjs channel-apply [config.json]     the channel as in video/youtube-channel.json
 //   node scripts/youtube.mjs meta <dir> <videoId|latest>     a hand-uploaded video gets its title, description,
 //        languages, captions, playlist and AI disclosure from a "Make video" output; visibility untouched
-//   node scripts/youtube.mjs update <videoId> [--title …] [--description-file f] [--privacy …] [--publish-at ISO]
+//   node scripts/youtube.mjs update <videoId> [--title …] [--description-file f] [--privacy …] [--publish-at ISO | --unschedule]
 //   node scripts/youtube.mjs captions <videoId> <file.srt> <lang>
 //   node scripts/youtube.mjs thumbnail <videoId> <image>
 //   node scripts/youtube.mjs comments [videoId] [N]         the latest comments (on the channel or one video)
@@ -110,7 +110,7 @@ export async function list(n = 20) {
     const d = await call('GET', `${API}/videos?${q({ part: 'snippet,statistics,status,contentDetails', id: ids.join(',') })}`);
     for (const v of d.items) {
         const s = v.statistics;
-        log(`${v.id}  ${v.status.privacyStatus.padEnd(8)} ${v.snippet.publishedAt.slice(0, 10)}  ${(v.contentDetails?.duration || '').replace(/^PT/, '').toLowerCase().padEnd(7)} 👁 ${s.viewCount || 0}  👍 ${s.likeCount || 0}  💬 ${s.commentCount || 0}  ${v.snippet.title}`);
+        log(`${v.id}  ${v.status.privacyStatus.padEnd(8)} ${v.snippet.publishedAt.slice(0, 10)}  ${(v.contentDetails?.duration || '').replace(/^PT/, '').toLowerCase().padEnd(7)} 👁 ${s.viewCount || 0}  👍 ${s.likeCount || 0}  💬 ${s.commentCount || 0}  ${v.snippet.title}${v.status.publishAt ? `  ⏰ ${v.status.publishAt}` : ''}`);
     }
     return d.items;
 }
@@ -242,7 +242,7 @@ export async function upload(dir, { privacy = 'private', publishAt, lang } = {})
     return v;
 }
 
-export async function update(id, { title, descriptionFile, privacy, publishAt } = {}) {
+export async function update(id, { title, descriptionFile, privacy, publishAt, unschedule } = {}) {
     const d = await call('GET', `${API}/videos?${q({ part: 'snippet,status', id })}`);
     const v = d.items?.[0];
     if (!v) throw new Error(`Няма видео ${id} в канала.`);
@@ -253,6 +253,10 @@ export async function update(id, { title, descriptionFile, privacy, publishAt } 
     const status = { privacyStatus: v.status.privacyStatus, selfDeclaredMadeForKids: v.status.selfDeclaredMadeForKids ?? false, embeddable: v.status.embeddable, license: v.status.license, publicStatsViewable: v.status.publicStatsViewable, containsSyntheticMedia: v.status.containsSyntheticMedia };
     if (privacy) status.privacyStatus = privacy;
     if (publishAt) { status.privacyStatus = 'private'; status.publishAt = new Date(publishAt).toISOString(); }
+    // a change without publishAt takes the video off the schedule, though the answer may still show the old
+    // hour (seen 30.12.2026): the hour is sent again, unless the video is to leave the schedule
+    else if (unschedule) { status.privacyStatus = 'private'; status.publishAt = null; }
+    else if (!privacy && v.status.publishAt) status.publishAt = v.status.publishAt;
     const r = await call('PUT', `${API}/videos?${q({ part: 'snippet,status' })}`, { json: { id, snippet, status } });
     log(`Обновено: ${id} — „${r.snippet.title}“, ${r.status.privacyStatus}${r.status.publishAt ? `, публикуване ${r.status.publishAt}` : ''}`);
     return r;
@@ -708,7 +712,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         else if (cmd === 'languages') await languages(rest[0]);
         else if (cmd === 'list') await list(Number(rest[0]) || 20);
         else if (cmd === 'upload') await upload(rest[0], { privacy: f.privacy || 'private', publishAt: f['publish-at'], lang: f.lang });
-        else if (cmd === 'update') await update(rest[0], { title: f.title, descriptionFile: f['description-file'], privacy: f.privacy, publishAt: f['publish-at'] });
+        else if (cmd === 'update') await update(rest[0], { title: f.title, descriptionFile: f['description-file'], privacy: f.privacy, publishAt: f['publish-at'], unschedule: !!f.unschedule });
         else if (cmd === 'add-line') await addLine(rest[0], rest.slice(1).join(' '), { yes: !!f.yes });
         else if (cmd === 'captions') await captions(rest[0], rest[1], rest[2]);
         else if (cmd === 'thumbnail') await thumbnail(rest[0], rest[1]);
