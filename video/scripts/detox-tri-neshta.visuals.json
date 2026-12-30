@@ -224,6 +224,27 @@
   },
   {
    "kind": "flow",
+   "from": "Deaf to insulin",
+   "to": "keeps on pouring",
+   "thing": "cube",
+   "stations": [
+    {
+     "icon": "liver"
+    },
+    {
+     "icon": "blood_vessel"
+    }
+   ],
+   "events": [
+    {
+     "cue": "keeps on pouring",
+     "at": 1,
+     "does": "fill"
+    }
+   ]
+  },
+  {
+   "kind": "flow",
    "from": "When a cell starts to go bad",
    "to": "the sick cell carries on",
    "thing": "fire",
@@ -246,6 +267,32 @@
      "at": 1,
      "does": "off",
      "with": "syringe"
+    }
+   ]
+  },
+  {
+   "kind": "flow",
+   "from": "The gauge should be screaming",
+   "to": "signal that the gauge reads",
+   "thing": "cube",
+   "stations": [
+    {
+     "icon": "liver"
+    },
+    {
+     "icon": "bell_ringing"
+    }
+   ],
+   "events": [
+    {
+     "cue": "should be screaming",
+     "at": 1,
+     "does": "hit"
+    },
+    {
+     "cue": "destroys the very signal",
+     "at": 1,
+     "does": "off"
     }
    ]
   },
@@ -330,10 +377,6 @@
    "source": 7
   },
   {
-   "cue": "lower some of the forever",
-   "source": 8
-  },
-  {
    "cue": "no longer get bananas",
    "source": 9
   },
@@ -350,12 +393,24 @@
    "source": 12
   },
   {
+   "cue": "livers went a little deaf",
+   "source": 15
+  },
+  {
+   "cue": "fifteen percent more elastic",
+   "source": 30
+  },
+  {
+   "cue": "ten times faster than ordinary",
+   "source": 31
+  },
+  {
    "cue": "One explanation is",
    "source": 14
   },
   {
-   "cue": "A woman of sixty-five",
-   "source": 15
+   "cue": "people were hungrier",
+   "source": 32
   },
   {
    "cue": "more than half of the drip spas",
@@ -384,6 +439,18 @@
   {
    "cue": "sixty-one percent more benzene",
    "source": 22
+  },
+  {
+   "cue": "trained cyclists were tested",
+   "source": 34
+  },
+  {
+   "cue": "energy in the liver fall",
+   "source": 35
+  },
+  {
+   "cue": "turns it into uric acid",
+   "source": 36
   },
   {
    "cue": "making formaldehyde",
