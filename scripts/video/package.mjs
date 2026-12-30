@@ -126,3 +126,15 @@ export const scheduleText = (s) => s.map((x) => `${x.what === 'film' ? 'Филм
 // the chapter list for a description (k: 'main' or 'bg')
 export const chaptersText = (p, k) => (p?.chapters?.length ? p.chapters.map((c) => `${fmt(c.t)} ${c[k] || c.main}`).join('\n') : '');
 export { fmt as fmtTime };
+
+// The pinned comment: the finale's question, then the footage credits. YouTube takes 10,000 characters,
+// so the authors whose licence asks to be named (CC BY, CC BY-SA) come first; what does not fit are
+// whole lines from the end — the free stock libraries, which ask for no credit
+export function pinnedText(question, head, credits, max = 9500) {
+    const lines = String(credits || '').split('\n').filter(Boolean);
+    const rank = (l) => (/CC BY/i.test(l) || /^• Music:|creativecommons\.org/i.test(l) ? 0 : /Pixabay Content|Unsplash|Pexels|Mixkit|Coverr/i.test(l) ? 2 : 1);
+    const sorted = lines.map((l, i) => [rank(l), i, l]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
+    let out = [question, sorted.length ? `${head}:` : ''].filter(Boolean).join('\n\n');
+    for (const l of sorted) { if (out.length + l.length + 1 > max) break; out += `\n${l}`; }
+    return out;
+}

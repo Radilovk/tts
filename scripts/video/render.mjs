@@ -701,12 +701,14 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     // list moves to credits.txt (for a pinned comment) — the sources and the AI note always stay
     const srcLinesOf = (cut) => (plan.sources || []).map((s) => `• ${s.title.length > cut ? `${s.title.slice(0, cut - 1)}…` : s.title}${s.url ? ` ${s.url}` : ''}`).join('\n');
     const describe = (l, top, note, head) => {
-        for (const cut of [400, 110, 70]) {
+        for (const cut of [400, 110, 70, 55, 40, 28]) {
             const src = srcLinesOf(cut);
             const block = src ? `${SRC_HEAD[l] || SRC_HEAD.en}:\n${src}\n\n` : '';
             const full = `${top}\n\n${block}${note}\n\n${head}:\n${creditLines}\n`;
             if (full.length <= 4900) return full;
-            if (cut === 70) return `${top}\n\n${block}${note}\n\n${MORE[l] || MORE.en}\n`.slice(0, 4900);
+            // (never cut through the end: the music's author and licence stand there)
+            const short = `${top}\n\n${block}${note}\n\n${MORE[l] || MORE.en}\n`;
+            if (cut <= 70 && (short.length <= 4900 || cut === 28)) return short.length <= 4900 ? short : `${top.slice(0, 4900 - note.length - 80)}\n\n${note}\n\n${MORE[l] || MORE.en}\n`;
         }
     };
     const AI = {
@@ -770,8 +772,9 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
         for (const [l, x] of done) write(l, x);
         if (done.length) log(`Описания на ${done.length} езика: ${done.map(([l]) => l).join(', ')}`);
         // the pinned comment: the finale's question, then the footage credits (CC licences need them)
-        const pin = [P.pinned?.main, creditLines ? `${mainHead}:\n${creditLines}` : ''].filter(Boolean).join('\n\n');
-        if (pin) writeFileSync(join(dir, 'pinned.txt'), pin.slice(0, 9500) + '\n');
+        const { pinnedText } = await import('./package.mjs');
+        const pin = pinnedText(P.pinned?.main, mainHead, creditLines);
+        if (pin) writeFileSync(join(dir, 'pinned.txt'), pin + '\n');
     }
     const clips = used.filter((u) => u.used?.kind === 'video').length;
     log(`Готово: ${video} (${(statSync(video).size / 1048576).toFixed(1)} MB, ${(plan.total / 60).toFixed(1)} мин, ${used.length} кадъра: ${clips} клипа, ${used.length - clips} снимки)`);

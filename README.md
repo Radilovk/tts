@@ -599,8 +599,7 @@ Actions → YouTube → `meta-shorts-run <run>`. Цена: както кратк
 5. GitHub → Settings → Secrets and variables → Actions: `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN`.
    Проверка: Actions → YouTube → `whoami`.
 
-Ограничения на Google: видеа, качени през неодобрен (без audit) API проект, остават **частни** — публикувайте
-ги от Studio или кандидатствайте за [audit](https://support.google.com/youtube/contact/yt_api_form).
+Качените през API видеа на този канал стават публични и по график (проверено на 23.12.2026), без одобрение (audit) от Google.
 Квота: 10 000 единици на ден, едно качване ≈ 1 600 (≈ 6 видеа на ден). Миниатюра се качва само при потвърден
 канал (с телефон). Аудио писти на други езици през API не се качват — само от Studio („Езици“).
 
