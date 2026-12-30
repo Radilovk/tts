@@ -28,7 +28,7 @@ async function browser() {
     const p = spawn(bin, ['--headless=new', '--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--disable-dev-shm-usage', '--remote-debugging-port=0', `--user-data-dir=${dir}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
     const url = await new Promise((res, rej) => {
         let s = '';
-        const t = setTimeout(() => { p.kill('SIGKILL'); rej(new Error('браузърът не тръгна')); }, 30000);
+        const t = setTimeout(() => { p.kill('SIGKILL'); rej(new Error('браузърът не тръгна')); }, 90000);
         p.stderr.on('data', (d) => { s += d; const m = s.match(/listening on (ws:\S+)/); if (m) { clearTimeout(t); res(m[1]); } });
         p.on('error', (e) => { clearTimeout(t); rej(e); });
         p.on('exit', () => { clearTimeout(t); rej(new Error('браузърът спря')); });
