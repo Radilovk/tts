@@ -23,6 +23,12 @@ test('sentences from anywhere follow each other with no hole in the picture', ()
     const d = m.shots.find((s) => s.assets[0].kind === 'diagram');   // (it began 2 s into sentence 1)
     assert.ok(Math.abs(d.assets[0].diagram.t0 - (m.sentences[1].start + 2)) < 0.05);
 });
+test('several pictures share one sentence', () => {
+    const m = repaint(mixPlan(plan, runs('0-2')), { 1: [{ url: 'a' }, { url: 'b' }] });
+    whole(m);
+    const [a, b] = ['a', 'b'].map((u) => m.shots.find((x) => x.assets[0].url === u));
+    assert.ok(a.end === b.start && Math.abs(a.end - 6) < 0.05);
+});
 test('another picture stands exactly on its sentence', () => {
     const m = repaint(mixPlan(plan, runs('0-2,4')), { 1: { kind: 'video', url: 'new' }, 4: { kind: 'video', url: 'last' } });
     whole(m);

@@ -41,7 +41,7 @@ export function mixPlan(plan, list, gap = 0.2) {
     }
     return { total: t, shots, sentences, cuts };
 }
-// another picture for a sentence: { "<its number in the film>": { url, page, kind, … } } — a neighbour that fitted
+// another picture for a sentence: { "<its number in the film>": { url, page, kind, … } or a list of them } — a neighbour that fitted
 // in the wide film can be about something else once the sentences stand in a new order
 export function repaint(m, pictures = {}) {
     for (const [n, asset] of Object.entries(pictures)) {
@@ -51,7 +51,9 @@ export function repaint(m, pictures = {}) {
         const cut = (s, start, end) => ({ ...s, start, end, frames: Math.max(2, fr(end) - fr(start)) });
         m.shots = m.shots.flatMap((s) => (s.end <= a + 0.02 || s.start >= z - 0.02 ? [s]
             : [...(s.start < a - 0.12 ? [cut(s, s.start, a)] : []), ...(s.end > z + 0.12 ? [cut(s, z, s.end)] : [])]));
-        m.shots.push(cut({ text: m.sentences[k].text, visual: '', label: null, dipIn: false, dipOut: false, assets: [{ ok: true, score: 9, ...asset }] }, a, z));
+        const list = [asset].flat();   // (several pictures share a long sentence evenly)
+        const at = (q) => fr(a + ((z - a) * q) / list.length) / FPS;
+        list.forEach((x, q) => m.shots.push(cut({ text: m.sentences[k].text, visual: '', label: null, dipIn: false, dipOut: false, assets: [{ ok: true, score: 9, ...x }] }, at(q), at(q + 1))));
         m.shots.sort((x, y) => x.start - y.start);
         // no hole and no overlap where a sliver was dropped
         m.shots.forEach((s, i) => { const end = i + 1 < m.shots.length ? m.shots[i + 1].start : m.total; if (Math.abs(end - s.end) > 0.001) m.shots[i] = cut(s, s.start, end); });
