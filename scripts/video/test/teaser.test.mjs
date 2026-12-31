@@ -102,4 +102,9 @@ test('before the striking word no picture shows it', () => {
     const cands = (i) => (i ? [v('w', 'x/w')] : [v('c', 'x/potato-snack-1'), v('d', 'x/doctor-1'), v('e', 'x/potato-chips-2')]);
     cutTeaser(shots, ss, 1, { pauses: [[2.2, 3]], cands });
     assert.ok(shots.filter((s) => s.start < 2.9).every((s) => !/potato/.test(s.assets[0].page)), JSON.stringify(shots.map((s) => [s.start, s.assets[0].page])));
+    // (nor under a sentence before it: falling crisps stood under "a record dose of poison")
+    const two = [{ text: 'A woman carries a poison.', start: 0 }, { ...ss[0], start: 4 }, { ...ss[1], start: 9 }, { ...ss[2], start: 13 }];
+    const early = [{ start: 0, end: 13, assets: [v('a', 'x/a')] }, { start: 13, end: 20, assets: [v('z', 'x/z')] }];
+    cutTeaser(early, two, 2, { pauses: [[6.2, 7]], cands: (i) => [v(`p${i}`, `x/potato-chips-${i}`), v(`q${i}`, `x/lab-${i}`)] });
+    assert.ok(early.filter((s) => s.start < 6.9).every((s) => !/potato/.test(s.assets[0].page)), JSON.stringify(early.map((s) => [s.start, s.assets[0].page])));
 });

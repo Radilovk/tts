@@ -76,6 +76,14 @@ test('a drawing over the break waits with the voice; one before it first comes t
     const p = film(); p.sentences[1].pause = 2; assert.equal(open(p, voice(words, 50), RATE, { marks: { 1: 'idea' }, para: 0 }).holes.length, 0);
 });
 
+test('out of the dark a drawing is up before the first word', () => {
+    const plan = film(); plan.shots[4].assets = [{ kind: 'diagram', url: 'd', diagram: { kind: 'scale', t0: 40, d: 10, items: [{ t: 2 }] } }];
+    open(plan, voice(words, 50), RATE, { marks: { 3: 'scene' } });
+    const d = plan.shots[4], back = plan.sentences[4].start;
+    assert.ok(back - d.start >= 0.5 && back - d.start < 0.8 && d.rise <= 0.5, `${d.start} ${back}`);
+    assert.ok(Math.abs(d.assets[0].diagram.t0 - back) < 0.05);      // (its own clock stays on the words)
+});
+
 test('the music speaks where the voice leaves the picture alone; a long stretch without a rest is told', () => {
     const plan = film(); open(plan, voice(words, 50), RATE, { marks: { 1: 'idea', 3: 'scene' } });
     const ev = soundEvents(plan, [], plan.total); assert.equal(ev.airs.length, 2);

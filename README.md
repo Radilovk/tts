@@ -370,6 +370,8 @@ YouTube приема само видео: `--video` прави MP4 1920×1080 (�
    Задачата `.github/workflows/video.yml` има три етапа: `plan` → `render` (матрица) → `finish`.
    Локално: `node scripts/video/make-video.mjs текст.txt --shards 2`, или поотделно
    `--stage plan` и `scripts/video/render.mjs shard|finish`.
+   Слаб кадър в готов филм: в `plan.json` му се дава друга картина и `"redo": true`, после `render.mjs redo <папка> <филм.mp4>`
+   и `finish` — рендира се само той, гласът и всичко друго остават кадър по кадър (безплатно).
 6. Изход: `video.mp4`, `captions.srt` (субтитри за YouTube), `description.txt` (описание с източниците на кадрите),
    `scenes.json` (какво е избрано и защо).
 

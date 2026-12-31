@@ -87,7 +87,8 @@ export function open(plan, pcm, rate, { marks = null, para = PARA } = {}) {
                 if (m) prev.assets = [m, ...prev.assets.filter((x) => x !== m)];
             }
             const frame = (t) => Math.round(t * FPS), begin = frame(prev.start), end = begin + prev.frames + n + next.frames;   // (the last shot runs on past its end)
-            const cut = kind === 'inside' ? prev.end + add : Math.max(a + 0.15, b - (next.reveal || drawn(next) ? 0.1 : BEFORE[kind])), c = frame(cut);
+            // (a picture that tells, or a drawing, waits for the voice; out of the dark it still has to be up before the first word)
+            const cut = kind === 'inside' ? prev.end + add : Math.max(a + 0.15, b - (next.reveal || drawn(next) ? (kind === 'scene' ? 0.6 : 0.1) : BEFORE[kind])), c = frame(cut);
             // (never a flash: a shot keeps at least a second)
             if (c - begin >= FPS && end - c >= FPS) {
                 const was = next.start;

@@ -5,6 +5,8 @@
 //
 //   node scripts/video/render.mjs shard  <planDir> <k> <n>   → <planDir>/part-<k>.mp4   (k = 0…n-1)
 //   node scripts/video/render.mjs finish <planDir> [--upload]  → <planDir>/video.mp4 (+ link.txt)
+//   node scripts/video/render.mjs redo   <planDir> <film.mp4>  → <planDir>/part-0.mp4: a finished film with only the shots marked
+//        "redo": true rendered again (other pictures, the same frames); everything else is taken from it as it is. Then finish.
 //
 // Speed: every shot is encoded once, with identical settings, so shots and parts join with
 // stream copy (seconds, not minutes). There is no cross-fade filter graph any more: cuts are
@@ -474,7 +476,7 @@ export function shardRange(plan, k, n) {
     return from < 0 ? [] : plan.shots.slice(from, to + 1).map((s, j) => ({ ...s, index: from + j }));
 }
 
-export async function renderShard(dir, k, n) {
+export async function renderShard(dir, k, n, { only = null } = {}) {
     dir = resolve(dir);     // the concat lists name files by absolute path (ffmpeg reads relative ones from the list's folder)
     const plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8'));
     setOutput(plan);
@@ -489,7 +491,7 @@ export async function renderShard(dir, k, n) {
             if (k === 0) log(`Монтаж по гласа: ${f.beats} паузи за мисъл на последната дума, ${f.dips} смени на абзац през цялата тишина`);
         }
     }
-    const shots = shardRange(plan, k, n);
+    const shots = shardRange(plan, k, n).filter((s) => !only || only(s));
     const work = join(dir, `work-${k}`);
     mkdirSync(work, { recursive: true });
     const t0 = Date.now();
@@ -621,6 +623,7 @@ export async function renderShard(dir, k, n) {
         await (q ? ff(['-i', q, '-frames:v', '1', '-q:v', '1', b]) : black(b));
         await renderIdent(a, b, files[j], { w: W, h: H, enc: ENC, vf: NORM, log });
     }
+    if (only) return { shots, files, plan, work };
     files.splice(0, files.length, ...files.filter((f) => f !== 'merged'));
     const list = join(work, 'list.txt');
     writeFileSync(list, files.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join('\n'));
@@ -629,6 +632,35 @@ export async function renderShard(dir, k, n) {
     writeFileSync(join(dir, `part-${k}.json`), JSON.stringify(shots.map((s) => ({ index: s.index, used: s.used ? { source: s.used.source, page: s.used.page, author: s.used.author, license: s.used.license, kind: s.used.kind } : null }))));
     rmSync(work, { recursive: true, force: true });
     log(`Част ${k + 1}/${n}: ${shots.length} кадъра за ${Math.round((Date.now() - t0) / 1000)} с → ${part}`);
+    return part;
+}
+
+// A finished film with some of its shots made again: the timeline stays frame for frame, so the voice, the music and every
+// other picture stand where they stood. (A weak picture found by eye must not cost a whole new render.)
+export async function redo(dir, film) {
+    dir = resolve(dir); film = resolve(film);
+    const isNew = (s) => !!s.redo;
+    const { shots, files, plan, work } = await renderShard(dir, 0, 1, { only: isNew });
+    if (!shots.length) throw new Error('Няма кадри за смяна („redo“ в plan.json).');
+    const bad = shots.filter((s, j) => !files[j] || files[j] === 'merged' || !s.used || s.used.kind === 'ident');
+    if (bad.length) throw new Error(`Не станаха: кадри ${bad.map((s) => s.index).join(', ')} — филмът остава, както е`);
+    const made = new Map(shots.map((s, j) => [s.index, { file: files[j], used: s.used }]));
+    // the film is cut only where a run of kept shots begins or ends: every shot starts with a key frame there
+    const runs = []; let f = 0;
+    plan.shots.forEach((s, i) => {
+        if (!runs.length || made.has(i) || made.has(i - 1)) runs.push({ from: f, file: made.get(i)?.file });
+        f += s.frames;
+    });
+    const cuts = runs.slice(1).map((r) => r.from);
+    await ff(['-i', film, '-map', '0:v', '-c', 'copy', '-f', 'segment', ...(cuts.length ? ['-segment_frames', cuts.join(',')] : ['-segment_time', '99999']), '-reset_timestamps', '1', join(work, 'old-%04d.mp4')]);
+    const old = readdirSync(work).filter((x) => /^old-\d+\.mp4$/.test(x)).sort();
+    if (old.length !== runs.length) throw new Error(`Филмът не се реже по тези кадри (${old.length} части вместо ${runs.length}): друг план?`);
+    const list = join(work, 'list.txt'), part = join(dir, 'part-0.mp4');
+    writeFileSync(list, runs.map((r, i) => `file '${(r.file || join(work, old[i])).replace(/'/g, "'\\''")}'`).join('\n'));
+    await ff(['-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', part]);
+    writeFileSync(join(dir, 'part-0.json'), JSON.stringify(plan.shots.map((s, i) => { const u = made.get(i)?.used || s.assets?.[0]; return { index: i, used: u ? { source: u.source, page: u.page, author: u.author, license: u.license, kind: u.kind } : null }; })));
+    rmSync(work, { recursive: true, force: true });
+    log(`Сменени ${shots.length} от ${plan.shots.length} кадъра → ${part}`);
     return part;
 }
 
@@ -859,6 +891,7 @@ export async function reviewSheets(dir, video) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
     const [cmd, dir, ...rest] = process.argv.slice(2);
     if (cmd === 'shard') await renderShard(dir, Number(rest[0]), Number(rest[1]));
+    else if (cmd === 'redo') await redo(dir, rest[0]);
     else if (cmd === 'finish') await finish(dir, { upload: rest.includes('--upload') });
-    else { console.error('shard <dir> <k> <n> | finish <dir> [--upload]'); process.exit(1); }
+    else { console.error('shard <dir> <k> <n> | redo <dir> <film.mp4> | finish <dir> [--upload]'); process.exit(1); }
 }

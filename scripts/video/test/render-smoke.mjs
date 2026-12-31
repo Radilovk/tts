@@ -18,7 +18,7 @@ import { placeBeats, noRepeat } from '../edit.mjs';
 import { checkPlan } from '../check-plan.mjs';
 
 process.env.NO_CLIP = '1';
-const { renderShard, finish } = await import('../render.mjs');
+const { renderShard, finish, redo } = await import('../render.mjs');
 const OUT = resolve(process.argv[2] || join(tmpdir(), 'render-smoke'));
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(join(OUT, 'media'), { recursive: true });
@@ -133,6 +133,17 @@ if (existsSync(video)) {
     writeFileSync(join(O4, 'plan.json'), JSON.stringify({ title: 'Изрязана', lang: 'bg', res: 720, crf: 26, total: 2, fit: false, package: null, sources: [], sentences: [], shots: [{ start: 0, end: 2, frames: 50, visual: 'a', dipIn: false, dipOut: false, label: null, assets: [{ kind: 'photo', url: pathToFileURL(join(O4, 'cut.png')).href, page: 'test:cut', source: 'test' }] }] }));
     const px = spawnSync('ffmpeg', ['-v', 'error', '-ss', '1', '-i', await renderShard(O4, 0, 1), '-frames:v', '1', '-vf', 'crop=80:80:20:20,scale=1:1,format=gray', '-f', 'rawvideo', '-']).stdout[0];
     expect(px > 200, `изрязана снимка: на бяло, не на черно (${px})`);
+}
+// A finished film with one shot made again: the same length, that picture is another, the rest is untouched
+{
+    const O6 = join(OUT, 'redo'), O7 = join(OUT, 'redo-new');
+    for (const o of [O6, O7]) mkdirSync(o, { recursive: true });
+    const P = (x) => JSON.stringify({ title: 'Смяна', lang: 'bg', res: 720, crf: 26, total: 6, fit: false, package: null, sources: [], sentences: [], shots: [0, 1, 2].map((i) => ({ start: i * 2, end: i * 2 + 2, frames: 50, dipIn: false, dipOut: false, visual: 'a', label: null, assets: [A('wide.jpg', 'photo')], ...(i === 1 ? x : {}) })) });
+    writeFileSync(join(O6, 'plan.json'), P({})); writeFileSync(join(O7, 'plan.json'), P({ redo: true, assets: [A('clip2.mp4', 'video', { duration: 14, mine: true })] }));
+    const a = await renderShard(O6, 0, 1), b = await redo(O7, a);
+    const g = (v, t) => spawnSync('ffmpeg', ['-v', 'error', '-ss', t.toFixed(2), '-i', v, '-frames:v', '1', '-vf', 'scale=64:36,format=gray', '-f', 'rawvideo', '-']).stdout, d = (t) => { const x = g(a, t), y = g(b, t); return x.reduce((s, p, i) => s + Math.abs(p - y[i]), 0) / x.length; };
+    const n = Number(spawnSync('ffprobe', ['-v', 'error', '-count_packets', '-select_streams', 'v', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', b], { encoding: 'utf8' }).stdout);
+    expect(n === 150 && d(1.9) === 0 && d(4.04) === 0 && d(3) > 5, `сменен кадър: само той е друг, дължината е същата (${n}; ${d(1.9)}, ${d(4.04)}, ${d(3).toFixed(1)})`);
 }
 // The channel's intro (intro.mjs): between two shots, out of the last frame of the one and into the first of the other
 {
