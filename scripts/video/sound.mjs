@@ -264,7 +264,7 @@ export async function mixSound(dir, plan, voiceIn, out, { log = console.log, cac
     const m = await ffmpeg(['-v', 'error', '-y', ...inputs, '-filter_complex', parts.join(';'), '-map', '[out]', '-ar', String(RATE), ...(ident ? ['-c:a', 'pcm_s16le'] : enc), raw]);
     if (m.code) { log(`Звук: смесването не стана (${m.err.slice(-300)})`); return null; }
     if (ident) {
-        (await import('./intro.mjs')).identSound(raw, ident);
+        (await import('./intro.mjs')).identSound(raw, voiceIn, ident);
         const e = await ffmpeg(['-v', 'error', '-y', '-i', raw, ...enc, out]);
         rmSync(raw, { force: true });
         if (e.code) { log(`Звук: ${e.err.slice(-300)}`); return null; }

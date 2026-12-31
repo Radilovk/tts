@@ -77,12 +77,14 @@ test('the sound: the teaser\'s music ends on its word, the story begins calm aft
     assert.ok(Math.abs(ev.beds[0].to - id.at) < 0.5 && ev.beds[1].from >= id.end + 10, JSON.stringify(ev.beds.map((b) => [b.from, b.to])));
     spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', f('voice.wav'), '-ac', '2', '-ar', '48000', f('mix.wav')]);
     const read = () => { const b = readFileSync(f('mix.wav')), at = b.indexOf('data') + 8; return new Int16Array(b.buffer.slice(b.byteOffset + at, b.byteOffset + b.length - ((b.length - at) % 2))); };
-    const a = read(); identSound(f('mix.wav'), id); const b = read();
+    const a = read(); identSound(f('mix.wav'), f('voice.wav'), id); const b = read();
     const rms = (x, s, e) => { let q = 0; const i = Math.round(s * 96000), j = Math.round(e * 96000); for (let k = i; k < j; k++) q += x[k] * x[k]; return Math.sqrt(q / (j - i)); };
     assert.equal(b.length, a.length);
     assert.deepEqual(b.subarray(0, 9 * 96000), a.subarray(0, 9 * 96000));
     assert.deepEqual(b.subarray(Math.ceil((id.end + 0.1) * 96000), 40 * 96000), a.subarray(Math.ceil((id.end + 0.1) * 96000), 40 * 96000));
-    assert.ok(rms(b, id.at + 6.7, id.at + 7.2) > 4000, 'the hit'); assert.ok(rms(b, id.at + 0.02, id.at + 0.3) < 60, 'no echo of the word');
+    assert.ok(rms(b, id.at + 6.7, id.at + 7.2) > 4000, 'the hit'); // (the word rings out, evenly down, until the cue is heard: a dry word with nothing after it sounds cut)
+    const ring = [0.05, 0.25, 0.45, 0.65].map((t) => 20 * Math.log10(rms(b, id.at + t, id.at + t + 0.15)));
+    assert.ok(ring.every((x, k) => !k || (x < ring[k - 1] && x > ring[k - 1] - 9)), `the word rings out: ${ring}`);
 });
 
 test('the last word is the voice alone: a real pause before it, the music goes out in that pause, no hit; said low, it is lifted', () => {

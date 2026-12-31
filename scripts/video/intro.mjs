@@ -241,10 +241,23 @@ const pcmOf = (args, rate, ch) => {
     return new Int16Array(r.stdout.buffer.slice(r.stdout.byteOffset, r.stdout.byteOffset + (r.stdout.byteLength & ~1)));
 };
 const MUSIC = 10 ** (-5 / 20);       // the ident's own cue against a film at -14 LUFS
-// the ident's cue, put into the film's mix (a WAV, changed in place). The teaser's last word before it stands as it was said, without an
-// echo or a hit (the owner, 31.12.2026: they sounded like a fault), and the room's quiet hum goes on under it: pure zeros sound like a fault too
-export function identSound(mix, ident) {
-    const R = 48000, r = Math.round, m = pcmOf(['-i', mix], R, 2);
+// The teaser's last word and the ident's cue, put into the film's mix (a WAV, changed in place). A narrator's word is dry and ends
+// within a tenth of a second: with nothing after it, it sounds cut (the owner heard just that). So it rings out in a hall, the word
+// alone, until the cue takes over; no hit, no rise. RING: how far under the word its tail begins, dB; set by the word as it is in
+// this mix, so a dub's word rings the same. voice: the bare voice of this mix (a dub's word ends in its own time)
+const RING = 9;
+export function identSound(mix, voice, ident) {
+    const R = 48000, L = 24000, r = Math.round, m = pcmOf(['-i', mix], R, 2), v = pcmOf(['-ss', '0', '-t', ident.end.toFixed(3), '-i', voice], L, 1);
+    const stop = Math.min(ident.at + 1.2, Math.max(ident.at - 1, wordEnd(v, L, ident.end) ?? ident.at)), w = lastWord(v, L, ident.end);
+    const a = w && w.b === stop ? Math.max(stop - 0.7, w.a - 0.02) : stop - 0.34, n = r((stop + 0.09 - a) * L), i0 = r(a * R);
+    const hall = pcmOf(['-i', join(HOME, 'hall.flac')], L, 2), len = hall.length / 2, tail = [0, 1].map(() => new Float32Array(len + n));
+    for (let i = 0; i < n; i++) { const x = (v[r(a * L) + i] || 0) / 32768; if (Math.abs(x) > 1e-6) for (const c of [0, 1]) for (let k = 0; k < len; k++) tail[c][i + k] += x * hall[2 * k + c]; }
+    const level = (x, from, to, step) => { let e = 0, q = 0; for (let k = r(from); k < to; k += step) { e += (x[k] || 0) ** 2; q++; } return Math.sqrt(e / Math.max(1, q)); };
+    const said = level(m, 2 * i0, 2 * stop * R, 1), wet = Math.max(...tail.map((y) => level(y, (stop + 0.03 - a) * L, (stop + 0.13 - a) * L, 1))), g = wet ? (said / wet) * 10 ** (-RING / 20) : 0;
+    for (let i = 0; i < 2 * (len + n) && 2 * (i0 + i) + 1 < m.length; i++) {
+        const k = i >> 1, f = (i & 1) / 2;
+        for (const c of [0, 1]) { const y = tail[c], z = 2 * (i0 + i) + c; m[z] = Math.max(-32440, Math.min(32440, r(m[z] + g * (y[k] * (1 - f) + (y[k + 1] || 0) * f)))); }
+    }
     const cue = pcmOf(['-i', join(HOME, 'ident.flac')], R, 2), iA = r(ident.at * R), iZ = r(ident.end * R);
     for (let k = 2 * iA; k < 2 * iZ && k < m.length; k++) m[k] = Math.max(-32440, Math.min(32440, r(m[k] + (cue[k - 2 * iA] || 0) * MUSIC)));
     const b = Buffer.from(m.buffer), h = Buffer.alloc(44);
