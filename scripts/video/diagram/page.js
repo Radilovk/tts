@@ -311,6 +311,73 @@ KIND.zoom = (s) => {
     };
 };
 
+// GAUGE: the needle says one thing, the store holds another. A thing everybody knows first (a: a car), then what it explains (b: the liver).
+// t: full (the store is seen to be full), empty (the needle falls), still (the thing stands, unused), add (more is poured in), swap (a → b),
+// drain (what comes makes the needle fall again), store (the store is still full), key (what should open it), turn (what comes changes
+// into `by`), jam (which holds the key). Any but full and empty may be missing.
+KIND.gauge = (s) => {
+    const T = s.t, has = (k, t) => T[k] != null && t >= T[k], k01 = (k, t, d = 0.8) => (T[k] == null ? 0 : on(t, T[k], d));
+    const cx = tall ? W * 0.5 : W * 0.24, cy = tall ? H * 0.24 : H * 0.53, R = 250 * U;                 // the dial
+    const bx = tall ? W * 0.5 : W * 0.595, by = tall ? H * 0.7 : H * 0.66, bw = 620 * U, bh = 330 * U;   // the store
+    const top = by - bh / 2, ix = bx, iy = top - 165 * U, lx = bx + bw / 2, ly = by + bh * 0.12;       // the thing over it, its tap
+    const lineTo = (a, b, w, c) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); };
+    const box = (x, y, w, h, r) => { g.beginPath(); g.roundRect(x - w / 2, y - h / 2, w, h, r); };
+    return (t) => {
+        const show = ease(t / 0.9), sw = k01('swap', t, 1.1);
+        // the needle: full, falls to empty; the new thing starts full and falls once more; a tremble at the bottom
+        let v = 0.93;
+        const drop = (at, d) => { const x = clamp((t - at) / d); return ease(x); };
+        if (has('empty', t)) v = mix(0.93, 0.05, drop(T.empty, 1.3));
+        if (has('swap', t)) v = mix(0.05, 0.93, ease((t - T.swap) / 1.1));
+        if (has('drain', t)) v = mix(0.93, 0.05, drop(T.drain + 0.6, 2.2));
+        const low = clamp((0.3 - v) / 0.2), blink = low * (0.55 + 0.45 * Math.sin(t * 5));
+        v += low * 0.012 * Math.sin(t * 11);
+        g.save(); g.globalAlpha *= show;
+        // --- the dial
+        const ang = (x) => Math.PI + x * Math.PI;   // empty at the left, full at the right
+        g.fillStyle = alpha(C.bg0, 0.95); g.beginPath(); g.arc(cx, cy, R * 1.22, 0, 7); g.fill();
+        g.strokeStyle = alpha(C.slate, 0.9); g.lineWidth = 10 * U; g.beginPath(); g.arc(cx, cy, R * 1.22, 0, 7); g.stroke();
+        g.lineCap = 'butt';
+        for (let i = 0; i < 40; i++) { const x = i / 40; g.strokeStyle = x < 0.18 ? col(C.slate, C.coral, 0.6 + 0.4 * blink) : alpha(C.dim, 0.9); g.lineWidth = 26 * U; g.beginPath(); g.arc(cx, cy, R * 0.98, ang(x) + 0.008, ang(x + 1 / 40) - 0.008); g.stroke(); }
+        for (let i = 0; i <= 4; i++) { const a = ang(i / 4), q = [Math.cos(a), Math.sin(a)]; lineTo([cx + q[0] * R * 0.74, cy + q[1] * R * 0.74], [cx + q[0] * R * 0.86, cy + q[1] * R * 0.86], (i % 4 ? 5 : 10) * U, C.ink); }
+        const a = ang(v), q = [Math.cos(a), Math.sin(a)];
+        g.save(); g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 18 * U; lineTo([cx - q[0] * R * 0.16, cy - q[1] * R * 0.16], [cx + q[0] * R * 0.84, cy + q[1] * R * 0.84], 13 * U, col(C.ink, C.coral, low)); g.restore();
+        ball(cx, cy, 30 * U, C.slate);
+        const lamp = col(C.dim, C.coral, blink);
+        icon(s.unit || 'gas_pump', cx, cy + R * 0.62, 120 * U, lamp, { a: 1 - sw, glow: 40 * blink }); icon(s.unitB || 'lightning', cx, cy + R * 0.62, 120 * U, lamp, { a: sw, glow: 40 * blink });
+        // --- the store: full all the time, and more
+        const more = T.add == null ? 0 : ease((t - T.add) / 2.6) * 0.1, keep = T.store == null ? 0 : on(t, T.store, 0.5) * (1 - on(t, T.store + 2.2, 1)), seen = on(t, T.full, 0.5) * (1 - on(t, T.full + 1.6, 1)), lit = Math.max(keep, seen);
+        const level = 0.86 + more;
+        box(bx, by, bw, bh, 46 * U); g.fillStyle = alpha(C.bg1, 0.9); g.fill();
+        g.save(); box(bx, by, bw - 26 * U, bh - 26 * U, 36 * U); g.clip();
+        const ty = by + bh / 2 - (bh - 26 * U) * level, gr = g.createLinearGradient(0, ty, 0, by + bh / 2);
+        gr.addColorStop(0, col(C.gold, '#ffffff', 0.12 + 0.25 * lit)); gr.addColorStop(1, col(C.gold, '#000000', 0.38 - 0.2 * lit)); g.fillStyle = gr;
+        g.beginPath(); g.moveTo(bx - bw, by + bh); for (let x = -bw / 2; x <= bw / 2 + 1; x += bw / 40) g.lineTo(bx + x, ty + Math.sin(x / (70 * U) + t * 2) * 6 * U); g.lineTo(bx + bw, by + bh); g.fill(); g.restore();
+        g.save(); if (lit > 0) { g.shadowColor = C.gold; g.shadowBlur = 60 * U * lit; } box(bx, by, bw, bh, 46 * U); g.strokeStyle = col(C.slate, C.gold, lit * 0.8); g.lineWidth = 12 * U; g.stroke(); g.restore();
+        // --- what stands over it
+        const still = k01('still', t, 0.9) * (1 - sw), size = 300 * U;
+        icon(s.a, ix + shake(t, T.still ?? -9, 0.9) * 8 * U, iy, size, col(C.teal, C.dim, still), { a: (1 - sw) * (1 - 0.25 * still) }); icon(s.b, ix, iy, size * (0.9 + 0.1 * sw), col(C.teal, C.dim, 0.35 * k01('drain', t, 3)), { a: sw });
+        // more fuel is poured in, though there is no room
+        if (T.add != null) for (let i = 0; i < 12; i++) { const u = (t - T.add - i * 0.24) / 0.8; if (u > 0 && u < 1 && !has('swap', t)) icon('drop', bx - bw * 0.38 + (rnd(i) - 0.5) * 40 * U, mix(top - 270 * U, ty, u * u), 84 * U, C.gold, { a: Math.min(1, u * 6) }); }
+        if (T.add != null) { const k = pop(t, T.add - 0.3, 0.5) * (1 - sw); icon('gas_pump', bx - bw * 0.38, top - 340 * U, 150 * U * k, C.gold, { a: k }); }
+        // what comes: into the thing, and its needle falls
+        if (T.drain != null) for (let i = 0; i < 26; i++) { const u = (t - T.drain - i * 0.42) / 1.5, stop = T.turn ?? 1e9; if (u > 0 && u < 1 && T.drain + i * 0.42 < stop) icon(s.with || 'cube', mix(tall ? W * 0.1 : W + 60 * U, ix, u), mix(iy - 210 * U, iy, u * u) + (rnd(i) - 0.5) * 60 * U, 62 * U * (1 - 0.6 * clamp((u - 0.75) / 0.25)), C.ink, { rot: u * 3 + i, a: 1 - clamp((u - 0.85) / 0.15) }); }
+        // --- the tap of the store, the key that should open it, and what holds the key
+        if (T.key != null) {
+            const k = pop(t, T.key, 0.6), jam = k01('jam', t, 0.7), wait = T.jam == null ? 1e9 : T.jam;
+            if (k > 0) {
+                g.fillStyle = C.bg0; g.beginPath(); g.arc(lx, ly, 84 * U * k, 0, 7); g.fill(); g.strokeStyle = col(C.slate, C.coral, jam); g.lineWidth = 9 * U; g.stroke();
+                icon('lock', lx, ly, 100 * U * k, col(C.ink, C.coral, jam));
+                // (the key comes to the lock, tries, and is pushed away)
+                const go = ease((t - T.key - 0.5) / 1.4), kx = lx + mix(330, 165, go) * U + (t < wait ? Math.sin(t * 6) * 9 * U * go : 0) + 70 * U * ease((t - wait) / 0.8), ky = ly;
+                icon('key', kx, ky, 150 * U * k, col(C.teal, C.dim, jam), { glow: 34 * (1 - jam) });
+                if (T.turn != null) { const u = ease((t - T.turn) / Math.max(1, Math.min(2.4, wait - T.turn))), z = pop(t, T.turn, 0.5); if (z > 0) for (let i = 0; i < 5; i++) { const w = clamp(u * 1.35 - i * 0.08), sx = mix(ix + 60 * U, kx + (i - 2) * 34 * U, w), sy = mix(iy + 20 * U, ky + ((i % 2) * 46 - 24) * U, w * w); icon(s.by || 'drop', sx, sy, 78 * U * z, C.coral, { glow: 16 }); } }
+            }
+        }
+        g.restore();
+    };
+};
+
 // MAP: from the wide world to the place — places: [{ name, lat, lon, t }], route: true draws the way between them
 KIND.map = (s) => {
     const arcs = WORLD.arcs.map((a) => { let x = 0, y = 0; return a.map(([p, q]) => { x += p; y += q; return [x * WORLD.transform.scale[0] + WORLD.transform.translate[0], y * WORLD.transform.scale[1] + WORLD.transform.translate[1]]; }); });

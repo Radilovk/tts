@@ -216,6 +216,7 @@ export function settled(d) {
         case 'loop': return end([d.back + 1.5, d.grab == null ? NaN : d.grab + 2.6]);
         case 'zoom': return end(d.levels.map((q) => q.t + 0.8));
         case 'map': return end(d.places.map((q) => q.t + 0.5));
+        case 'gauge': return end(Object.entries(d.t).map(([k, t]) => t + (k === 'drain' ? 3 : k === 'empty' ? 1.4 : 1.2)));
         default: return 0;
     }
 }
