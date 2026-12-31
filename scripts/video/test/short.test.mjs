@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeShort, cutShort, SHORT_MAX } from '../short-script.mjs';
-import { window } from '../shorts.mjs';
+import { window, opensOnDrawing } from '../shorts.mjs';
 
 const para = (n) => 'а'.repeat(n);
 
@@ -50,4 +50,10 @@ test('a Short shows no subtitle of a sentence it does not say', () => {
     const srt = window(subs, 3.8, 8.5);
     assert.match(srt, /Said\./);
     assert.doesNotMatch(srt, /Before|next/);
+});
+
+test('a Short that opens on a drawing is named', () => {
+    const shots = [{ start: 0, assets: [{ kind: 'photo' }] }, { start: 5, assets: [{ kind: 'diagram' }] }];
+    assert.equal(opensOnDrawing(shots, 5), true);
+    assert.equal(opensOnDrawing(shots, 2), false);
 });

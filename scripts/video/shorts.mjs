@@ -33,6 +33,11 @@ const heard = (s, a, z) => { const d = Math.min(z, s.z) - Math.max(a, s.a); retu
 export const window = (subs, a, z, split = false, n = 7) => subs.filter((s) => heard(s, a, z)).flatMap((s) => (split ? chunks(s, n) : [s]))
     .map((s, i) => `${i + 1}\n${ts(Math.max(0, s.a - a))} --> ${ts(Math.min(z, s.z) - a)}\n${s.text}\n`).join('\n');
 
+export const opensOnDrawing = (shots, a) => {
+    const s = (shots || []).filter((x) => x.start <= a + 0.2).at(-1);
+    return s?.assets?.[0]?.kind === 'diagram';
+};
+
 // A film's moment made again upright: the shots that start in [from, to] and the voice, at 1080×1920
 // (short-cut.mjs cutPlan; render.mjs renderShard). → { file, a, z, work, own: the plan of its own music } or null
 async function upright(dir, plan, from, to, n, log) {
@@ -98,6 +103,8 @@ export async function shorts(dir, { log = console.log } = {}) {
         // vertical frame; if that fails, the wide one over its blurred copy as before
         const piece = !standalone && plan.shots?.length && existsSync(join(dir, 'voice.wav')) ? await upright(dir, plan, sh.start, sh.end, n, log) : null;
         if (piece) ({ a, z } = piece);
+        // a drawing begins as an empty dark screen, and a Short's first frame is what stops the thumb
+        if (opensOnDrawing(plan.shots, a)) log(`Short ${n}: започва с празна схема — сложете жива снимка или друга първа реплика`);
         const f = join(out, `short-${n}`);
         mkdirSync(f, { recursive: true });
         // the picture
