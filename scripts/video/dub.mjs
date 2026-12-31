@@ -314,7 +314,7 @@ export async function dub(dir, lang, { textOnly = false, lay = false } = {}) {
             const step = Math.round(RATE / 8000);
             const f = new Float32Array(Math.floor(r.pcm.length / step));
             for (let i = 0; i < f.length; i++) f[i] = r.pcm[i * step] / 32768;
-            const m = alignSentences(idx.map((i) => text[i].length), findPauses(f));
+            const heard = findPauses(f), m = alignSentences(idx.map((i) => text[i].length), heard);
             const dur = r.pcm.length / RATE;
             const cps = idx.reduce((a, i) => a + text[i].length, 0) / Math.max(1, dur);
             const bad = idx.findIndex((i, j) => {
@@ -322,7 +322,7 @@ export async function dub(dir, lang, { textOnly = false, lay = false } = {}) {
                 const want = text[i].length / cps;
                 return len > want * 1.7 && len > want + 3;
             });
-            if (bad < 0 || !res || dur < res.pcm.length / RATE) { res = r; marks = m; }
+            if (bad < 0 || !res || dur < res.pcm.length / RATE) { res = r; marks = bad < 0 ? alignSentences(idx.map((i) => ({ text: text[i], para: S[i].para })), heard) : m; }
             if (bad < 0) break;
             log(`  ⚠ глас ${lang}, част ${b + 1}: изречение звучи твърде дълго (повторение?) — озвучавам отново`);
         }

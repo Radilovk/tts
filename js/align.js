@@ -11,6 +11,7 @@
 const RATE = 8000;          // decoding rate: plenty to find pauses, little memory
 const FRAME = 0.01;         // 10 ms frames
 const MIN_GAP = 0.12;       // shortest pause that can end a sentence
+const REST = 0.3;           // a pause the listener hears as one: inside a sentence it stands at a comma
 
 function frameEnergy(data) {
     const n = Math.floor(RATE * FRAME);
@@ -48,28 +49,52 @@ export function findPauses(data) {
     return { pauses, speechStart: first * FRAME, speechEnd: (last + 1) * FRAME };
 }
 
-// weights: characters of each sentence. Returns the start time of each sentence (s).
+// said: each sentence as { text, para (it begins a paragraph) }, or only its number of characters. Returns the start
+// time of each sentence (s).
 //
 // The matching looks at durations, not at absolute positions: the time between two
 // chosen pauses must fit the characters spoken in between at the passage's speaking
 // rate (within the natural variation of a voice). Errors do not add up along the
 // passage, which they do when every boundary is compared with an estimated position.
-export function alignSentences(weights, { pauses, speechStart, speechEnd }) {
-    const n = weights.length;
+//
+// With the text known, what is compared with the letters is the time the voice SOUNDS, without the silences: a narrator
+// who rested longer at a comma than at a full stop put three sentences 3 s away from their pictures while the whole time was
+// compared. And a real pause with no comma for it is, more likely, the end of a sentence; a paragraph begins after a
+// longer one. (Eight films against the words a recogniser heard, 1069 sentences: 8 off by more than 1.5 s before, 1 now.)
+// Characters alone compare the whole time: a passage the voice said twice then shows as one sentence far too long
+// (make-video.mjs voices it again), where the finer comparison would spread it over its neighbours.
+const letters = (t) => Math.max(1, t.replace(/\d/g, '0000').length);      // (a figure is read as a word)
+const rests = (t) => (t.slice(0, -1).match(/[,;:…–—、،]|\.\.\./g) || []).length;
+export function alignSentences(said, { pauses, speechStart, speechEnd }) {
+    const n = said.length;
     if (n <= 1) return [0];
+    const byText = typeof said[0] === 'object';
+    const weights = byText ? said.map((x) => letters(x.text)) : said;
     const B = n - 1;                       // boundary b = start of sentence b + 1
     const W = [0];
     for (const w of weights) W.push(W[W.length - 1] + Math.max(1, w));
     const span = Math.max(0.1, speechEnd - speechStart);
     const rate = span / W[n];              // seconds per character
     const tp = pauses.map((p) => p.end);   // the next sentence starts where the pause ends
-    const bonus = pauses.map((p) => 4 * Math.log((p.end - p.start) / MIN_GAP + 1));
+    const len = pauses.map((p) => p.end - p.start);
+    const bonus = (b, p) => 4 * Math.log(len[p] / MIN_GAP + 1) + (said[b + 1].para ? 3 * Math.min(1, len[p] / 0.9) : 0);
     const g = pauses.length;
     const SKIP = 6, MAX_SKIP = 3, SPREAD = 0.5;
-    const interval = (ta, tb, chars) => {
-        if (tb <= ta) return Infinity;
-        const d = Math.log((tb - ta) / (chars * rate)) / SPREAD;
-        return d * d;
+    const quiet = [0], stops = [0], commas = [0];       // before pause p: the silence and the real pauses so far; before sentence i: its commas
+    for (const l of len) { quiet.push(quiet[quiet.length - 1] + l); stops.push(stops[stops.length - 1] + (l >= REST ? 1 : 0)); }
+    for (const x of said) commas.push(commas[commas.length - 1] + (byText ? rests(x.text) : 0));
+    const sounding = Math.max(0.1, span - quiet[g]) / W[n];     // seconds of sound per character
+    // what stands between two chosen pauses, p2 (-1: the beginning) and p (g: the end): the sentences b2 + 1 … b
+    const interval = (p2, p, b2, b) => {
+        const from = p2 < 0 ? speechStart : tp[p2], chars = W[b + 1] - W[b2 + 1];
+        if (!byText) {
+            const t = (p < g ? tp[p] : speechEnd + 1e-6) - from;
+            return t <= 0 ? Infinity : (Math.log(t / (chars * rate)) / SPREAD) ** 2;
+        }
+        const sound = (p < g ? pauses[p].start : speechEnd) - from - (quiet[p] - quiet[p2 + 1]), want = chars * sounding;
+        if (sound <= 0) return Infinity;
+        const d = (sound - want) / (0.15 + 0.15 * want), extra = stops[p] - stops[p2 + 1] - (commas[b + 1] - commas[b2 + 1]) - (b - b2 - 1);
+        return 9 * Math.log(1 + (d * d) / 9) + (extra > 0 ? 2 * extra : 0);
     };
     // dp[b][p]: best cost with boundary b at pause p; prev = [b', p'] (b' = -1: start)
     const dp = Array.from({ length: B }, () => new Float64Array(g).fill(Infinity));
@@ -79,32 +104,31 @@ export function alignSentences(weights, { pauses, speechStart, speechEnd }) {
             let best = Infinity, pb = -2, pp = -2;
             for (let b2 = Math.max(-1, b - 1 - MAX_SKIP); b2 < b; b2++) {
                 const skip = SKIP * (b - b2 - 1);
-                const chars = W[b + 1] - W[b2 + 1];
                 if (b2 === -1) {
-                    const c = skip + interval(speechStart, tp[p], chars);
+                    const c = skip + interval(-1, p, -1, b);
                     if (c < best) { best = c; pb = -1; pp = -1; }
                     continue;
                 }
                 const row = dp[b2];
                 for (let p2 = 0; p2 < p; p2++) {
                     if (row[p2] === Infinity) continue;
-                    const c = row[p2] + skip + interval(tp[p2], tp[p], chars);
+                    const c = row[p2] + skip + interval(p2, p, b2, b);
                     if (c < best) { best = c; pb = b2; pp = p2; }
                 }
             }
             if (best < Infinity) {
-                dp[b][p] = best - bonus[p];
+                dp[b][p] = best - bonus(b, p);
                 prev[b][p * 2] = pb;
                 prev[b][p * 2 + 1] = pp;
             }
         }
     }
     // Close at the end of speech
-    let endCost = SKIP * B + interval(speechStart, speechEnd + 1e-6, W[n]), eb = -1, ep = -1;
+    let endCost = SKIP * B + interval(-1, g, -1, B), eb = -1, ep = -1;
     for (let b = Math.max(0, B - 1 - MAX_SKIP); b < B; b++) {
         for (let p = 0; p < g; p++) {
             if (dp[b][p] === Infinity) continue;
-            const c = dp[b][p] + SKIP * (B - 1 - b) + interval(tp[p], speechEnd + 1e-6, W[n] - W[b + 1]);
+            const c = dp[b][p] + SKIP * (B - 1 - b) + interval(p, g, b, B);
             if (c < endCost) { endCost = c; eb = b; ep = p; }
         }
     }

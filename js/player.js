@@ -782,7 +782,7 @@ export class Player extends EventTarget {
             const spoken = [];
             for (let i = spec.s0; i < spec.s1; i++) if (m.sentences[i].speak) spoken.push(i);
             p = (async () => {
-                const t = await sentenceMarks(rec.blob, spoken.map((i) => m.sentences[i].speak.length));
+                const t = await sentenceMarks(rec.blob, spoken.map((i) => ({ text: m.sentences[i].speak })));
                 if (!t || t.length !== spoken.length) return null;
                 const marks = new Array(n);
                 let k = spoken.length - 1;

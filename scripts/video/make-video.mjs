@@ -389,7 +389,7 @@ const voiceDone = FOOTAGE_ONLY ? Promise.resolve() : (async () => {
             const step = Math.round(RATE / 8000);
             const f = new Float32Array(Math.floor(res.pcm.length / step));
             for (let i = 0; i < f.length; i++) f[i] = res.pcm[i * step] / 32768;
-            const marks = alignSentences(idx.map((i) => sentences[i].text.length), findPauses(f));
+            const heard = findPauses(f), marks = alignSentences(idx.map((i) => sentences[i].text.length), heard);
             const dur = res.pcm.length / RATE;
             const chars = idx.reduce((a, i) => a + sentences[i].text.length, 0);
             const cps = chars / Math.max(1, dur);
@@ -398,7 +398,8 @@ const voiceDone = FOOTAGE_ONLY ? Promise.resolve() : (async () => {
                 const want = sentences[i].text.length / cps;
                 return len > want * 1.7 && len > want + 3;
             });
-            if (bad < 0) { best = { pcm: res.pcm, marks }; break; }
+            // (a sound take is then measured with its text: finer, js/align.js)
+            if (bad < 0) { best = { pcm: res.pcm, marks: alignSentences(idx.map((i) => ({ text: sentences[i].text, para: sentences[i].paraStart })), heard) }; break; }
             if (!best || dur < best.pcm.length / RATE) best = { pcm: res.pcm, marks, bad: sentences[idx[bad]].text };
             log(`  ⚠ глас, част ${b + 1}: изречението „${sentences[idx[bad]].text.slice(0, 60)}…“ звучи твърде дълго (повторение?) — озвучавам частта отново`);
         }
