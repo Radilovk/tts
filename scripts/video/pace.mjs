@@ -1,5 +1,5 @@
 // HOW LONG A SCRIPT WILL SPEAK, known before anything is paid — and the stop at the channel's limit.
-//   node scripts/video/pace.mjs <script.txt> [lang]     (free: the length of a text, sentence by sentence)
+//   node scripts/video/pace.mjs <script.txt> [lang] [--joints]     (free: the length of a text; --joints: how its parts close and open)
 // The pace is measured on eight finished films of the same narrator: 15.9–17.0 characters a second (the middle: 16.4), with
 // 0.35 s between sentences and the pauses for thought on top: right to about 3 %, so aim at 14:30, not at 15:00.
 // (A film came out at 15:16: its length had been guessed, a passage was spoken twice, and nothing counted.)
@@ -37,5 +37,13 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
     const t = estimate(list);
     console.log(`${clock(t)} — ${list.length} изречения, ${list.reduce((a, s) => a + s.text.length, 0)} знака. ${tooLong(t) || (t > 870 ? 'Под 15 минути, но на косъм: целта е до 14:30.' : 'В рамките на 15 минути.')}`);
     const tired = restless({ sentences: list.map((s) => ({ ...s, air: AIR[s.breath] || 0 })), total: t });
+    // the joints: how each part closes and how the next one opens. Read alone they must tell the whole film: what this part means, and
+    // where the thought goes now. A part that closes on a fact, or opens on a thing from nowhere, shows here at once
+    if (process.argv.includes('--joints')) {
+        console.log('\nСтълбовете на разказа (как се затваря всяка част и с какво тръгва следващата):');
+        let from = 0;
+        list.forEach((s, i) => { if (!list[i + 1] || !(s.breath || s.pause)) return; console.log(`${clock(list[i + 1].start)} след ${Math.round(list[i + 1].start - from)} с\n   ■ ${list[i - 1] && !s.para ? `${list[i - 1].text} ` : ''}${s.text}\n   → ${list[i + 1].text}`); from = list[i + 1].start; });
+        console.log('');
+    }
     console.log(tired.length ? `Без почивка за слушателя над 2 минути: ${tired.map(([a, b]) => `${clock(a)}–${clock(b)}`).join(', ')}` : 'Слушателят има почивка поне на всеки две минути.');
 }

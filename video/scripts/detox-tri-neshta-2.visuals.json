@@ -146,7 +146,7 @@
   },
   {
    "kind": "loop",
-   "from": "It leads into the gut",
+   "from": "that door leads into the gut",
    "to": "back in through the window",
    "a": "liver",
    "b": "intestine",
@@ -271,7 +271,7 @@
   },
   {
    "kind": "flow",
-   "from": "The gauge should be screaming",
+   "from": "The fuel does run down",
    "to": "holds the needle still",
    "thing": "cube",
    "stations": [
@@ -284,7 +284,7 @@
    ],
    "events": [
     {
-     "cue": "should be screaming",
+     "cue": "does run down",
      "at": 1,
      "does": "hit"
     },
@@ -416,7 +416,7 @@
  ],
  "air": [
   {
-   "after": "just half of its collagen",
+   "after": "helps to make you older",
    "url": "https://assets.mixkit.co/videos/13079/13079-720.mp4",
    "page": "https://mixkit.co/free-stock-video/an-old-mans-face-with-wrinkles-13079/",
    "source": "Mixkit",

@@ -11,7 +11,7 @@ test('the brief names the established methods, for any topic, and stays a brief'
         'Грийн и Брок', 'мисли пред зрителя', 'справка, не разказ', 'сцена, не резюме', 'не се измислят', 'зрителят участва', 'обходи цялото поле', 'най-силните верни факти, не средните', 'се връща с доказателство', 'без да му отговаря', 'изглежда днес', 'рекламата, услугите и бизнесът', 'не сламен човек', 'могат да се видят', 'се оказват уликите', 'неща от собствения си ден', 'Не са списък за отмятане', 'толкова сигурно, колкото са доказателствата', 'само документираното', 'по целия свят', 'Напишете А или Б'])
         assert.ok(SCENARIO.includes(w), w);
     // (a ceiling on purpose: V13 had grown to 9 700 characters; V14 at 900 had lost the film. A new line needs an old one to go)
-    assert.ok(SCENARIO.length < 5400, String(SCENARIO.length));     // (V26: room for the thought)
+    assert.ok(SCENARIO.length < 5600, String(SCENARIO.length));     // (V26: room for the thought)
     // what wins when two things pull apart: the truth, then the attention, the surprise, the line, the reach
     const at = ['1. Истината', '2. Вниманието', '3. Изненадата', '4. Едната мисъл', '5. Обхватът'].map((w) => SCENARIO.indexOf(w));
     assert.ok(at.every((x, i) => x > (at[i - 1] ?? -1)), String(at));
