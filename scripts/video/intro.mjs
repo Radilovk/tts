@@ -33,6 +33,20 @@ export function wordEnd(pcm, rate, back) {
     return null;
 }
 
+// that word itself, { a, b } in seconds, and `from`: where the silence before it begins; null when it cannot be told apart
+// (nothing is silent before it, or it is no single word)
+export function lastWord(pcm, rate, back) {
+    const b = wordEnd(pcm, rate, back);
+    if (b == null) return null;
+    const F = Math.round(rate * 0.01), loud = (k) => { let e = 0; for (let i = k * F; i < (k + 1) * F; i++) e += pcm[i] * pcm[i]; return Math.sqrt(e / F) > QUIET; };
+    let k = Math.round(b * 100) - 1, still = 0;
+    for (; k >= 0 && still < 12; k--) still = loud(k) ? 0 : still + 1;
+    if (still < 12) return null;
+    const a = (k + 1 + still) * 0.01;
+    while (k > 0 && !loud(k)) k--;
+    return b - a >= 0.12 && b - a <= 1.3 ? { a, b, from: (k + 1) * 0.01 } : null;
+}
+
 // the plan and its voice with the intro in them → { plan, pcm, add } (the plan is changed), or null: no teaser here
 export function openHole(plan, pcm, rate) {
     if (plan.format === 'short' || plan.ident) return null;
@@ -205,7 +219,8 @@ export function identSound(mix, voice, ident) {
     const R = 48000, L = 24000, r = Math.round;
     const m = pcmOf(['-i', mix], R, 2), v = pcmOf(['-ss', '0', '-t', ident.end.toFixed(3), '-i', voice], L, 1);
     const stop = Math.min(ident.at + 1.2, Math.max(ident.at - 1, wordEnd(v, L, ident.end) ?? ident.at));
-    const a = stop - 0.34, n = r(0.43 * L), dry = Float32Array.from({ length: n }, (_, i) => (v[r(a * L) + i] || 0) / 32768);
+    // (the whole word and its hit from their first moment, when the word stands alone)
+    const w = lastWord(v, L, ident.end), a = w && w.b === stop ? Math.max(stop - 0.7, w.a - 0.02) : stop - 0.34, n = r((stop + 0.09 - a) * L), dry = Float32Array.from({ length: n }, (_, i) => (v[r(a * L) + i] || 0) / 32768);
     const g = Math.min(4, HALL.word / (Math.sqrt(dry.reduce((s, x) => s + x * x, 0) / n) + 1e-6));
     const blow = Float32Array.from({ length: n }, (_, i) => { const k = 2 * (r(a * L) + i) * 2; return ((m[k] || 0) + (m[k + 1] || 0)) / 65536; });
     const tail = [];
