@@ -17,6 +17,8 @@
 //    that word;
 //  · a pause for thought, reflection (the picture comes to rest and fades): a low swell under it;
 //  · a teaser (teaser.mjs): a boom under each striking word, a breath at each cut, a rise into its silence;
+//  · an idea that is closed, a scene without a voice (breathe.mjs): the music comes in as the voice falls silent, is the one that
+//    speaks for those seconds, and goes on softly under the first lines of the new thought;
 //  · a chapter change: a whoosh into the new chapter;
 //  · the end: the music carries the last lines, rises after the last word and fades with the picture.
 // The sounds are made here (synthesised: no licence, nothing for Content ID to claim). The whole mix
@@ -37,6 +39,7 @@ const VOICE = -16;               // LUFS of the voice before the last levelling
 export const UNDER = 15.5;       // how far below the voice the music lies, LU
 const NEAR_BY = 4.5;             // a teaser's music is nearer: still 11 LU under the voice
 const LIFT = 6;                  // dB it rises in a real pause of the voice
+const AIR = 11;                  // … and where it is alone with the picture (breathe.mjs)
 export const BARE = 45;          // seconds of the voice alone before the music is due back (about a minute at most, to end on a turn)
 export const TEASE = 30;         // a pause this early ends a teaser
 const TEASER_TRACK = 'Stay the Course';    // the owner's choice by ear (30.12.2026): the channel's own opening
@@ -97,7 +100,9 @@ export function soundEvents(plan, pauses = [], total = plan.total) {
     const cut = tease ? shots.filter((s) => s.tease) : [], r2 = (t) => Math.round(t * 100) / 100;
     const booms = cut.filter((s) => s.strike != null).map((s) => r2(s.start + s.strike));
     const swishes = cut.filter((s) => s.start > 0.3 && s.strike !== 0).map((s) => r2(s.start));
-    return { beds, impacts: imp, swells: sw, whooshes, booms, swishes, rise: cut.length && tease > 4 ? tease : 0 };
+    // where the voice leaves the picture alone (breathe.mjs)
+    const S = plan.sentences || [], airs = plan.format === 'short' ? [] : S.flatMap((x, i) => (x.air >= 1.5 && S[i + 1] ? [[r2(S[i + 1].start - x.air), r2(S[i + 1].start)]] : []));
+    return { beds, impacts: imp, swells: sw, whooshes, booms, swishes, airs, rise: cut.length && tease > 4 ? tease : 0 };
 }
 
 // where the music plays: [{ from, to, off, track, mood }] in seconds, never over each other (off = where in the
@@ -136,7 +141,23 @@ export function musicCues(ev, gaps = [], total = ev.beds.at(-1).to, { play = 0.6
             at = stop < end || !bare ? stop : w ? w[1] : rest(Math.min(stop + bare * 0.8, b.to - 30), bare * 0.15)[0];
         }
     });
-    return cues;
+    return short || !ev.airs?.length ? cues : withAirs(cues, ev, shut, rest, total);
+}
+// the music is there wherever the voice leaves the picture alone: a cue close by is stretched to it, else one of its own comes in
+// with the silence and goes on under the first lines of the new thought
+export function withAirs(cues, ev, shut, rest, total) {
+    const free = (from, to) => { const w = shut.find(([a, e]) => e > from && a < to); return w && w[0] > from ? w[0] : w ? from : to; };
+    for (const [a, b] of ev.airs) {
+        if (cues.some((c) => c.from <= a + 0.3 && c.to >= b + 3)) continue;
+        const from = a - 0.3, bed = ev.beds.findLast((x) => !x.tease && x.from <= b + 0.5) || ev.beds.find((x) => !x.tease);
+        let to = free(from, Math.min(total, rest(b + 11, 4)[0]));
+        if (!bed || to - from < b - a) continue;
+        const before = cues.findLast((c) => !c.tease && c.to < b + 3 && c.to > a - 15 && c.from < a && free(c.to, to) === to), after = cues.find((c) => !c.tease && c.from > a - 0.3 && c.from < to + 10);
+        if (after) { if (free(from, after.from) === after.from) { for (const c of cues) if (c !== after && c.from < from && c.to > from) c.to = from; after.from = from; continue; } to = Math.min(to, after.from); }
+        if (before) before.to = to;
+        else if (!cues.some((c) => c.from < to && c.to > from)) cues.push({ from, to, off: 60, track: bed.track, mood: bed.mood, air: true });
+    }
+    return cues.sort((x, y) => x.from - y.from);
 }
 
 async function track(t, cache, log) {
@@ -203,13 +224,14 @@ export async function mixSound(dir, plan, voiceIn, out, { log = console.log, cac
     }));
     const inputs = ['-i', voiceIn], parts = [];
     cues.forEach((c, k) => {
-        const len = c.to - c.from, fin = c.tease ? 0.15 : c.from < 1 ? 1.2 : 2.5, fout = c.tease ? 0.12 : c.to >= total - 0.1 ? 2.5 : 4;
+        const len = c.to - c.from, fin = c.tease ? 0.15 : c.from < 1 ? 1.2 : ev.airs?.some(([a]) => Math.abs(c.from - a) < 0.6) ? 1 : 2.5, fout = c.tease ? 0.12 : c.to >= total - 0.1 ? 2.5 : 4;
         inputs.push(...src(c));
         parts.push(`[${k + 1}:a]${TONE},asetpts=N/SR/TB,volume=${(VOICE - UNDER + (c.tease ? NEAR_BY : 0) - c.i).toFixed(1)}dB,afade=t=in:d=${fin}:curve=qsin,afade=t=out:st=${(len - fout).toFixed(3)}:d=${fout}:curve=qsin,adelay=${Math.round(c.from * 1000)}:all=1[c${k}]`);
     });
     // in a pause of the voice (≥ 1.2 s: the pauses for thought, the end) the music rises, eased over half a second
     const lifts = gaps.filter(([a, b]) => b - a >= 1.2).slice(0, 40);
-    const lift = lifts.length ? `volume='1+${(10 ** (LIFT / 20) - 1).toFixed(2)}*(${lifts.map(([a, b]) => `min(1,max(0,(t-${a.toFixed(2)})/0.5))*min(1,max(0,(${b.toFixed(2)}-t)/0.5))`).join('+')})':eval=frame` : 'anull';
+    const alone = ([a, b]) => (ev.airs || []).some(([x, y]) => x < b && y > a), rise = (x) => (10 ** ((alone(x) ? AIR : LIFT) / 20) - 1).toFixed(2);
+    const lift = lifts.length ? `volume='1+(${lifts.map(([a, b]) => `${rise([a, b])}*min(1,max(0,(t-${a.toFixed(2)})/0.5))*min(1,max(0,(${b.toFixed(2)}-t)/0.5))`).join('+')})':eval=frame` : 'anull';
     parts.push(`${cues.map((_, k) => `[c${k}]`).join('')}amix=inputs=${cues.length}:normalize=0:duration=longest,${lift},apad,atrim=0:${total.toFixed(3)}[music]`);
     parts.push(`anoisesrc=c=brown:r=${RATE}:a=0.5:d=${total.toFixed(3)},highpass=f=60,lowpass=f=900,volume=-36dB,aformat=channel_layouts=stereo[room]`);
     parts.push(`[0:a]aresample=${RATE},aformat=channel_layouts=mono,loudnorm=I=${VOICE}:TP=-2:LRA=11,aresample=${RATE},apad,atrim=0:${total.toFixed(3)},pan=stereo|c0=c0|c1=c0[v]`);

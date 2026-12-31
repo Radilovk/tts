@@ -5,25 +5,28 @@
 //   · no picture twice in one film, and at most a share of pictures from earlier films.
 
 // ---------- the pauses in the script ----------
-// A paragraph of only "…" or "…!" is never read: the paragraph before it gets the pause.
-export const PAUSE_MARK = /^\s*(?:…|\.{3})\s*(!?)\s*$/;
+// A paragraph of only "…" or "…!" is never read: the paragraph before it gets the pause. "…~" closes an idea and "…~~" a big
+// turn: the picture plays on without a voice (breathe.mjs); they are not pauses that stress a line, so the cap does not count them.
+export const PAUSE_MARK = /^\s*(?:…|\.{3})\s*(!?|~{1,2})\s*$/;
 
 // text → { blocks: the paragraphs' raw text in order, pauseAfter: Set of paragraph indices,
 // accentAfter: the accents among them }. prepare(block) → the block's paragraphs (make-video's
 // prepareLongText); at most one pause per ~2 500 characters (the rest are dropped, last first).
 export function parsePauses(text, prepare = (b) => [b]) {
     const paras = [];
-    const pauseAfter = new Set(), accentAfter = new Set();
+    const pauseAfter = new Set(), accentAfter = new Set(), breathAfter = new Map();
     // (a "…" line glued to its paragraph by a single line break counts too)
-    const norm = String(text).replace(/\r/g, '').replace(/^[ \t]*((?:…|\.{3})[ \t]*!?)[ \t]*$/gm, '\n$1\n');
+    const norm = String(text).replace(/\r/g, '').replace(/^[ \t]*((?:…|\.{3})[ \t]*(?:!|~{1,2})?)[ \t]*$/gm, '\n$1\n');
     for (const block of norm.split(/\n[ \t]*\n+/)) {
         const m = block.match(PAUSE_MARK);
+        if (m?.[1].startsWith('~')) { if (paras.length) breathAfter.set(paras.length - 1, m[1] === '~~' ? 'scene' : 'idea'); continue; }
         if (m) { if (paras.length) { pauseAfter.add(paras.length - 1); if (m[1]) accentAfter.add(paras.length - 1); } continue; }
         if (block.trim()) paras.push(...prepare(block));
     }
     const cap = Math.max(2, Math.round(paras.reduce((a, p) => a + p.length, 0) / 2500));
     [...pauseAfter].slice(cap).forEach((i) => { pauseAfter.delete(i); accentAfter.delete(i); });
-    return { paras, pauseAfter, accentAfter };
+    pauseAfter.forEach((i) => breathAfter.delete(i));
+    return { paras, pauseAfter, accentAfter, breathAfter };
 }
 
 // The pause after a paragraph's last sentence. An accent shows the line itself on the screen: only

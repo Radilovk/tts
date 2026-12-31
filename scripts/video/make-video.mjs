@@ -245,9 +245,9 @@ if (opt.topic) {
 // on. It is never read: the paragraph before it gets the pause. At most one per ~2 500 characters.
 // "…!" is the accent: a short question or thesis that stops the picture and stands on the screen
 // (render.mjs beatFilter); "…" the reflection: the picture comes to rest and fades out.
-let { paras, pauseAfter, accentAfter } = parsePauses(text, prepareLongText);
+let { paras, pauseAfter, accentAfter, breathAfter } = parsePauses(text, prepareLongText);
 if (SHORT) {
-    pauseAfter.clear(); accentAfter.clear();
+    pauseAfter.clear(); accentAfter.clear(); breathAfter.clear();
     // a given text: whole paragraphs up to about a minute (an approved script is made as approved)
     if (!opt.topic && !opt['no-review']) { const n = paras.length; paras = cutShort(paras, Number(opt['max-chars']) || SHORT_MAX); if (paras.length < n) log(`Short: първите ${paras.length} от ${n} абзаца (~${Math.round(paras.join('').length / PACE)} с)`); }
 }
@@ -263,6 +263,7 @@ if (maxChars && !opt.topic) {
     if (keep.length < paras.length) {
         paras = keep;
         for (const i of [...pauseAfter]) if (i >= keep.length - 1) pauseAfter.delete(i);
+        for (const i of [...breathAfter.keys()]) if (i >= keep.length - 1) breathAfter.delete(i);
         try {
             const r = await generate({
                 apiKey: KEY, task: 'edit', maxTokens: 2048, what: 'финал',
@@ -293,14 +294,14 @@ if (LANG !== 'bg' && opt['main-text']) {
     }
     // (no Bulgarian text yet: the English stands for both, and is no Bulgarian original for a later dub)
     source = paras.join('\n') === own.paras.join('\n') ? null : { lang: 'bg', title, paragraphs: paras };
-    paras = own.paras;
+    paras = own.paras; breathAfter = own.breathAfter;
     title = opt['main-title'] || title;
     log(`Готов текст на ${LANG_NAME}: ${paras.length} абзаца — без превод`);
 } else if (LANG !== 'bg') {
     const { translateScript } = await import('./translate.mjs');
     source = { lang: 'bg', title, paragraphs: paras };
     const r = await translateScript({ paras, title, lang: LANG, category: CATEGORY, generate, parseJson, apiKey: KEY, log });
-    if (r.paras.length !== paras.length) pauseAfter.clear();     // (paragraphs no longer line up)
+    if (r.paras.length !== paras.length) { pauseAfter.clear(); breathAfter.clear(); }     // (paragraphs no longer line up)
     paras = r.paras;
     title = r.title;
 }
@@ -320,7 +321,7 @@ const VOICE_BYTES = LANG === 'bg' ? geminiMaxBytes(1800) : 1800;
 const blocks = (() => {
     const out = [];
     let from = 0;
-    const cut = [...pauseAfter].sort((a, b) => a - b).filter((i) => i < paras.length - 1);
+    const cut = [...new Set([...pauseAfter, ...breathAfter.keys()])].sort((a, b) => a - b).filter((i) => i < paras.length - 1);
     for (const i of [...cut, paras.length - 1]) {
         if (i < from) continue;
         out.push(...planBlocks(paras.slice(from, i + 1), { maxBytes: VOICE_BYTES, keepParagraphs: true }));
@@ -339,11 +340,13 @@ const pauseAt = new Map([...pauseAfter].map((i) => {
     const last = ss[ss.length - 1] || '';
     return [last, pauseOf(last, accentAfter.has(i))];
 }));
+// (breathe.mjs opens these on the finished plan: an idea closed, a big turn)
+const breathAt = new Map([...breathAfter].map(([i, kind]) => [splitSentences(paras[i], LANG, 450).filter((x) => /\p{L}/u.test(x)).at(-1), kind]));
 const blockSents = blocks.map((block) => {
     const out = [];
     for (const p of block.split('\n')) {
         const ss = splitSentences(p, LANG, 450).filter((s) => /\p{L}/u.test(s));
-        ss.forEach((s, j) => { const pz = j === ss.length - 1 ? pauseAt.get(s) : null; out.push(sentences.length); sentences.push({ text: s, paraStart: j === 0, pause: pz?.len || 0, pauseStyle: pz?.style || null }); });
+        ss.forEach((s, j) => { const pz = j === ss.length - 1 ? pauseAt.get(s) : null; out.push(sentences.length); sentences.push({ text: s, paraStart: j === 0, pause: pz?.len || 0, pauseStyle: pz?.style || null, ...(j === ss.length - 1 && breathAt.has(s) && !pz ? { breath: breathAt.get(s) } : {}) }); });
     }
     return out;
 });
@@ -1133,10 +1136,15 @@ shots.forEach((s, i) => { s.dipIn = i > 0 && s.paraStart && !s.lead && !shots[i 
 const planShot = (s, keep) => ({ start: s.start, end: s.end, frames: s.frames, dipIn: !!s.dipIn, dipOut: !!s.dipOut, visual: s.visual, label: s.label || null, ...(s.main ? { main: true } : {}), ...(s.proof ? { proof: s.proof } : {}),
     ...(Number.isFinite(s.critic) ? { critic: s.critic } : {}),
     ...(s.endFade ? { endFade: Math.round(s.endFade * 100) / 100 } : {}),
-    ...(s.tease ? { tease: true } : {}), ...(s.strike != null ? { strike: Math.round(s.strike * 100) / 100 } : {}),
+    ...(s.reveal ? { reveal: true } : {}), ...(s.tease ? { tease: true } : {}), ...(s.strike != null ? { strike: Math.round(s.strike * 100) / 100 } : {}),
     ...(s.beat ? { beat: { style: s.beat.style, at: Math.round((s.beat.stop - s.start) * 100) / 100, text: s.tease ? '' : s.beat.text } } : {}), ...(s.lead ? { lead: Math.round(s.lead * 100) / 100 } : {}),
     assets: s.assets.filter((a) => a.url || a.resolve || a.kind === 'card').map(keep) });
-const planSentences = () => sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i), para: !!s.paraStart, pause: s.pause || 0 }));
+// the film's own clips for the scenes without a voice (visuals "air": the words the scene comes after, and the clip)
+for (const { after, ...c } of ownVisuals?.air || []) {
+    const s = sentences.find((x) => x.breath && x.text.toLowerCase().includes(String(after).toLowerCase()));
+    if (s) (s.clips ||= []).push({ kind: 'video', duration: 0, score: 9, ok: true, ...c }); else log(`Сцена без глас: думите „${after}“ не стоят пред въздух`);
+}
+const planSentences = () => sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i), para: !!s.paraStart, pause: s.pause || 0, ...(s.breath ? { breath: s.breath, ...(s.clips ? { clips: s.clips } : {}) } : {}) }));
 
 // --stage footage: only the choice of pictures, for a cheap look — a sheet of every shot's picture
 // (its thumbnail) with its time and, for the exact thing, its name; nothing is voiced or rendered
@@ -1216,6 +1224,8 @@ const plan = {
     shots: shots.map((s) => planShot(s, keep)).map((s) => ({ ...s, assets: s.assets.filter((a) => a.url) })),
 };
 writeFileSync(join(OUT, 'plan.json'), JSON.stringify(plan));
+// room to think: the silence by the weight of each break, over a picture that plays on (breathe.mjs; --air off: without)
+if (!SHORT && opt.air !== 'off') (await import('./breathe.mjs')).breathe(OUT, { log });
 // the channel's intro after the teaser (intro.mjs): everything after it moves with it (--intro off: without)
 if (!SHORT && opt.intro !== 'off') (await import('./intro.mjs')).introduce(OUT, { log });
 writeFileSync(join(OUT, 'scenes.json'), JSON.stringify(shots.map((s) => ({ start: s.start, end: s.end, text: s.text, visual: s.visual, queries: s.queries, field: s.field, era: s.era, subject: s.subject || null, label: s.label || null, assets: s.assets.map(keep) })), null, 2));

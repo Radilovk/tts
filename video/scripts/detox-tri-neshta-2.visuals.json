@@ -1,0 +1,440 @@
+{
+ "teaser": [
+  {
+   "cue": "record dose of poison",
+   "visual": "a very ill patient in a hospital bed, blood, a heart monitor",
+   "queries": [
+    "patient hospital bed",
+    "blood cells flowing",
+    "heart monitor"
+   ]
+  },
+  {
+   "cue": "Her doctors",
+   "url": "https://assets.mixkit.co/videos/4779/4779-1080.mp4",
+   "at": 1.5,
+   "page": "https://mixkit.co/free-stock-video/doctor-walking-down-a-hospital-hallway-4779/",
+   "source": "Mixkit",
+   "license": "Mixkit Stock Video Free License"
+  },
+  {
+   "cue": "potato chips",
+   "url": "video/media/potato-chips.jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:Potato-Chips.jpg",
+   "source": "Wikimedia Commons",
+   "author": "Evan-Amos",
+   "license": "Public domain"
+  },
+  {
+   "cue": "A zoo bans bananas",
+   "visual": "a monkey eating fruit; bananas",
+   "queries": [
+    "monkey eating",
+    "monkey fruit",
+    "monkeys zoo"
+   ]
+  },
+  {
+   "cue": "bananas",
+   "url": "https://cdn.coverr.co/videos/coverr-bananas-at-the-market-6731/1080p.mp4",
+   "at": 4,
+   "page": "https://coverr.co/videos/bananas-at-the-market-6731",
+   "source": "Coverr",
+   "license": "Coverr License"
+  },
+  {
+   "cue": "Fruit is making the animals",
+   "visual": "a monkey sitting, its face",
+   "queries": [
+    "monkey sitting",
+    "macaque face",
+    "fat monkey"
+   ]
+  },
+  {
+   "cue": "Smokers",
+   "url": "https://cdn.coverr.co/videos/coverr-man-lighting-a-cigarette-2644/1080p.mp4",
+   "at": 9.2,
+   "page": "https://coverr.co/videos/man-lighting-a-cigarette-2644",
+   "source": "Coverr",
+   "license": "Coverr License"
+  },
+  {
+   "cue": "a pill",
+   "url": "https://assets.mixkit.co/videos/4750/4750-1080.mp4",
+   "at": 1,
+   "page": "https://mixkit.co/free-stock-video/capsule-packing-machine-in-a-factory-4750/",
+   "source": "Mixkit",
+   "license": "Mixkit Stock Video Free License"
+  },
+  {
+   "cue": "They get",
+   "url": "https://assets.mixkit.co/videos/4733/4733-1080.mp4",
+   "at": 2,
+   "page": "https://mixkit.co/free-stock-video/scientist-observing-through-a-microscope-4733/",
+   "source": "Mixkit",
+   "license": "Mixkit Stock Video Free License"
+  },
+  {
+   "cue": "more cancer",
+   "visual": "a lung x-ray, a patient in a wheelchair, cells under a microscope",
+   "queries": [
+    "lung xray",
+    "wheelchair hospital",
+    "cancer cells"
+   ]
+  },
+  {
+   "cue": "Your detox",
+   "url": "https://assets.mixkit.co/videos/901/901-1080.mp4",
+   "at": 1,
+   "page": "https://mixkit.co/free-stock-video/green-juice-in-blender-901/",
+   "source": "Mixkit",
+   "license": "Mixkit Stock Video Free License"
+  },
+  {
+   "cue": "wrong",
+   "url": "https://cdn.coverr.co/videos/coverr-green-liquid-with-black-particles-7037/1080p.mp4",
+   "at": 1,
+   "page": "https://coverr.co/videos/green-liquid-with-black-particles-7037",
+   "source": "Coverr",
+   "license": "Coverr License"
+  }
+ ],
+ "diagrams": [
+  {
+   "kind": "share",
+   "from": "Some got almost no fat",
+   "to": "four out of six did",
+   "icon": "user",
+   "groups": [
+    {
+     "of": 6,
+     "lit": 4,
+     "cue": "four out of six"
+    }
+   ]
+  },
+  {
+   "kind": "flow",
+   "from": "The bile waits in a small bag",
+   "to": "fat has arrived",
+   "thing": "molecule",
+   "stations": [
+    {
+     "icon": "liver"
+    },
+    {
+     "icon": "gallbladder"
+    },
+    {
+     "icon": "intestine"
+    }
+   ],
+   "events": [
+    {
+     "cue": "The bile waits",
+     "at": 1,
+     "does": "stop"
+    },
+    {
+     "cue": "fat has arrived",
+     "at": 1,
+     "does": "pass",
+     "with": "drop"
+    }
+   ]
+  },
+  {
+   "kind": "loop",
+   "from": "It leads into the gut",
+   "to": "back in through the window",
+   "a": "liver",
+   "b": "intestine",
+   "back": "are soaked up again"
+  },
+  {
+   "kind": "loop",
+   "from": "They give her chips made",
+   "to": "eight to ten times faster",
+   "a": "liver",
+   "b": "intestine",
+   "danger": true,
+   "with": "drop",
+   "grab": "so it climbs on"
+  },
+  {
+   "kind": "scale",
+   "from": "Half of the whole apple",
+   "to": "It took forty-one",
+   "items": [
+    {
+     "value": 65,
+     "show": "65",
+     "icon": "fruits",
+     "cue": "sixty-five minutes"
+    },
+    {
+     "value": 38,
+     "show": "38",
+     "icon": "drop",
+     "cue": "thirty-eight"
+    },
+    {
+     "value": 41,
+     "show": "41",
+     "icon": "bowl_food",
+     "cue": "forty-one"
+    }
+   ]
+  },
+  {
+   "kind": "flow",
+   "from": "When the sugar comes slowly",
+   "to": "It makes fat",
+   "thing": "cube",
+   "stations": [
+    {
+     "icon": "mouth"
+    },
+    {
+     "icon": "intestine"
+    },
+    {
+     "icon": "liver"
+    }
+   ],
+   "events": [
+    {
+     "cue": "the gut takes care",
+     "at": 1,
+     "does": "break"
+    },
+    {
+     "cue": "the guard is run over",
+     "at": 1,
+     "does": "off"
+    },
+    {
+     "cue": "straight to the liver",
+     "at": 2,
+     "does": "fill"
+    }
+   ]
+  },
+  {
+   "kind": "flow",
+   "from": "In three weeks, their livers",
+   "to": "kept on pouring",
+   "thing": "cube",
+   "stations": [
+    {
+     "icon": "liver"
+    },
+    {
+     "icon": "blood_vessel"
+    }
+   ],
+   "events": [
+    {
+     "cue": "kept on pouring",
+     "at": 1,
+     "does": "fill"
+    }
+   ]
+  },
+  {
+   "kind": "flow",
+   "from": "When a cell starts to go bad",
+   "to": "the sick cell carries on",
+   "thing": "fire",
+   "stations": [
+    {
+     "icon": "circle"
+    },
+    {
+     "icon": "bell_ringing"
+    }
+   ],
+   "events": [
+    {
+     "cue": "sets off an alarm",
+     "at": 1,
+     "does": "hit"
+    },
+    {
+     "cue": "the alarm goes quiet",
+     "at": 1,
+     "does": "off",
+     "with": "syringe"
+    }
+   ]
+  },
+  {
+   "kind": "flow",
+   "from": "The gauge should be screaming",
+   "to": "holds the needle still",
+   "thing": "cube",
+   "stations": [
+    {
+     "icon": "liver"
+    },
+    {
+     "icon": "bell_ringing"
+    }
+   ],
+   "events": [
+    {
+     "cue": "should be screaming",
+     "at": 1,
+     "does": "hit"
+    },
+    {
+     "cue": "jams the gauge",
+     "at": 1,
+     "does": "off"
+    }
+   ]
+  },
+  {
+   "kind": "set",
+   "from": "So here they are, all three",
+   "to": "to silence the last alarm",
+   "items": [
+    {
+     "icon": "drop",
+     "cue": "Fat opens",
+     "off": "No fat"
+    },
+    {
+     "icon": "grains",
+     "cue": "Fiber carries",
+     "off": "No fiber"
+    },
+    {
+     "icon": "fire",
+     "cue": "a little danger",
+     "off": "No exercise"
+    }
+   ]
+  },
+  {
+   "kind": "flow",
+   "from": "Your kidneys pour out",
+   "to": "for years",
+   "thing": "molecule",
+   "stations": [
+    {
+     "icon": "blood_drop"
+    },
+    {
+     "icon": "kidneys"
+    },
+    {
+     "icon": "blood_vessel"
+    }
+   ],
+   "events": [
+    {
+     "cue": "pour out nearly",
+     "at": 1,
+     "does": "stop"
+    },
+    {
+     "cue": "take back whatever",
+     "at": 1,
+     "does": "pass"
+    },
+    {
+     "cue": "take those back too",
+     "at": 2,
+     "does": "fill"
+    }
+   ]
+  }
+ ],
+ "proofs": [
+  {
+   "cue": "In these there was none",
+   "source": 1
+  },
+  {
+   "cue": "four out of six did",
+   "source": 3
+  },
+  {
+   "cue": "ninety-five percent",
+   "source": 4
+  },
+  {
+   "cue": "highest level ever recorded",
+   "source": 5
+  },
+  {
+   "cue": "an artificial fat that the body",
+   "source": 7
+  },
+  {
+   "cue": "no longer get bananas",
+   "source": 9
+  },
+  {
+   "cue": "sixty-five minutes",
+   "source": 10
+  },
+  {
+   "cue": "one big dose was enough",
+   "source": 11
+  },
+  {
+   "cue": "fat twice as fast",
+   "source": 12
+  },
+  {
+   "cue": "livers went a little deaf",
+   "source": 15
+  },
+  {
+   "cue": "One explanation is",
+   "source": 14
+  },
+  {
+   "cue": "eighteen percent more",
+   "source": 17
+  },
+  {
+   "cue": "found in mice",
+   "source": 18
+  },
+  {
+   "cue": "sixty-one percent more benzene",
+   "source": 22
+  },
+  {
+   "cue": "ends up as uric acid",
+   "source": 35
+  },
+  {
+   "cue": "ninety-four percent less",
+   "source": 26
+  }
+ ],
+ "air": [
+  {
+   "after": "the water, and the sugar",
+   "url": "https://assets.mixkit.co/videos/10996/10996-720.mp4",
+   "page": "https://mixkit.co/free-stock-video/monkey-eating-fruit-in-the-wild-10996/",
+   "source": "Mixkit",
+   "license": "Mixkit Stock Video Free License",
+   "from": 6
+  },
+  {
+   "after": "replace just half of its collagen",
+   "url": "https://assets.mixkit.co/videos/13079/13079-720.mp4",
+   "page": "https://mixkit.co/free-stock-video/an-old-mans-face-with-wrinkles-13079/",
+   "source": "Mixkit",
+   "license": "Mixkit Stock Video Free License",
+   "from": 1
+  }
+ ]
+}

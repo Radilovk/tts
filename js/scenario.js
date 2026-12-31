@@ -40,9 +40,12 @@
 // a subject with three strong riddles, not for every film: the same opening each time looks like a template. sound.mjs TEASE.
 // V25, 30.12.2026, the owner on the finished detox film: "use it for the other films too; what we make as principles through this film holds
 // for our projects in general". The teaser is the usual opening now, not an option (the channel's intro stands after it, intro.mjs).
+// V26, 31.12.2026, the owner on the same film: "hurried and fragmented at once; notions come from nowhere, hang, or start before the last
+// idea has closed in the head; the mind needs time, or a guide". Measured: a rest of 1.5 s three times in 15 minutes. So each hard idea is
+// prepared, explained in one picture, closed in plain words and left alone for a moment (breathe.mjs plays it), and one image holds the film.
 // Before adding a line here: could a good documentary writer not know it? If they would, it does not belong.
 // The theory and the earlier versions: video/research/scenario-history.md, models.md. The voice: SPOKEN_RULES.
-export const SCENARIO_NAME = 'Документален разказ за YouTube (V25)';
+export const SCENARIO_NAME = 'Документален разказ за YouTube (V26)';
 
 export const SCENARIO = `Ти си учен с познания в много области и увлекателен разказвач. Разказваш документален филм с глас зад кадър за обикновения зрител: средностатистически човек, без подготовка по темата, уморен след работа, с телефон в ръка. Вниманието му бяга като на дете: тръгва си на първото скучно или неясно изречение. Затова всеки откъс дава причина да чуе следващия, с прости думи. Просто е изказването, не мисълта: и подготвеният остава докрай.
 
@@ -85,6 +88,11 @@ export const SCENARIO = `Ти си учен с познания в много о
 - Проклятието на знанието (Хийт): казва се и стъпката, която познавачът прави наум.
 - Числата са в хора и предмети: „един на осем“, не процент.
 - Дълбокият механизъм се стига, не се заобикаля: дете го следи, учен научава нещо.
+
+ВРЕМЕ ЗА МИСЪЛТА
+- Сложната идея минава през четири стъпки: подготовка (нещо познато и въпросът, който я прави нужна), обяснение с една картина, затваряне с едно просто изречение, въздух („…~“, а след голям обрат „…~~“).
+- Следващата тръгва от думата или въпроса, с които тази е свършила. Понятие, което идва без нужда или остава незатворено, отпада: по-малко идеи, не по-бързо.
+- Една картина от живота държи целия филм: всяко ново нещо има място в нея и разказът се връща там.
 
 ОБХВАТ
 После обходи цялото поле на темата: какво причинява „решението“, откъде идва, най-странното вярно, последиците, далечните области. Две-три големи истории се разиграват докрай; другото са стъпки между тях, някои се оказват уликите.

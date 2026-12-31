@@ -24,7 +24,8 @@ const FPS = 25;
 const UA = 'Razkazvach-video/1.0 (https://github.com/Radilovk/tts)';
 const DIP = 0.3;           // seconds of fade at a paragraph change (fit.mjs: from the voice's real pause)
 // a shot's fades at a paragraph change, as fit.mjs measured them on the voice (else DIP)
-const FI = (s) => s.dipIn && (s.fadeIn || true);
+// (rise: out of a scene without a voice, breathe.mjs)
+const FI = (s) => s.rise || (s.dipIn && (s.fadeIn || true));
 const FO = (s) => s.dipOut && (s.fadeOut ? { d: s.fadeOut, st: s.fadeOutAt } : true);
 const finOf = (x) => (x === true ? DIP : +x || 0);
 const foOf = (x, d) => (!x ? null : x === true ? { d: DIP, st: d - DIP } : { d: x.d, st: x.st != null && x.st >= 0 ? x.st : d - x.d });

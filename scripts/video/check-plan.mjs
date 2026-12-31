@@ -13,6 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { assetKey } from './edit.mjs';
 import { openingFaults, narrationFaults } from './opening.mjs';
 import { withoutIntro } from './intro.mjs';
+import { restless, RESTLESS } from './breathe.mjs';
 
 const FPS = 25;
 // the bar a film must pass (the critic's scores 0–10): its average, and the share of weak shots (≤ 4)
@@ -100,6 +101,9 @@ export function checkPlan({ plan = null, scenes = null, history = null }) {
     if (plan?.sentences && plan.format !== 'short') for (const m of openingFaults({ ...(({ sentences, shots }) => ({ sentences, shots }))(withoutIntro({ ...plan, shots })), title: plan.package?.titles?.[0]?.main || plan.title })) warn(0, `началото: ${m}`);
 
     if (plan?.sentences && plan.format !== 'short') for (const m of narrationFaults(plan.sentences)) warn(0, `разказът: ${m}`);
+
+    // 4c. the listener gets a rest (breathe.mjs)
+    if (plan?.air && plan.format !== 'short') for (const [a, b] of restless(plan)) warn(a, `${Math.round(b - a)} с без почивка за слушателя (до ${RESTLESS} с)`);
 
     // 5. pictures from earlier films: at most ~15 % of the stock shots (the exact thing is exempt)
     if (history?.videos?.length) {

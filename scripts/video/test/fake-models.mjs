@@ -61,7 +61,8 @@ export function fakeAnswer({ task, system = '', prompt = '', parts = null }) {
 export async function fakeNarrate(blocks, { gemini } = {}) {
     const R = 24000;
     const out = [];
-    const tone = (sec, amp) => { for (let i = 0, n = Math.round(sec * R); i < n; i++) out.push(Math.round(amp * Math.sin(i / 3))); };
+    // (a word dies away, it does not stop dead: the check for cut-off words, teaser.mjs, would rightly stop the film)
+    const tone = (sec, amp) => { for (let i = 0, n = Math.round(sec * R); i < n; i++) out.push(Math.round(amp * Math.min(1, (n - i) / (0.18 * R)) ** 2 * Math.sin(i / 3))); };
     for (const b of blocks) {
         tone(0.3, 0);
         const ss = String(b).split(/(?<=[.!?…])\s+/).filter((x) => x.trim());

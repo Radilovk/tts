@@ -48,7 +48,7 @@ export const SPOKEN_RULES = `ПРАВИЛА ЗА ЗАПИС ЗА ГЛАС
 
 4. Само изречения в абзаци, разделени с празен ред. Без заглавия, списъци, номера, Markdown, скоби, тирета вместо запетая, латиница, символи, съкращения и препратки към литература. Всички числа, години, векове и мерни единици са с думи („през хиляда деветстотин осемдесет и шеста година“, „три цяло и пет процента“); много големите и много малките се закръгляват.
 
-5. Паузата е отделен абзац само с „…“ (тишина, картината бавно гасне) или с „…!“ (картината спира и предишното изречение, до четиринадесет думи, се изписва на екрана). Не се чете. Няколко за целия филм, само където мълчанието казва нещо.`;
+5. Паузата е отделен абзац само с „…“ (тишина, картината бавно гасне) или с „…!“ (картината спира и предишното изречение, до четиринадесет думи, се изписва на екрана). Не се чете. Няколко за целия филм, само където мълчанието казва нещо. „…~“ и „…~~“ са въздух: идеята е затворена, картината продължава без глас няколко секунди.`;
 // Each task gets the model that fits it (Google's guidance, docs/choosing-a-model):
 //   plan  — the story's structure and its facts (with Google Search): the deepest
 //           reasoning for science and knowledge work — Gemini 4 Neon, thinking high;
@@ -365,7 +365,7 @@ export async function review(text, idea, brief, ask) {
 // (the length of a video is planned; a pass must not shorten it much). A pause paragraph ("…")
 // is never touched.
 function applyEdits(text, list, max, keep) {
-    const edits = (Array.isArray(list) ? list : []).filter((e) => e && typeof e.old === 'string' && e.old.trim().length > 15 && !/^…!?$/.test(e.old.trim())).slice(0, max);
+    const edits = (Array.isArray(list) ? list : []).filter((e) => e && typeof e.old === 'string' && e.old.trim().length > 15 && !/^…(?:!|~{1,2})?$/.test(e.old.trim())).slice(0, max);
     let out = text;
     const order = [...edits.filter((e) => String(e.new || '').trim()), ...edits.filter((e) => !String(e.new || '').trim())];
     for (const e of order) {
