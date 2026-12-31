@@ -99,6 +99,14 @@ export function timed(d, sentences) {
         if (!events.length) return no('нищо не се случва');
         return ok({ ...base, thing: d.thing || 'molecule', stations, events: events.sort((p, q) => p.t - q.t) });
     }
+    // (set by hand in a script's visuals, not offered to the planner: at = { full, empty, … } → the words of each step, page.js GAUGE)
+    if (d.kind === 'gauge') {
+        const x = bad(d.a, d.b, d.with, d.by), t = {};
+        if (!d.a || !d.b || x) return no(`няма картинка „${x || 'a/b'}“`);
+        for (const [k, cue] of Object.entries(d.at || {})) { t[k] = when(cue); if (t[k] == null) return no(`не се казва: „${cue}“`); }
+        if (t.full == null || t.empty == null) return no('пълно и празно трябва да се кажат');
+        return ok({ ...base, a: d.a, b: d.b, ...(d.with ? { with: d.with } : {}), ...(d.by ? { by: d.by } : {}), t });
+    }
     if (d.kind === 'meet') {
         const x = bad(d.a || 'molecule', d.b || 'molecule', d.by, d.target, d.makes);
         if (x) return no(`няма картинка „${x}“`);

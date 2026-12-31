@@ -207,30 +207,25 @@
    ]
   },
   {
-   "kind": "flow",
-   "from": "The fuel does run down",
-   "to": "holds the needle still",
-   "thing": "cube",
-   "stations": [
-    {
-     "icon": "liver"
-    },
-    {
-     "icon": "bell_ringing"
-    }
-   ],
-   "events": [
-    {
-     "cue": "does run down",
-     "at": 1,
-     "does": "hit"
-    },
-    {
-     "cue": "jams the gauge",
-     "at": 1,
-     "does": "off"
-    }
-   ]
+   "kind": "gauge",
+   "from": "Picture a car with a full tank",
+   "to": "holds AMPK down",
+   "a": "car",
+   "b": "liver",
+   "with": "cube",
+   "by": "drop",
+   "at": {
+    "full": "full tank",
+    "empty": "says it's empty",
+    "still": "afraid to drive",
+    "add": "at every station",
+    "swap": "Fruit sugar does that",
+    "drain": "burns through a cell's energy",
+    "store": "the reserves are still full",
+    "key": "AMPK should open them",
+    "turn": "turns into uric acid",
+    "jam": "holds AMPK down"
+   }
   },
   {
    "kind": "set",
@@ -297,7 +292,7 @@
    "source": 10
   },
   {
-   "cue": "ends up as uric acid",
+   "cue": "turns into uric acid",
    "source": 13
   }
  ],

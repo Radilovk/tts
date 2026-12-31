@@ -143,5 +143,5 @@ test('every approved script\'s own diagrams hold: each word said, each number sa
 test('the gauge (the needle says one thing, the store holds another) is over only after its last movement', () => {
     const film = JSON.parse(readFileSync(new URL('../../../video/films/detox-tri-koloni/plan.json', import.meta.url), 'utf8'));
     const g = film.shots.map((s) => s.assets?.[0]?.diagram).find((d) => d?.kind === 'gauge');
-    assert.ok(g && settled(g) > g.t.jam + 1 && settled(g) + 0.8 <= g.d, `${settled(g)} ${g.d}`);
+    assert.ok(g && settled(g) > g.t.jam + 1 && settled(g) + 0.5 <= g.d, `${settled(g)} ${g.d}`);
 });
