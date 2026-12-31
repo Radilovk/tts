@@ -1139,10 +1139,11 @@ const planShot = (s, keep) => ({ start: s.start, end: s.end, frames: s.frames, d
     ...(s.reveal ? { reveal: true } : {}), ...(s.tease ? { tease: true } : {}), ...(s.strike != null ? { strike: Math.round(s.strike * 100) / 100 } : {}),
     ...(s.beat ? { beat: { style: s.beat.style, at: Math.round((s.beat.stop - s.start) * 100) / 100, text: s.tease ? '' : s.beat.text } } : {}), ...(s.lead ? { lead: Math.round(s.lead * 100) / 100 } : {}),
     assets: s.assets.filter((a) => a.url || a.resolve || a.kind === 'card').map(keep) });
-// the film's own clips for the scenes without a voice (visuals "air": the words the scene comes after, and the clip)
+// the film's own clips where an idea closes (visuals "air": the last words before it, and the clip that plays on after them; with
+// opens: true it is the next picture, which comes a little before its voice)
 for (const { after, ...c } of ownVisuals?.air || []) {
     const s = sentences.find((x) => x.breath && x.text.toLowerCase().includes(String(after).toLowerCase()));
-    if (s) (s.clips ||= []).push({ kind: 'video', duration: 0, score: 9, ok: true, ...c }); else log(`Сцена без глас: думите „${after}“ не стоят пред въздух`);
+    if (s) (s.clips ||= []).push({ kind: 'video', duration: 0, score: 9, ok: true, ...c }); else log(`Въздух: думите „${after}“ не стоят в края на идея`);
 }
 const planSentences = () => sentences.map((s, i) => ({ text: s.text, start: s.start, end: sentEnd(i), para: !!s.paraStart, pause: s.pause || 0, ...(s.breath ? { breath: s.breath, ...(s.clips ? { clips: s.clips } : {}) } : {}) }));
 

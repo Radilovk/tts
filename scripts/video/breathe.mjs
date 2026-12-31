@@ -4,10 +4,15 @@
 // minute, a shot from 7.7 to 5.6 s, and the longest stretch without a rest from 3 to 7 minutes; the silence at a change of
 // paragraph was often shorter than between two sentences, with the picture blinking to black in it 36 times a film.
 //
-// Silence by the weight of the break, and the picture never stops in it:
-//   a new paragraph          PARA s   the last picture finishes the thought, the next one comes just before the voice
-//   "…~"  an idea is closed  IDEA s   the picture plays on under the music, then a new one opens without a voice (L-cut, J-cut)
-//   "…~~" a big turn         SCENE s  the same, with a small scene between the two: footage and music only (a pillow shot)
+// Every picture belongs to a voice (the owner, the same day, on the first try: "a shot without a voice must go on AFTER the voice, not
+// begin and end without one; or it opens, prepares you, and in a moment the voice comes"). So nothing is put between two shots:
+// the last one plays on, or the next one opens a little before its line. A silent shot of its own keeps the viewer waiting for words.
+//
+// Silence by the weight of the break, so that the ear hears what belongs together:
+//   inside a paragraph       at most INSIDE s: one situation, one thought, the sentences stand close
+//   a new paragraph          PARA s   another place, example or direction: the mechanism is over, now an experiment
+//   "…~"  an idea is closed  IDEA s   the picture finishes the thought under the music, the next one opens before the voice
+//   "…~~" a big turn         SCENE s  the same, longer, and the picture goes down slowly at its end
 // "…" (rest, fade to black) and "…!" (freeze) stay what they were: they stress a line; these let it be taken in.
 //
 // It works on the finished plan and its voice, like the intro: everything after a hole moves by the same whole number of frames
@@ -21,14 +26,10 @@ import { pausesOf } from './fit.mjs';
 import { moveSrt } from './intro.mjs';
 import { settled } from './diagrams.mjs';
 
-export const FPS = 25, PARA = 0.9, IDEA = 2.8, SCENE = 6.4;
+export const FPS = 25, INSIDE = 0.65, PARA = 1.4, IDEA = 2.6, SCENE = 4;
 export const AIR = { idea: IDEA, scene: SCENE };
 export const RESTLESS = 120;          // seconds without any rest after which a listener is tired (a warning)
-const AFTER = 1.5;                    // the picture plays on after the last word
-const BEFORE = 1.2;                   // the next one is seen before the voice
-const LEAD = 0.35;                    // … at a plain paragraph
-const BARE = 4.2;                     // a big turn that found no clip of its own
-const PIECE = 3;                       // a picture of a scene lasts at least so long: calm, one or two of them
+const BEFORE = { para: 0.45, idea: 1.1, scene: 1.3 };     // the next picture is seen so long before its voice (never a hole: the rest is the last picture's)
 const r2 = (t) => Math.round(t * 1000) / 1000;
 const key = (a) => a?.page || a?.url || '';
 
@@ -43,33 +44,23 @@ function holdDiagram(d, T, add) {
 // marks: { sentence index: 'idea' | 'scene' }; without them the plan's own (sentences[i].breath)
 export function open(plan, pcm, rate, { marks = null, para = PARA } = {}) {
     const S = plan.sentences || [], shots = plan.shots || [], gaps = pausesOf(pcm, rate, 0.1), P = plan.package || {};
-    const holes = [], skipped = [], used = new Set(shots.map((s) => key(s.assets?.[0])));
+    const holes = [], skipped = [];
+    const tease = shots.some((s) => s.tease) ? S.findIndex((x) => x.pause) : -1;        // (a teaser has its own beat)
     for (let i = S.length - 2; i >= 0; i--) {
-        const kind = (marks ? marks[i] : S[i].breath) || (S[i + 1].para && para ? 'para' : null);
+        const kind = (marks ? marks[i] : S[i].breath) || (S[i + 1].para ? para && 'para' : i > tease && 'inside');
         if (!kind || S[i].pause || S[i].air) continue;
         // the voice's own silence at this break; a word is never split
         const back = S[i + 1].start, near = (g) => Math.max(0, g[0] - back, back - g[1]);
         const g = gaps.filter((x) => near(x) <= 0.7).sort((a, b) => near(a) - near(b) || (b[1] - b[0]) - (a[1] - a[0]))[0];
         if (!g) { skipped.push(i); continue; }
-        // (one picture over both sentences, and a clip chosen for the scene between them: the shot is parted there)
-        const over = kind === 'scene' && S[i].clips?.length && !shots.some((s, k) => k > 0 && Math.abs(s.start - back) <= 0.9) ? shots.findIndex((s) => s.start < back - 1.2 && s.end > back + 1.2) : -1;
-        if (over >= 0 && !shots[over].beat && !/^(diagram|ident)$/.test(shots[over].assets?.[0]?.kind)) {
-            const s = shots[over], n = Math.round((back - s.start) * FPS), rest = { ...s, start: r2(s.start + n / FPS), frames: s.frames - n, dipIn: false, label: null, proof: undefined, assets: [...s.assets.slice(1), s.assets[0]] };
-            s.frames = n; s.end = rest.start; s.dipOut = false; delete s.endFade;
-            shots.splice(over + 1, 0, rest);
-        }
         const j = shots.findIndex((s, k) => k > 0 && Math.abs(s.start - back) <= 0.9), next = shots[j], prev = shots[j - 1];
         if (j > 0 && (prev.ident || next.ident || prev.beat)) continue;
         const have = g[1] - g[0], drawn = (s) => s?.assets?.[0]?.kind === 'diagram';
         // (a drawing first comes to rest, then the thought does)
         const late = j > 0 && drawn(prev) ? Math.max(0, prev.assets[0].diagram.t0 + settled(prev.assets[0].diagram) - g[0]) : 0;
-        // the clips of a scene without a voice: the film's own choice for it (visuals: air), else clips nobody has seen yet from the
-        // shots around; without any, the two pictures at the break share a shorter silence
-        const own = kind !== 'scene' || j < 1 ? [] : [...(S[i].clips || []), ...[...(prev.assets || []).slice(1), ...(next.assets || []).slice(1), ...shots.slice(Math.max(0, j - 6), j + 5).flatMap((s) => (s.assets || []).slice(1))]
-            .filter((x) => x.kind === 'video' && x.url && x.ok !== false && (x.score ?? 0) >= 6)].filter((x, k, l) => !used.has(key(x)) && l.findIndex((y) => key(y) === key(x)) === k);
-        const want = (kind === 'para' ? para : kind === 'scene' && !own.length ? BARE : AIR[kind]) + (kind === 'para' ? 0 : Math.min(1.5, late));
+        const want = kind === 'inside' ? Math.min(have, INSIDE) : kind === 'para' ? para : AIR[kind] + Math.min(1.5, late);
         const n = Math.round((want - have) * FPS);
-        if (n < 3) { if (kind !== 'para') S[i].air = r2(have); continue; }
+        if (kind === 'inside' ? n > -3 : n < 3) { if (AIR[kind]) S[i].air = r2(have); continue; }
         const add = n / FPS, late0 = (t) => t >= back - 0.05, a = g[0], b = g[1] + add;      // the voice is silent from a to b
         // --- everything after moves
         const from = j > 0 ? j : shots.findIndex((s) => s.start >= back);
@@ -83,44 +74,46 @@ export function open(plan, pcm, rate, { marks = null, para = PARA } = {}) {
         for (const s of P.shorts || []) { if (late0(s.start)) s.start = r2(s.start + add); if (s.end > back + 0.05) s.end = r2(s.end + add); }
         plan.total += add;
         const at = Math.round((g[0] + Math.min(0.25, have / 2)) * rate), len = Math.round(add * rate), out = new Int16Array(pcm.length + len);
-        out.set(pcm.subarray(0, at)); out.set(pcm.subarray(at), at + len); pcm = out;
+        // (less silence inside a thought: taken out of the silence itself)
+        out.set(pcm.subarray(0, at)); out.set(pcm.subarray(at + Math.max(0, -len)), at + Math.max(0, len)); pcm = out;
         // --- the picture
-        let scene = [];
         if (j > 0) {
-            const lead = next.reveal || drawn(next) ? 0.1 : kind === 'para' ? LEAD : want === BARE ? 1.8 : BEFORE;
-            let cut = kind === 'para' ? Math.max(a + 0.15, b - lead) : b - lead;
-            if (kind === 'scene') {
-                const room = cut - (a + AFTER + Math.min(1.5, late));
-                const m = Math.min(own.length, Math.max(0, Math.floor(room / PIECE)), 3);
-                scene = own.slice(0, m).map((x) => { used.add(key(x)); return x; });
+            // the film's own clip for this break (visuals: air): the last picture, which plays on, or the one that opens
+            const has = (x) => shots.some((s) => key(s.assets?.[0]) === key(x));
+            for (const c of S[i].clips || []) { const s = c.opens ? next : prev; if (!drawn(s) && !has(c)) s.assets = [c, ...s.assets]; }
+            // (a still cannot play on: a clip of the same line, if it has one as good, takes its place)
+            if (AIR[kind] && prev.assets?.[0]?.kind === 'photo' && !prev.assets[0].exact) {
+                const m = prev.assets.find((x) => x.kind === 'video' && x.url && x.ok !== false && (x.score ?? 0) >= Math.max(6, (prev.assets[0].score ?? 0) - 1) && !has(x));
+                if (m) prev.assets = [m, ...prev.assets.filter((x) => x !== m)];
             }
             const frame = (t) => Math.round(t * FPS), begin = frame(prev.start), end = begin + prev.frames + n + next.frames;   // (the last shot runs on past its end)
-            const c = scene.length ? frame(a + AFTER + Math.min(1.5, late)) : frame(cut), z = frame(cut);
+            const cut = kind === 'inside' ? prev.end + add : Math.max(a + 0.15, b - (next.reveal || drawn(next) ? 0.1 : BEFORE[kind])), c = frame(cut);
             // (never a flash: a shot keeps at least a second)
-            if (c - begin >= FPS && end - z >= FPS) {
-                const was = { p: next.start };
+            if (c - begin >= FPS && end - c >= FPS) {
+                const was = next.start;
                 prev.frames = c - begin; prev.end = c / FPS;
-                next.frames = end - z; next.start = z / FPS;
-                const d = r2(was.p - next.start);
+                next.frames = end - c; next.start = c / FPS;
+                const d = r2(was - next.start);
                 if (next.beat) next.beat.at = r2(next.beat.at + d);
                 if (next.strike != null) next.strike = r2(next.strike + d);
-                const step = (z - c) / Math.max(1, scene.length);
-                shots.splice(j, 0, ...scene.map((x, k) => { const p = Math.round(c + k * step), q = Math.round(c + (k + 1) * step); return { start: p / FPS, end: q / FPS, frames: q - p, dipIn: false, dipOut: false, visual: '', label: null, air: true, assets: [x] }; }));
+                if (next.fadeOutAt != null) next.fadeOutAt = r2(next.fadeOutAt + d);     // (its own going down stays at its end)
             } else { prev.frames += n; prev.end = r2(prev.end + add); }
-            // the picture does not blink: black only before a big turn, slowly
-            const before = shots[j + scene.length - 1], dark = kind === 'scene';
-            prev.dipOut = false; before.dipOut = dark; next.dipIn = false; delete before.fadeOut; delete before.fadeOutAt;
-            if (dark) { const l = before.frames / FPS; before.fadeOut = 0.7; before.fadeOutAt = r2(l - 0.7); next.rise = 0.6; }
+            // the picture does not blink: it goes down only at a big turn, slowly, at the end of its own movement
+            if (kind !== 'inside') {
+                prev.dipOut = kind === 'scene'; next.dipIn = false; delete prev.fadeOut; delete prev.fadeOutAt;
+                if (prev.dipOut) { prev.fadeOut = 0.8; prev.fadeOutAt = r2(prev.frames / FPS - 0.8); next.rise = 0.5; }
+            }
         } else {
             // the same picture over both sentences: it simply lasts longer
             const s = shots.findLast((x) => x.start < back);
             s.frames += n; s.end = r2(s.end + add);
+            if (s.fadeOutAt != null) s.fadeOutAt = r2(s.fadeOutAt + add);
             for (const x of s.assets || []) if (x.diagram) holdDiagram(x.diagram, back - x.diagram.t0 - 0.05, add);
             if (s.beat && s.start + s.beat.at > back) s.beat.at = r2(s.beat.at + add);
             if (s.proof?.at >= back) s.proof.at = r2(s.proof.at + add);
         }
-        if (kind !== 'para') S[i].air = r2(want);
-        holes.unshift({ i, kind, back, add, at: a, scene: scene.length });
+        if (AIR[kind]) S[i].air = r2(want);
+        holes.unshift({ i, kind, back, add, at: a });
     }
     plan.air = true;
     return { plan, pcm, holes, skipped };
@@ -147,7 +140,7 @@ export function breathe(dir, { log = console.log, marks = null, para = PARA } = 
     if (existsSync(f('captions.srt'))) writeFileSync(f('captions.srt'), [...r.holes].reverse().reduce((t, h) => moveSrt(t, h), readFileSync(f('captions.srt'), 'utf8')));
     writeFileSync(f('plan.json'), JSON.stringify(plan));
     const n = (k) => r.holes.filter((h) => h.kind === k).length;
-    log(`Въздух: ${n('idea')} затворени идеи, ${n('scene')} сцени без глас, ${n('para')} смени на абзац; +${(plan.total - was).toFixed(0)} с, филмът става ${(plan.total / 60).toFixed(1)} мин${r.skipped.length ? `; без тишина в гласа: ${r.skipped.length}` : ''}`);
+    log(`Въздух: ${n('idea')} затворени идеи, ${n('scene')} големи обрата, ${n('para')} смени на посоката, ${n('inside')} скъсени тишини вътре в мисълта; +${(plan.total - was).toFixed(0)} с, филмът става ${(plan.total / 60).toFixed(1)} мин${r.skipped.length ? `; без тишина в гласа: ${r.skipped.length}` : ''}`);
     for (const [a, b] of restless(plan)) log(`  без почивка за слушателя: ${Math.floor(a / 60)}:${String(Math.floor(a % 60)).padStart(2, '0')}–${Math.floor(b / 60)}:${String(Math.floor(b % 60)).padStart(2, '0')}`);
     return r;
 }

@@ -17,7 +17,7 @@
 //    that word;
 //  · a pause for thought, reflection (the picture comes to rest and fades): a low swell under it;
 //  · a teaser (teaser.mjs): a boom under each striking word, a breath at each cut, a rise into its silence;
-//  · an idea that is closed, a scene without a voice (breathe.mjs): the music comes in as the voice falls silent, is the one that
+//  · an idea that is closed, a big turn (breathe.mjs): the music comes in as the voice falls silent, is the one that
 //    speaks for those seconds, and goes on softly under the first lines of the new thought;
 //  · a chapter change: a whoosh into the new chapter;
 //  · the end: the music carries the last lines, rises after the last word and fades with the picture.

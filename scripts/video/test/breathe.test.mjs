@@ -1,7 +1,7 @@
 // Room to think (breathe.mjs): the silence by the weight of the break, over a picture that plays on
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { open, restless, IDEA, SCENE, PARA, FPS } from '../breathe.mjs';
+import { open, restless, IDEA, SCENE, PARA, INSIDE, FPS } from '../breathe.mjs';
 import { parsePauses } from '../edit.mjs';
 import { pausesOf } from '../fit.mjs';
 import { musicCues, soundEvents } from '../sound.mjs';
@@ -29,29 +29,41 @@ test('the marks: an idea closed, a big turn; not read, not counted among the pau
 });
 
 test('the voice is silent by the weight of the break, no word is split, the pictures and the voice stay together', () => {
-    const plan = film(), pcm = voice(words, 50), r = open(plan, pcm, RATE, { marks: { 1: 'idea', 3: 'scene' } }), gaps = pausesOf(r.pcm, RATE, 0.1);
-    assert.deepEqual(r.holes.map((h) => [h.i, h.kind]), [[0, 'para'], [1, 'idea'], [3, 'scene']]);
-    [PARA, IDEA, null, SCENE].forEach((w, i) => { const g = gaps.find(([, b]) => Math.abs(b - plan.sentences[i + 1].start) < 0.15); if (w) assert.ok(Math.abs(g[1] - g[0] - w) < 0.06, `${i}: ${g[1] - g[0]}`); });
+    const plan = film(), pcm = voice([[0.1, 9.6], [10.05, 19.6], [20.05, 28.9], [30.05, 39.7], [40.05, 49]], 50), r = open(plan, pcm, RATE, { marks: { 1: 'idea', 3: 'scene' } }), gaps = pausesOf(r.pcm, RATE, 0.1);
+    assert.deepEqual(r.holes.map((h) => [h.i, h.kind]), [[0, 'para'], [1, 'idea'], [2, 'inside'], [3, 'scene']]);
+    // (inside one thought the sentences stand closer than they were read: it was 1.15 s)
+    [PARA, IDEA, INSIDE, SCENE].forEach((w, i) => { const g = gaps.find(([, b]) => Math.abs(b - plan.sentences[i + 1].start) < 0.15); assert.ok(Math.abs(g[1] - g[0] - w) < 0.06, `${i}: ${g[1] - g[0]}`); });
     const said = (p) => p.reduce((a, x) => a + (x !== 0), 0);
     assert.equal(said(r.pcm), said(pcm));
     assert.ok(Math.abs(chain(plan) - plan.total) < 0.05);
     assert.ok(Math.abs(r.pcm.length / RATE - plan.total) < 0.01);
     assert.ok(Math.abs(plan.package.chapters[1].t - plan.sentences[3].start) < 0.01);
     // (a Short ends with the voice, before the silence)
-    assert.ok(plan.sentences[4].start - plan.package.shorts[0].end > 5);
+    assert.ok(plan.sentences[4].start - plan.package.shorts[0].end > 3);
 });
 
-test('the last picture finishes the thought and the next one opens before the voice; between big turns a scene of its own, no picture twice', () => {
+test('every picture belongs to a voice: the last one plays on, the next one opens a little before its line; none stands in the silence alone', () => {
     const plan = film(); open(plan, voice(words, 50), RATE, { marks: { 1: 'idea', 3: 'scene' } });
-    const at = (u) => plan.shots.find((s) => s.assets[0].url === u), S = plan.sentences;
-    assert.ok(S[2].start - at('v2').start > 1 && S[2].start - at('v2').start < 1.4);
-    assert.ok(S[1].start - at('v1').start > 0.25 && S[1].start - at('v1').start < 0.45);
-    const scene = plan.shots.filter((s) => s.air && s.assets[0].url.startsWith('w'));
-    assert.equal(scene.length, 1);
-    assert.equal(new Set(plan.shots.map((s) => s.assets[0].url)).size, plan.shots.length);
-    // black only before the big turn
-    assert.deepEqual(plan.shots.filter((s) => s.dipOut).map((s) => s.assets[0].url).filter((u) => u !== 'v2'), [scene[0].assets[0].url]);
+    const S = plan.sentences, ends = S.map((s, i) => (S[i + 1] ? S[i + 1].start - (s.air || PARA) : plan.total));
+    assert.equal(plan.shots.length, 5);
+    for (const s of plan.shots) assert.ok(S.some((x, i) => x.start < s.end - 0.5 && ends[i] > s.start + 0.5), `${s.start}–${s.end}`);
+    // most of the silence is the last picture's; the next one never opens a hole
+    [1, 3].forEach((i) => { const cut = plan.shots[i + 1].start, back = S[i + 1].start; assert.ok(back - cut <= 1.35 && cut - (back - S[i].air) > back - cut); });
+    assert.deepEqual(plan.shots.map((s) => !!s.dipOut), [false, false, true, true, false]);     // (2: untouched here, inside a thought)
     assert.equal(checkPlan({ plan }).errors?.length || 0, 0);
+});
+
+test('a shot that opens earlier is longer: its fade is still its last moment, not a black hole before the end', () => {
+    const plan = film(); open(plan, voice(words, 50), RATE, { marks: { 2: 'idea', 3: 'scene' } });
+    const s = plan.shots[3];
+    assert.ok(Math.abs(s.fadeOutAt + s.fadeOut - s.frames / FPS) < 0.06, `${s.fadeOutAt} + ${s.fadeOut}, ${s.frames / FPS}`);
+});
+
+test('a clip chosen for the end of an idea is seen under its last line and plays on; one that opens comes before its voice; a still gives way to a clip', () => {
+    const plan = film(); plan.sentences[1].clips = [A('ends')]; plan.sentences[3].clips = [A('opens', { opens: true })];
+    plan.shots[3].assets = [{ kind: 'photo', url: 'p', page: 'p', ok: true, score: 8 }, A('w3')];
+    open(plan, voice(words, 50), RATE, { marks: { 1: 'idea', 3: 'scene' } });
+    assert.deepEqual(plan.shots.map((s) => s.assets[0].url), ['v0', 'ends', 'v2', 'w3', 'opens']);
 });
 
 test('a drawing over the break waits with the voice; one before it first comes to rest; a stressed line keeps its own pause', () => {
@@ -62,14 +74,6 @@ test('a drawing over the break waits with the voice; one before it first comes t
     assert.equal(d.items[0].t, 2); assert.ok(Math.abs(d.items[1].t - (plan.sentences[2].start - 10 + 2)) < 0.01);
     chain(plan);
     const p = film(); p.sentences[1].pause = 2; assert.equal(open(p, voice(words, 50), RATE, { marks: { 1: 'idea' }, para: 0 }).holes.length, 0);
-});
-
-test('a clip chosen for a scene is shown even when one picture lay over both sentences', () => {
-    const plan = film(); plan.shots.splice(3, 2, { start: 30, end: 50, frames: 500, assets: [A('v3'), A('w3')] });
-    plan.sentences[3].clips = [A('own')];
-    open(plan, voice(words, 50), RATE, { marks: { 3: 'scene' }, para: 0 });
-    assert.deepEqual(plan.shots.slice(3).map((s) => s.assets[0].url), ['v3', 'own', 'w3']);
-    assert.ok(Math.abs(chain(plan) - plan.total) < 0.05);
 });
 
 test('the music speaks where the voice leaves the picture alone; a long stretch without a rest is told', () => {

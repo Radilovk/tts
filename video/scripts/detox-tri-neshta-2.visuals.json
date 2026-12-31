@@ -26,29 +26,28 @@
    "license": "Public domain"
   },
   {
-   "cue": "A zoo bans bananas",
-   "visual": "a monkey eating fruit; bananas",
-   "queries": [
-    "monkey eating",
-    "monkey fruit",
-    "monkeys zoo"
-   ]
+   "cue": "Nine healthy young men",
+   "url": "https://assets.mixkit.co/videos/40788/40788-1080.mp4",
+   "at": 1,
+   "page": "https://mixkit.co/free-stock-video/athletic-man-doing-reps-with-a-large-dumbbell-40788/",
+   "source": "Mixkit",
+   "license": "Mixkit Stock Video Free License"
   },
   {
-   "cue": "bananas",
-   "url": "https://cdn.coverr.co/videos/coverr-bananas-at-the-market-6731/1080p.mp4",
-   "at": 4,
-   "page": "https://coverr.co/videos/bananas-at-the-market-6731",
-   "source": "Coverr",
-   "license": "Coverr License"
+   "cue": "fruit sugar",
+   "url": "https://assets.mixkit.co/videos/10428/10428-1080.mp4",
+   "at": 1,
+   "page": "https://mixkit.co/free-stock-video/serving-juice-in-a-glass-with-some-oranges-on-a-10428/",
+   "source": "Mixkit",
+   "license": "Mixkit Stock Video Free License"
   },
   {
-   "cue": "Fruit is making the animals",
-   "visual": "a monkey sitting, its face",
+   "cue": "In three weeks",
+   "visual": "a man lying in a hospital scanner, a medical scan of the liver",
    "queries": [
-    "monkey sitting",
-    "macaque face",
-    "fat monkey"
+    "mri scanner",
+    "abdominal ultrasound",
+    "ct scan"
    ]
   },
   {
@@ -190,7 +189,7 @@
   },
   {
    "kind": "flow",
-   "from": "When the sugar comes slowly",
+   "from": "When fruit sugar, fructose, comes slowly",
    "to": "It makes fat",
    "thing": "cube",
    "stations": [
@@ -224,7 +223,7 @@
   },
   {
    "kind": "flow",
-   "from": "In three weeks, their livers",
+   "from": "their livers went a little deaf",
    "to": "kept on pouring",
    "thing": "cube",
    "stations": [
@@ -375,61 +374,49 @@
    "source": 7
   },
   {
-   "cue": "no longer get bananas",
+   "cue": "sixty-five minutes",
    "source": 9
   },
   {
-   "cue": "sixty-five minutes",
+   "cue": "has been watched in mice",
    "source": 10
   },
   {
-   "cue": "one big dose was enough",
+   "cue": "fat twice as fast",
    "source": 11
   },
   {
-   "cue": "fat twice as fast",
-   "source": 12
-  },
-  {
    "cue": "livers went a little deaf",
-   "source": 15
-  },
-  {
-   "cue": "One explanation is",
    "source": 14
   },
   {
+   "cue": "One explanation is",
+   "source": 13
+  },
+  {
    "cue": "eighteen percent more",
-   "source": 17
+   "source": 15
   },
   {
    "cue": "found in mice",
-   "source": 18
+   "source": 16
   },
   {
    "cue": "sixty-one percent more benzene",
-   "source": 22
+   "source": 17
   },
   {
    "cue": "ends up as uric acid",
-   "source": 35
+   "source": 23
   },
   {
    "cue": "ninety-four percent less",
-   "source": 26
+   "source": 20
   }
  ],
  "air": [
   {
-   "after": "the water, and the sugar",
-   "url": "https://assets.mixkit.co/videos/10996/10996-720.mp4",
-   "page": "https://mixkit.co/free-stock-video/monkey-eating-fruit-in-the-wild-10996/",
-   "source": "Mixkit",
-   "license": "Mixkit Stock Video Free License",
-   "from": 6
-  },
-  {
-   "after": "replace just half of its collagen",
+   "after": "just half of its collagen",
    "url": "https://assets.mixkit.co/videos/13079/13079-720.mp4",
    "page": "https://mixkit.co/free-stock-video/an-old-mans-face-with-wrinkles-13079/",
    "source": "Mixkit",
