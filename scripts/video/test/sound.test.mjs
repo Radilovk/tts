@@ -32,7 +32,11 @@ test('the edit follows the real voice: freeze on the last word, dip through the 
 });
 
 test('the sound designer: a bed per chapter by mood, an impact on an accent, a whoosh into each chapter', () => {
-    assert.deepEqual(moods([{}, {}, {}]), ['mystery', 'tension', 'resolve']);
+    assert.deepEqual(moods([{}, {}, {}]), ['mystery', 'mystery', 'resolve']);
+    // one chapter at most sounds like a thriller, the last that asks for it; the owner's own track for a chapter is kept, and given to no other
+    assert.deepEqual(moods(['tension', 'tension', 'mystery', 'resolve'].map((mood) => ({ mood }))), ['mystery', 'tension', 'mystery', 'resolve']);
+    const picked = soundEvents({ title: 'x', total: 300, package: { chapters: [0, 60, 120, 180, 240].map((t, i) => ({ t, mood: 'mystery', ...(i === 3 ? { track: 'Mirage' } : {}) })) }, shots: [] }, [], 300).beds.map((b) => b.track.title);
+    assert.ok(picked[3] === 'Mirage' && new Set(picked).size === 5, String(picked));
     assert.deepEqual(moods([{ mood: 'somber' }, { mood: 'nonsense' }]), ['somber', 'resolve']);
     const plan = { total: 60, package: { chapters: [{ t: 0, mood: 'tension' }, { t: 30, mood: 'somber' }] },
         shots: [{ start: 0, end: 20, frames: 500, beat: { style: 'accent', at: 12 } }, { start: 20, end: 40, frames: 1000, beat: { style: 'reflect', at: 30 } }, { start: 40, end: 60, frames: 500 }] };

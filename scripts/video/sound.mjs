@@ -46,16 +46,18 @@ const IN = 7, OUT = 6;           // seconds in which a cue comes and goes under 
 export const TEASE = 30;         // a pause this early ends a teaser
 const TEASER_TRACK = 'Stay the Course';    // the owner's choice by ear (30.12.2026): the channel's own opening
 const CALM = 6;                  // seconds the story begins without music after it
-const ORDER = ['mystery', 'tension', 'tension', 'mystery', 'somber', 'resolve'];
+const ORDER = ['mystery', 'mystery', 'tension', 'mystery', 'somber', 'resolve'];
 
 // every film goes through the library in an order of its own, the same each time for the same film (its
 // dubs and Shorts too)
 const rank = (s) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.codePointAt(0), 16777619); h = Math.imul(h ^ (h >>> 15), 2246822507); return (h ^ (h >>> 13)) >>> 0; };
 const shelf = (mood, film) => [...(MUSIC.moods[mood] || [])].sort((a, b) => rank(`${film}|${a.title}`) - rank(`${film}|${b.title}`));
 
-// the mood of each chapter: the package's, else by its place in the episode (the last one resolves)
+// the mood of each chapter: the package's, else by its place in the episode (the last one resolves). A film explains, it does not
+// frighten: one chapter at most sounds like a thriller, the last that asks for it (the stakes have grown by then); the rest are curious
 export function moods(chapters) {
-    return chapters.map((c, i) => (MUSIC.moods[c.mood] ? c.mood : i === chapters.length - 1 && i > 0 ? 'resolve' : ORDER[Math.min(i, ORDER.length - 2)]));
+    const m = chapters.map((c, i) => (MUSIC.moods[c.mood] ? c.mood : i === chapters.length - 1 && i > 0 ? 'resolve' : ORDER[Math.min(i, ORDER.length - 2)])), dark = m.lastIndexOf('tension');
+    return m.map((x, i) => (x === 'tension' && i !== dark ? 'mystery' : x));
 }
 
 // what the sound marks, in seconds of the film: { beds: [{ from, to, mood, track }], impacts, swells, whooshes }
@@ -79,12 +81,15 @@ export function soundEvents(plan, pauses = [], total = plan.total, word = null) 
     if (plan.format !== 'short' && m[0] === 'tension') m[0] = 'mystery';
     // no track twice in one film: the next unused one of the mood, else of the nearest mood
     const usedT = new Set(), film = plan.title || '';
-    const NEAR = { mystery: ['somber', 'tension', 'resolve'], tension: ['mystery', 'somber', 'resolve'], somber: ['mystery', 'tension', 'resolve'], resolve: ['mystery', 'somber', 'tension'] };
+    const NEAR = { mystery: ['somber', 'resolve', 'tension'], tension: ['mystery', 'somber', 'resolve'], somber: ['mystery', 'resolve', 'tension'], resolve: ['mystery', 'somber', 'tension'] };
     const lead = tease >= 8 ? { from: 0, to: tease, mood: 'tension', track: MUSIC.moods.tension.find((t) => t.title === TEASER_TRACK) || shelf('tension', film)[0], tease: true, ...(alone ? { out: r2(tease - alone.from + 0.2) } : ident ? { out: 0.8 } : {}) } : null;
     if (lead) usedT.add(lead.track.title);
     const beds = chapters.map((c, i) => {
         const list = shelf(m[i], film);
-        const fresh = [m[i], ...(NEAR[m[i]] || [])].flatMap((md) => shelf(md, film).map((t) => ({ md, t }))).find(({ t }) => !usedT.has(t.title));
+        // (the owner's or the editor's own choice for this chapter: "track", a title of the library)
+        const own = Object.entries(MUSIC.moods).flatMap(([md, l]) => l.map((t) => ({ md, t }))).find(({ t }) => t.title === c.track);
+        if (own) { usedT.add(own.t.title); return { from: lead && !i ? calm : c.t, to: i + 1 < chapters.length ? chapters[i + 1].t : total, mood: own.md, track: own.t }; }
+        const fresh = [m[i], ...(NEAR[m[i]] || [])].flatMap((md) => shelf(md, film).map((t) => ({ md, t }))).find(({ t }) => !usedT.has(t.title) && !chapters.some((x) => x.track === t.title));
         const pick = fresh || { md: m[i], t: list[i % list.length] };
         usedT.add(pick.t.title);
         return { from: lead && !i ? calm : c.t, to: i + 1 < chapters.length ? chapters[i + 1].t : total, mood: pick.md, track: pick.t };

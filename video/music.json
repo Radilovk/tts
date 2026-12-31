@@ -1,5 +1,5 @@
 {
-  "about": "The beds of the sound designer (scripts/video/sound.mjs): Kevin MacLeod (incompetech.com), CC BY 4.0 — the credit goes into every description. A chapter's mood (the package: tension, mystery, somber, resolve) picks its bed, in an order of its own for every film (so films do not open alike). Chosen without paying anyone: instrumental, no voices, kits or bells by the catalogue (incompetech.com/music/royalty-free/pieces.json), then measured — no sharp top, few hits, no sudden leaps; i = the track's measured integrated loudness (LUFS), so every bed sits at the same level.",
+  "about": "The beds of the sound designer (scripts/video/sound.mjs): Kevin MacLeod (incompetech.com), CC BY 4.0 — the credit goes into every description. A chapter's mood (the package: tension, mystery, somber, resolve) picks its bed, in an order of its own for every film (so films do not open alike). Mystery is curiosity, not fear: nothing its author calls dark, unnerving or intense; what sounds like a thriller is on the tension shelf, and a film has at most one such chapter besides its teaser. Chosen without paying anyone: instrumental, no voices, kits or bells by the catalogue (incompetech.com/music/royalty-free/pieces.json), then measured — no sharp top, few hits, no sudden leaps; i = the track's measured integrated loudness (LUFS), so every bed sits at the same level.",
   "base": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/",
   "credit": "Music: Kevin MacLeod (incompetech.com) — {titles}. Licensed under Creative Commons: By Attribution 4.0 — creativecommons.org/licenses/by/4.0/",
   "moods": {
@@ -9,15 +9,19 @@
       { "title": "Crypto", "i": -17.6 },
       { "title": "Stay the Course", "i": -21.4 },
       { "title": "Shadowlands 1 - Horizon", "i": -15.8 },
-      { "title": "Drums of the Deep", "i": -22.7 }
-    ],
-    "mystery": [
-      { "title": "Mirage", "i": -14.7 },
-      { "title": "Floating Cities", "i": -19.8 },
+      { "title": "Drums of the Deep", "i": -22.7 },
       { "title": "Penumbra", "i": -16.1 },
       { "title": "Metaphysik", "i": -17.2 },
       { "title": "Magic Forest", "i": -20.1 },
       { "title": "Shadowlands 5 - Antechamber", "i": -15.4 }
+    ],
+    "mystery": [
+      { "title": "Almost New", "i": -23.4 },
+      { "title": "Inspired", "i": -12.8 },
+      { "title": "Jellyfish in Space", "i": -13.9 },
+      { "title": "Limit 70", "i": -17.7 },
+      { "title": "Floating Cities", "i": -19.8 },
+      { "title": "Mirage", "i": -14.7 }
     ],
     "somber": [
       { "title": "Immersed", "i": -21.5 },
