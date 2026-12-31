@@ -87,7 +87,7 @@ test('out of the dark a drawing is up before the first word', () => {
 test('the music speaks where the voice leaves the picture alone; a long stretch without a rest is told', () => {
     const plan = film(); open(plan, voice(words, 50), RATE, { marks: { 1: 'idea', 3: 'scene' } });
     const ev = soundEvents(plan, [], plan.total); assert.equal(ev.airs.length, 2);
-    const cues = musicCues({ ...ev, beds: [{ from: 0, to: 300, mood: 'mystery', track: { title: 'x' } }], airs: [[100, 103], [200, 206]] }, [], 300, { play: 0.1, longest: 30, bare: 200 });
+    const cues = musicCues({ ...ev, beds: [{ from: 0, to: 300, mood: 'mystery', track: { title: 'x' } }], airs: [[100, 103], [200, 206]] }, [], 300);
     for (const [a, b] of [[100, 103], [200, 206]]) assert.ok(cues.some((c) => c.from <= a && c.to >= b + 3), JSON.stringify(cues));
     cues.forEach((c, i) => assert.ok(!i || c.from >= cues[i - 1].to - 1e-6));
     assert.deepEqual(restless({ total: 300, sentences: [{ start: 0, air: 3 }, { start: 100 }, { start: 200 }] }), [[100, 300]]);

@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // The sound designer: the narration laid on a music bed and marked by sound at the moments the edit
 // already marks with the picture (no model, ffmpeg only, free):
-//  · music comes and goes for a reason, it is not a carpet: it enters with a chapter (the package's
-//    mood: tension, mystery, somber, resolve; else by the episode's order), leaves when the proof
-//    begins, is gone before the line that matters and comes back in the pause after it (musicCues).
-//    About 60 % of a film has music; the voice is never alone for much longer than BARE seconds, and
-//    then over the air of a quiet room, not a digital silence;
+//  · the music accompanies the story and is not noticed coming or going (the owner, 31.12.2026: it started and stopped at once, and
+//    long stretches had only the voice): one theme for each chapter (the package's mood: tension, mystery, somber, resolve; else by
+//    the episode's order), in and out over IN and OUT seconds, slowest where it is quietest. The voice is alone only on the words
+//    that are to be heard bare: the story's first lines, a line the edit stresses ("…", "…!"), a sentence marked "solo" (musicCues);
+//    there it speaks over the air of a quiet room, not a digital silence;
 //  · under the voice the music lies UNDER LU below it (Torcoli et al. 2019: at least 10, ordinary viewers
 //    want ~4 more than the experts), every cue levelled by the part of the track it uses, steady as a
-//    hand on a fader (no pumping on every word); in the voice's real pauses it rises by LIFT;
+//    hand on a fader: no pumping on every word, nor in every pause;
 //  · the music is stereo, the voice sits in the middle; 2–4 kHz (the consonants) and the sharp top are
 //    taken down in the music. Kevin MacLeod, CC BY 4.0 (video/music.json);
 //  · a film that opens with a teaser (its first pause comes within TEASE seconds: a few riddles, then silence): tense music,
@@ -18,8 +18,7 @@
 //  · a pause for thought, reflection (the picture comes to rest and fades): a low swell under it;
 //  · a teaser (teaser.mjs): a boom under each striking word, a breath at each cut; before the channel's intro its last word
 //    is the voice alone: the music goes out in the pause before it and no sound marks it;
-//  · an idea that is closed, a big turn (breathe.mjs): the music comes in as the voice falls silent, is the one that
-//    speaks for those seconds, and goes on softly under the first lines of the new thought;
+//  · an idea that is closed, a big turn (breathe.mjs): the music, already there, swells by AIR and sinks again as the voice returns;
 //  · a chapter change: a whoosh into the new chapter;
 //  · the end: the music carries the last lines, rises after the last word and fades with the picture.
 // The sounds are made here (synthesised: no licence, nothing for Content ID to claim). The whole mix
@@ -40,12 +39,13 @@ const RATE = 48000;
 const VOICE = -16;               // LUFS of the voice before the last levelling
 export const UNDER = 15.5;       // how far below the voice the music lies, LU
 const NEAR_BY = 4.5;             // a teaser's music is nearer: still 11 LU under the voice
-const LIFT = 6;                  // dB it rises in a real pause of the voice
-const AIR = 11;                  // … and where it is alone with the picture (breathe.mjs)
-export const BARE = 45;          // seconds of the voice alone before the music is due back (about a minute at most, to end on a turn)
+const LIFT = 5;                  // dB it rises after the film's last word
+const AIR = 6;                   // … and where it is alone with the picture (breathe.mjs)
+const UP = 1.6, DOWN = 2.4;      // seconds of that swell's rise and fall: as a hand moves a fader
+const IN = 7, OUT = 6;           // seconds in which a cue comes and goes under the voice
 export const TEASE = 30;         // a pause this early ends a teaser
 const TEASER_TRACK = 'Stay the Course';    // the owner's choice by ear (30.12.2026): the channel's own opening
-const CALM = 12;                 // seconds the story begins without music after it
+const CALM = 6;                  // seconds the story begins without music after it
 const ORDER = ['mystery', 'tension', 'tension', 'mystery', 'somber', 'resolve'];
 
 // every film goes through the library in an order of its own, the same each time for the same film (its
@@ -107,62 +107,33 @@ export function soundEvents(plan, pauses = [], total = plan.total, word = null) 
     const swishes = cut.filter((s) => s.start > 0.3 && s.strike !== 0).map((s) => r2(s.start));
     // where the voice leaves the picture alone (breathe.mjs)
     const S = plan.sentences || [], airs = plan.format === 'short' ? [] : S.flatMap((x, i) => (x.air >= 1.5 && S[i + 1] ? [[r2(S[i + 1].start - x.air), r2(S[i + 1].start)]] : []));
-    return { beds, impacts: imp, swells: sw, whooshes, booms, swishes, airs };
+    // the words that are heard bare: a line the picture comes to rest on, a sentence marked solo → [[from, to]], to the next sentence
+    const solos = plan.format === 'short' ? [] : S.flatMap((x, i) => (x.solo || swells.some((t) => t >= x.start && t < (S[i + 1]?.start ?? total)) ? [[Math.max(0, x.start - 0.3), S[i + 1]?.start ?? total]] : []))
+        .filter(([a]) => a > calm).reduce((l, [a, b]) => { if (l.length && a - l.at(-1)[1] < 1) l.at(-1)[1] = b; else l.push([a, b]); return l; }, []).map((x) => x.map(r2));
+    return { beds, impacts: imp, swells: sw, whooshes, booms, swishes, airs, solos };
 }
 
-// where the music plays: [{ from, to, off, track, mood }] in seconds, never over each other (off = where in the
-// track it starts). gaps = the voice's silences: the music comes in and goes out in them, not across a word.
-// play = the share of a chapter its first cue takes, longest = its limit; a Short is one cue, open only
-// before its accents.
-export function musicCues(ev, gaps = [], total = ev.beds.at(-1).to, { play = 0.6, longest = 70, bare = BARE, short = false } = {}) {
-    const rest = (t, w) => gaps.filter(([a, b]) => Math.abs((a + b) / 2 - t) <= w).sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]))[0] || [t, t];
-    // the accents: silent from a second before the line until the hit has rung
-    const lead = ev.beds[0].tease ? ev.beds[0] : null;
-    const shut = ev.impacts.filter((t) => !lead || t > lead.to + 1).map((t) => { const g = gaps.filter(([, b]) => b < t - 1.2).at(-1); return [Math.max(0, (g && t - g[1] < 14 ? g[0] : t - 5) - 0.5), t + 0.8]; });
-    if (short) { play = 1; longest = Infinity; bare = 0; }
+// where the music plays: [{ from, to, off, track, mood }] in seconds, never over each other (off = where in the track it starts).
+// A chapter's theme goes on until the next one's first lines and sinks under them, then the next comes in. It is silent only where the
+// voice is to be heard bare (ev.solos, and the line of an accent until its hit has rung), and comes back where it would have been.
+// gaps = the voice's silences: an accent's line begins after one. A Short is one cue, open only before its accents.
+const HAND = 5, WORTH = 12;           // seconds a theme goes on into the next chapter; a shorter cue is not worth starting
+export function musicCues(ev, gaps = [], total = ev.beds.at(-1).to, { short = false } = {}) {
+    const lead = ev.beds[0].tease ? ev.beds[0] : null, least = short ? 8 : WORTH;
+    const shut = [...ev.impacts.filter((t) => !lead || t > lead.to + 1).map((t) => { const g = gaps.filter(([, b]) => b < t - 1.2).at(-1); return [Math.max(0, (g && t - g[1] < 14 ? g[0] : t - 5) - 0.5), t + 0.8]; }), ...(ev.solos || [])].sort((x, y) => x[0] - y[0]);
     const cues = [];
-    let out = 0;                     // where the last cue ended
-    ev.beds.forEach((b, i) => {
-        if (b.tease) { cues.push({ from: 0, to: b.to, off: 0, track: b.track, mood: b.mood, tease: true, ...(b.out ? { out: b.out } : {}) }); out = b.to; return; }
-        const last = i === ev.beds.length - 1, len = b.to - b.from, mine = shut.filter(([, e]) => e > b.from && e < b.to);
-        const put = (from, to) => {
-            const w = mine.find(([a, e]) => e > from && a < to);
-            const end = w ? w[0] : to;
-            if (end - from >= 8) { cues.push({ from, to: Math.min(end, total), off: from > b.from + 20 && !last ? 60 : 0, track: b.track, mood: b.mood }); out = end; }
-            return w ? w[1] : end;
-        };
-        let at = lead && i === 1 ? Math.max(lead.to + 2, rest(b.from, 4)[0]) : b.from;
-        if (last && i && len > 40) at = Math.max(b.from, rest(Math.min(b.from + Math.min(30, len * 0.4), out + bare), 5)[0]);   // the last chapter opens on the voice alone
-        let first = true;
-        while (at < b.to - 12) {
-            if (last) { at = Math.max(put(at, b.to), at + 1); continue; }   // the music carries the end
-            const room = b.to - 5 - at, want = first ? Math.max(25, Math.min(len * play, longest)) : Math.min(longest * 0.65, room);
-            const end = Math.min(want, room) === room ? b.to - 5 : rest(at + want, 5)[0];
-            const stop = put(at, end);
-            first = false;
-            if (b.to - stop <= Math.max(12, bare + 15)) break;   // (not worth a cue of a few lines)
-            // back after the line that matters, else at a turn of the voice before BARE is up
-            const w = mine.find(([a, e]) => a >= stop && e <= stop + bare + 10);
-            at = stop < end || !bare ? stop : w ? w[1] : rest(Math.min(stop + bare * 0.8, b.to - 30), bare * 0.15)[0];
-        }
-    });
-    return short || !ev.airs?.length ? cues : withAirs(cues, ev, shut, rest, total);
-}
-// the music is there wherever the voice leaves the picture alone: a cue close by is stretched to it, else one of its own comes in
-// with the silence and goes on under the first lines of the new thought
-export function withAirs(cues, ev, shut, rest, total) {
-    const free = (from, to) => { const w = shut.find(([a, e]) => e > from && a < to); return w && w[0] > from ? w[0] : w ? from : to; };
-    for (const [a, b] of ev.airs) {
-        if (cues.some((c) => c.from <= a + 0.3 && c.to >= b + 3)) continue;
-        const from = a - 0.3, bed = ev.beds.findLast((x) => !x.tease && x.from <= b + 0.5) || ev.beds.find((x) => !x.tease);
-        let to = free(from, Math.min(total, rest(b + 11, 4)[0]));
-        if (!bed || to - from < b - a) continue;
-        const before = cues.findLast((c) => !c.tease && c.to < b + 3 && c.to > a - 15 && c.from < a && free(c.to, to) === to), after = cues.find((c) => !c.tease && c.from > a - 0.3 && c.from < to + 10);
-        if (after) { if (free(from, after.from) === after.from) { for (const c of cues) if (c !== after && c.from < from && c.to > from) c.to = from; after.from = from; continue; } to = Math.min(to, after.from); }
-        if (before) before.to = to;
-        else if (!cues.some((c) => c.from < to && c.to > from)) cues.push({ from, to, off: 60, track: bed.track, mood: bed.mood, air: true });
+    let next = 0;                    // where the theme before it leaves off
+    for (const [i, b] of ev.beds.entries()) {
+        if (b.tease) { cues.push({ from: 0, to: b.to, off: 0, track: b.track, mood: b.mood, tease: true, ...(b.out ? { out: b.out } : {}) }); next = b.to; continue; }
+        const start = Math.max(i ? next : 0, i && ev.beds[i - 1] === lead ? b.from : 0), last = i === ev.beds.length - 1, stop = last ? total : Math.min(total, b.to + HAND);
+        let at = start;
+        const put = (to) => { if (to - at >= least || (last && to === total && to - at > 4)) { cues.push({ from: at, to, off: at - start, track: b.track, mood: b.mood }); return true; } return false; };
+        next = stop;
+        for (const [a, e] of shut) { if (e <= at || a >= stop) continue; if (a > at) put(a); at = Math.max(at, e); }
+        // (a rest of the chapter too short for a cue: the next theme comes in there)
+        if (at >= stop || !put(stop)) next = at;
     }
-    return cues.sort((x, y) => x.from - y.from);
+    return cues;
 }
 
 async function track(t, cache, log) {
@@ -214,7 +185,7 @@ async function strongest(file, len) {
 }
 
 // voice (any audio) → out (m4a or wav): the voice over the music, with the sounds; returns the titles used, or null
-export async function mixSound(dir, plan, voiceIn, out, { log = console.log, cache = process.env.MUSIC_CACHE || join(homedir(), '.cache', 'godeeper-music'), cueing = {}, map = null } = {}) {
+export async function mixSound(dir, plan, voiceIn, out, { log = console.log, cache = process.env.MUSIC_CACHE || join(homedir(), '.cache', 'godeeper-music'), cueing = {}, map = null, stem = null } = {}) {
     const r = spawnSync('ffmpeg', ['-v', 'error', '-i', voiceIn, '-ac', '1', '-ar', '16000', '-f', 's16le', 'pipe:1'], { maxBuffer: 1 << 30 });
     if (r.status) { log('Звук: гласът не се прочете'); return null; }
     const pcm = new Int16Array(r.stdout.buffer, r.stdout.byteOffset, r.stdout.byteLength >> 1);
@@ -237,15 +208,15 @@ export async function mixSound(dir, plan, voiceIn, out, { log = console.log, cac
     }));
     const inputs = ['-i', voiceIn], parts = [];
     cues.forEach((c, k) => {
-        const len = c.to - c.from, fin = c.tease ? 0.15 : c.from < 1 ? 1.2 : ev.airs?.some(([a]) => Math.abs(c.from - a) < 0.6) ? 1 : 2.5, fout = c.tease ? c.out || 0.12 : c.to >= total - 0.1 ? 2.5 : 4;
+        const len = c.to - c.from, end = c.to >= total - 0.1, slow = plan.format === 'short' ? 0.35 : 1, fin = c.tease ? 0.15 : c.from < 1 ? 1.2 : Math.min(IN * slow, len * 0.4), fout = c.tease ? c.out || 0.12 : end ? 3 : Math.min(OUT * slow, len * 0.4);
         inputs.push(...src(c));
-        parts.push(`[${k + 1}:a]${TONE},asetpts=N/SR/TB,volume=${(VOICE - UNDER + (c.tease ? NEAR_BY : 0) - c.i).toFixed(1)}dB,afade=t=in:d=${fin}:curve=qsin,afade=t=out:st=${(len - fout).toFixed(3)}:d=${fout}:curve=qsin,adelay=${Math.round(c.from * 1000)}:all=1[c${k}]`);
+        parts.push(`[${k + 1}:a]${TONE},asetpts=N/SR/TB,volume=${(VOICE - UNDER + (c.tease ? NEAR_BY : 0) - c.i).toFixed(1)}dB,afade=t=in:d=${fin}:curve=${c.tease || c.from < 1 ? 'qsin' : 'qua'},afade=t=out:st=${(len - fout).toFixed(3)}:d=${fout}:curve=${c.tease || end ? 'qsin' : 'qua'},adelay=${Math.round(c.from * 1000)}:all=1[c${k}]`);
     });
-    // in a pause of the voice (≥ 1.2 s: the pauses for thought, the end) the music rises, eased over half a second
-    const lifts = gaps.filter(([a, b]) => b - a >= 1.2).slice(0, 40);
-    const alone = ([a, b]) => (ev.airs || []).some(([x, y]) => x < b && y > a), rise = (x) => (10 ** ((alone(x) ? AIR : LIFT) / 20) - 1).toFixed(2);
-    const lift = lifts.length ? `volume='1+(${lifts.map(([a, b]) => `${rise([a, b])}*min(1,max(0,(t-${a.toFixed(2)})/0.5))*min(1,max(0,(${b.toFixed(2)}-t)/0.5))`).join('+')})':eval=frame` : 'anull';
-    parts.push(`${cues.map((_, k) => `[c${k}]`).join('')}amix=inputs=${cues.length}:normalize=0:duration=longest,${lift},apad,atrim=0:${total.toFixed(3)}[music]`);
+    // where the voice leaves the picture alone, and after the film's last word, the music swells and sinks again, on a round curve
+    const last = gaps.at(-1), swell = [...(ev.airs || []).map(([a, b]) => [a - 0.3, b + 1.4, AIR]), ...(last && last[1] - last[0] >= 1.2 && last[1] > total - 0.3 ? [[last[0], total + 9, LIFT]] : [])];
+    const round = (x) => `(1-cos(PI*min(1,max(0,${x}))))/2`;
+    const lift = swell.length ? `volume='pow(10,(${swell.map(([a, b, d]) => `${d}*${round(`(t-${a.toFixed(2)})/${UP}`)}*${round(`(${b.toFixed(2)}-t)/${DOWN}`)}`).join('+')})/20)':eval=frame` : 'anull';
+    parts.push(`${cues.map((_, k) => `[c${k}]`).join('')}amix=inputs=${cues.length}:normalize=0:duration=longest,${lift},apad,atrim=0:${total.toFixed(3)}${stem ? ',asplit[music][stem]' : '[music]'}`);
     parts.push(`anoisesrc=c=brown:r=${RATE}:a=0.5:d=${total.toFixed(3)},highpass=f=60,lowpass=f=900,volume=-36dB,aformat=channel_layouts=stereo[room]`);
     parts.push(`[0:a]aresample=${RATE},aformat=channel_layouts=mono,loudnorm=I=${VOICE}:TP=-2:LRA=11,aresample=${RATE},apad,atrim=0:${total.toFixed(3)}${up ? `,volume='1+${(10 ** (up / 20) - 1).toFixed(3)}*min(1,max(0,(t-${(word.a - 0.05).toFixed(3)})/0.04))*min(1,max(0,(${(word.b + 0.12).toFixed(3)}-t)/0.08))':eval=frame:precision=float,alimiter=limit=0.8:level=0` : ''},pan=stereo|c0=c0|c1=c0[v]`);
     // the sounds at their moments
@@ -261,7 +232,7 @@ export async function mixSound(dir, plan, voiceIn, out, { log = console.log, cac
     const enc = /\.wav$/i.test(out) ? ['-c:a', 'pcm_s16le'] : ['-c:a', 'aac', '-b:a', '192k'];
     // (the channel's intro is put into the finished mix, then it is encoded once)
     const raw = ident ? `${out}.ident.wav` : out;
-    const m = await ffmpeg(['-v', 'error', '-y', ...inputs, '-filter_complex', parts.join(';'), '-map', '[out]', '-ar', String(RATE), ...(ident ? ['-c:a', 'pcm_s16le'] : enc), raw]);
+    const m = await ffmpeg(['-v', 'error', '-y', ...inputs, '-filter_complex', parts.join(';'), '-map', '[out]', '-ar', String(RATE), ...(ident ? ['-c:a', 'pcm_s16le'] : enc), raw, ...(stem ? ['-map', '[stem]', '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', stem] : [])]);
     if (m.code) { log(`Звук: смесването не стана (${m.err.slice(-300)})`); return null; }
     if (ident) {
         (await import('./intro.mjs')).identSound(raw, voiceIn, ident);

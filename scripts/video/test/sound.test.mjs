@@ -1,7 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fitToVoice, pausesOf, LEAD } from '../fit.mjs';
-import { soundEvents, moods, musicCues, BARE } from '../sound.mjs';
+import { soundEvents, moods, musicCues, mixSound } from '../sound.mjs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 test('the edit follows the real voice: freeze on the last word, dip through the silence, picture before the voice', () => {
     const fps = 25;
@@ -50,26 +54,48 @@ test('the sound designer: a bed per chapter by mood, an impact on an accent, a w
     assert.equal(soundEvents({ total: 50, format: 'short', shots: [] }, [], 50).beds[0].mood, 'tension');
 });
 
-test('the music comes and goes: in with a chapter, out before the line that matters, never missing for long', () => {
+test('the music accompanies the story: a theme for each chapter, silent only for the words that are to be heard bare', () => {
     const total = 760, chapters = [0, 58, 145, 232, 402, 461, 604, 700].map((t) => ({ t, mood: 'mystery' }));
-    // the voice breathes every 6 s; two accents, each on a line that starts 6 s earlier
+    // the voice breathes every 6 s; two accents, each on a line that starts 6 s earlier; a line the picture comes to rest on; a line marked solo
     const gaps = Array.from({ length: 125 }, (_, i) => [i * 6 + 5.5, i * 6 + 6]);
-    const shots = [46.5, 495.2].map((t) => ({ start: t - 5, end: t + 3, frames: 200, beat: { style: 'accent', at: 5 } }));
-    const ev = soundEvents({ total, package: { chapters }, shots }, [], total), cues = musicCues(ev, gaps, total);
+    const shots = [[46.5, 'accent'], [495.2, 'accent'], [300, 'reflect']].map(([t, style]) => ({ start: t - 5, end: t + 3, frames: 200, beat: { style, at: 5 } }));
+    const sentences = Array.from({ length: 126 }, (_, i) => ({ start: i * 6, ...(i === 90 || i === 91 ? { solo: true } : {}) }));
+    const ev = soundEvents({ total, package: { chapters }, shots, sentences }, [], total), cues = musicCues(ev, gaps, total);
+    assert.deepEqual(ev.solos, [[299.7, 306], [539.7, 552]]);
     cues.forEach((c, i) => {
         assert.ok(c.to - c.from >= 8, `${c.from}–${c.to}`);
         assert.ok(c.from >= (cues[i - 1]?.to ?? 0), 'never over each other');
-        assert.ok(c.from - (cues[i - 1]?.to ?? 0) <= BARE + 20, `the voice alone ${cues[i - 1]?.to}–${c.from}`);
+        assert.ok(c.from - (cues[i - 1]?.to ?? 0) <= 20, `the voice alone ${cues[i - 1]?.to}–${c.from}`);
+        if (cues[i - 1]?.track.title === c.track.title) assert.ok(c.off > 0, 'it comes back where it would have been');
     });
     assert.equal(cues[0].from, 0);
     assert.equal(cues.at(-1).to, total);
     for (const t of ev.impacts) assert.ok(!cues.some((c) => c.from < t + 0.5 && c.to > t - 4), `silence before ${t}`);
-    const share = cues.reduce((a, c) => a + c.to - c.from, 0) / total;
-    assert.ok(share > 0.5 && share < 0.75, String(share));
+    for (const [a, b] of ev.solos) assert.ok(!cues.some((c) => c.from < b && c.to > a), `bare words ${a}–${b}`);
+    assert.ok(cues.reduce((a, c) => a + c.to - c.from, 0) / total > 0.9);
+    // a rest of a chapter too short for a cue: the next theme comes in there, not twenty seconds later
+    const near = musicCues({ ...ev, impacts: [], solos: [[50, 53]] }, gaps, total);
+    assert.deepEqual([near[0].to, near[1].from, near[1].track.title === near[0].track.title], [50, 53, false]);
     // a Short keeps its music, open only for its accent
     const s = musicCues(soundEvents({ total: 50, format: 'short', shots: [{ start: 20, end: 30, frames: 250, beat: { style: 'accent', at: 6 } }] }, [], 50), [], 50, { short: true });
     assert.equal(s.length, 2);
     assert.ok(s[0].from === 0 && s[1].to === 50 && s[1].from - s[0].to < 8);
+});
+
+test('the music is not noticed coming or going: no jump under the voice, a round swell where the voice is silent', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'music-')), f = (x) => join(dir, x), run = (a) => assert.equal(spawnSync('ffmpeg', ['-v', 'error', '-y', ...a]).status, 0);
+    // even tracks, so that every change heard is the fader's
+    const chapters = [{ t: 0, mood: 'mystery' }, { t: 40, mood: 'tension' }], sentences = [{ start: 0, air: 3 }, { start: 20 }, { start: 40 }, { start: 60, solo: true }, { start: 64 }];
+    const plan = { title: 'x', total: 90, package: { chapters }, shots: [], sentences };
+    for (const b of soundEvents(plan, [], 90).beds) run(['-f', 'lavfi', '-i', 'anoisesrc=c=pink:r=48000:a=0.3:d=100', '-b:a', '128k', f(`${b.track.title}.mp3`)]);
+    run(['-f', 'lavfi', '-i', "aevalsrc='0.3*sin(900*t)*lt(mod(t,20),17+2.8*gt(t,20))':s=24000:d=90", f('voice.wav')]);
+    assert.ok(await mixSound(dir, plan, f('voice.wav'), f('mix.wav'), { log: () => {}, cache: dir, stem: f('music.wav') }));
+    const b = readFileSync(f('music.wav')), at = b.indexOf('data') + 8, x = new Int16Array(b.buffer.slice(b.byteOffset + at, b.byteOffset + b.length - ((b.length - at) % 2)));
+    const db = Array.from({ length: Math.floor(x.length / 8000) }, (_, k) => { let e = 0; for (let i = k * 8000; i < (k + 1) * 8000; i++) e += x[i] ** 2; return Math.max(-60, 20 * Math.log10(Math.sqrt(e / 8000) / 32768 + 1e-6)); });
+    const level = (t) => db[Math.round(t * 2)], bed = level(12);
+    for (let k = 6; k < db.length - 8; k++) if (Math.max(db[k], db[k + 1]) > bed - 8) assert.ok(Math.abs(db[k + 1] - db[k]) < 4.5, `${k / 2} s: ${db[k].toFixed(1)} → ${db[k + 1].toFixed(1)}`);
+    assert.ok(level(18.5) > bed + 4 && level(18.5) < bed + 8 && level(24) < bed + 1.5, `${bed} ${level(18.5)} ${level(24)}`);
+    assert.ok(level(62) < bed - 20 && level(75) > bed - 3, `${level(62)} ${level(75)}`);
 });
 
 test('a teaser: tense music cut dead on its last word, the story begins on the voice alone', () => {
@@ -78,7 +104,7 @@ test('a teaser: tense music cut dead on its last word, the story begins on the v
     const film = { title: 'x', total, package: { chapters }, shots: [{ start: 14, end: 19, frames: 125, beat: { style: 'accent', at: 3 } }, { start: 19, end: total, frames: 1000 }] };
     const ev = soundEvents(film, [], total), cues = musicCues(ev, gaps, total);
     assert.deepEqual([cues[0].from, cues[0].to, cues[0].mood, cues[0].tease], [0, 17, 'tension', true]);
-    assert.ok(cues[1].from >= 25 && cues[1].from <= 34, String(cues[1].from));
+    assert.ok(cues[1].from >= 21 && cues[1].from <= 26, String(cues[1].from));
     assert.notEqual(cues[1].track.title, cues[0].track.title);
     assert.deepEqual(ev.impacts, [17]);
     // a first pause that comes later ends no teaser; a Short has none

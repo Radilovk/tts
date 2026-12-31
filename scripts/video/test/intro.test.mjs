@@ -74,7 +74,7 @@ test('the sound: the teaser\'s music ends on its word, the story begins calm aft
     assert.ok(id); assert.equal(introduce(dir, { log: () => {} }), null);
     const plan = JSON.parse(readFileSync(f('plan.json'), 'utf8')); plan.total = 300;
     const ev = soundEvents(plan, [], 300);
-    assert.ok(Math.abs(ev.beds[0].to - id.at) < 0.5 && ev.beds[1].from >= id.end + 10, JSON.stringify(ev.beds.map((b) => [b.from, b.to])));
+    assert.ok(Math.abs(ev.beds[0].to - id.at) < 0.5 && ev.beds[1].from >= id.end + 5, JSON.stringify(ev.beds.map((b) => [b.from, b.to])));
     spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', f('voice.wav'), '-ac', '2', '-ar', '48000', f('mix.wav')]);
     const read = () => { const b = readFileSync(f('mix.wav')), at = b.indexOf('data') + 8; return new Int16Array(b.buffer.slice(b.byteOffset + at, b.byteOffset + b.length - ((b.length - at) % 2))); };
     const a = read(); identSound(f('mix.wav'), f('voice.wav'), id); const b = read();
