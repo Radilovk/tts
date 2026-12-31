@@ -1,20 +1,5 @@
 [
  {
-  "title": "Could these be gallstones? — Sies & Brooker (2005), The Lancet",
-  "url": "https://doi.org/10.1016/S0140-6736(05)66373-8",
-  "note": "Study"
- },
- {
-  "title": "Can gallstones be flushed out with apples and olive oil? (2025), Full Fact",
-  "url": "https://fullfact.org/health/gallbladder-flush-stones-alternative-therapy/",
-  "note": "Article"
- },
- {
-  "title": "The role of gallbladder emptying in gallstone formation during diet-induced rapid weight loss — Gebhard et al. (1996), Hepatology",
-  "url": "https://doi.org/10.1002/hep.510240313",
-  "note": "Study"
- },
- {
   "title": "Nuclear receptor control of enterohepatic circulation (2012), Comprehensive Physiology",
   "url": "https://doi.org/10.1002/cphy.c120007",
   "note": "Study"
@@ -25,18 +10,8 @@
   "note": "Study"
  },
  {
-  "title": "Olestra increases faecal excretion of dioxin — Geusau et al. (1999), The Lancet",
-  "url": "https://doi.org/10.1016/S0140-6736(99)04271-3",
-  "note": "Study"
- },
- {
   "title": "Severe TCDD intoxication: kinetics and trials to enhance elimination in two patients — Geusau et al. (2002), Archives of Toxicology",
   "url": "https://doi.org/10.1007/s00204-002-0345-7",
-  "note": "Study"
- },
- {
-  "title": "PFAS in a Canadian population and a novel method to reduce serum PFAS (2025), Environmental Health",
-  "url": "https://doi.org/10.1186/s12940-025-01165-8",
   "note": "Study"
  },
  {
@@ -65,11 +40,6 @@
   "note": "Study"
  },
  {
-  "title": "Moderate amounts of fructose consumption impair insulin sensitivity in healthy young men — Aeberli et al. (2013), Diabetes Care",
-  "url": "https://doi.org/10.2337/dc12-0540",
-  "note": "Study"
- },
- {
   "title": "The effect of vitamin E and beta carotene on the incidence of lung cancer in male smokers (1994), The New England Journal of Medicine",
   "url": "https://doi.org/10.1056/NEJM199404143301501",
   "note": "Study"
@@ -77,26 +47,6 @@
  {
   "title": "Antioxidants accelerate lung cancer progression in mice — Sayin et al. (2014), Science Translational Medicine",
   "url": "https://doi.org/10.1126/scitranslmed.3007653",
-  "note": "Study"
- },
- {
-  "title": "Rapid and sustainable detoxication of airborne pollutants by broccoli sprout beverage — Egner et al. (2014), Cancer Prevention Research",
-  "url": "https://doi.org/10.1158/1940-6207.CAPR-14-0103",
-  "note": "Study"
- },
- {
-  "title": "Beyond SGLT2: proximal tubule transporters — Wagner (2025), Nephrology Dialysis Transplantation",
-  "url": "https://doi.org/10.1093/ndt/gfae211",
-  "note": "Study"
- },
- {
-  "title": "PFASs are substrates of a human kidney transporter — Louisse et al. (2022), Archives of Toxicology",
-  "url": "https://doi.org/10.1007/s00204-022-03428-6",
-  "note": "Study"
- },
- {
-  "title": "Blood lead levels in U.S. children, 1976–2016 — Egan et al. (2021), Environmental Health Perspectives",
-  "url": "https://doi.org/10.1289/EHP7932",
   "note": "Study"
  },
  {
@@ -112,6 +62,11 @@
  {
   "title": "Counteracting roles of AMP deaminase and AMP kinase in the development of fatty liver — Lanaspa et al. (2012), PLoS One",
   "url": "https://doi.org/10.1371/journal.pone.0048801",
+  "note": "Study"
+ },
+ {
+  "title": "High serum glucose levels are associated with a higher perceived age — Noordam et al. (2013), Age",
+  "url": "https://doi.org/10.1007/s11357-011-9339-9",
   "note": "Study"
  }
 ]

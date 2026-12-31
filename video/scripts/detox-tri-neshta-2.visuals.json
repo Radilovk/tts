@@ -26,15 +26,7 @@
    "license": "Public domain"
   },
   {
-   "cue": "Nine healthy young men",
-   "url": "https://assets.mixkit.co/videos/40788/40788-1080.mp4",
-   "at": 1,
-   "page": "https://mixkit.co/free-stock-video/athletic-man-doing-reps-with-a-large-dumbbell-40788/",
-   "source": "Mixkit",
-   "license": "Mixkit Stock Video Free License"
-  },
-  {
-   "cue": "fruit sugar",
+   "cue": "You drink fruit",
    "url": "https://assets.mixkit.co/videos/10428/10428-1080.mp4",
    "at": 1,
    "page": "https://mixkit.co/free-stock-video/serving-juice-in-a-glass-with-some-oranges-on-a-10428/",
@@ -42,12 +34,21 @@
    "license": "Mixkit Stock Video Free License"
   },
   {
-   "cue": "In three weeks",
-   "visual": "a man lying in a hospital scanner, a medical scan of the liver",
+   "cue": "to stay young",
+   "visual": "a young woman looking at her face in a mirror, touching her skin",
    "queries": [
-    "mri scanner",
-    "abdominal ultrasound",
-    "ct scan"
+    "woman mirror face skin",
+    "woman looking in mirror",
+    "skin care face"
+   ]
+  },
+  {
+   "cue": "It may be making you",
+   "visual": "deep wrinkles on an old face, extreme close-up",
+   "queries": [
+    "wrinkles close up",
+    "old face eyes",
+    "elderly face close up"
    ]
   },
   {
@@ -102,51 +103,8 @@
  ],
  "diagrams": [
   {
-   "kind": "share",
-   "from": "Some got almost no fat",
-   "to": "four out of six did",
-   "icon": "user",
-   "groups": [
-    {
-     "of": 6,
-     "lit": 4,
-     "cue": "four out of six"
-    }
-   ]
-  },
-  {
-   "kind": "flow",
-   "from": "The bile waits in a small bag",
-   "to": "fat has arrived",
-   "thing": "molecule",
-   "stations": [
-    {
-     "icon": "liver"
-    },
-    {
-     "icon": "gallbladder"
-    },
-    {
-     "icon": "intestine"
-    }
-   ],
-   "events": [
-    {
-     "cue": "The bile waits",
-     "at": 1,
-     "does": "stop"
-    },
-    {
-     "cue": "fat has arrived",
-     "at": 1,
-     "does": "pass",
-     "with": "drop"
-    }
-   ]
-  },
-  {
    "kind": "loop",
-   "from": "that door leads into the gut",
+   "from": "But the gut is built",
    "to": "back in through the window",
    "a": "liver",
    "b": "intestine",
@@ -154,7 +112,7 @@
   },
   {
    "kind": "loop",
-   "from": "They give her chips made",
+   "from": "They give her potato chips made",
    "to": "eight to ten times faster",
    "a": "liver",
    "b": "intestine",
@@ -223,27 +181,6 @@
   },
   {
    "kind": "flow",
-   "from": "their livers went a little deaf",
-   "to": "kept on pouring",
-   "thing": "cube",
-   "stations": [
-    {
-     "icon": "liver"
-    },
-    {
-     "icon": "blood_vessel"
-    }
-   ],
-   "events": [
-    {
-     "cue": "kept on pouring",
-     "at": 1,
-     "does": "fill"
-    }
-   ]
-  },
-  {
-   "kind": "flow",
    "from": "When a cell starts to go bad",
    "to": "the sick cell carries on",
    "thing": "fire",
@@ -297,126 +234,76 @@
   },
   {
    "kind": "set",
-   "from": "So here they are, all three",
+   "from": "So a clean house needs three things",
    "to": "to silence the last alarm",
    "items": [
     {
-     "icon": "drop",
-     "cue": "Fat opens",
-     "off": "No fat"
-    },
-    {
      "icon": "grains",
-     "cue": "Fiber carries",
+     "cue": "carries the garbage out",
      "off": "No fiber"
     },
     {
-     "icon": "fire",
-     "cue": "a little danger",
-     "off": "No exercise"
-    }
-   ]
-  },
-  {
-   "kind": "flow",
-   "from": "Your kidneys pour out",
-   "to": "for years",
-   "thing": "molecule",
-   "stations": [
-    {
-     "icon": "blood_drop"
+     "icon": "cube",
+     "cue": "No more comes in than",
+     "off": "the house fills up"
     },
     {
-     "icon": "kidneys"
-    },
-    {
-     "icon": "blood_vessel"
-    }
-   ],
-   "events": [
-    {
-     "cue": "pour out nearly",
-     "at": 1,
-     "does": "stop"
-    },
-    {
-     "cue": "take back whatever",
-     "at": 1,
-     "does": "pass"
-    },
-    {
-     "cue": "take those back too",
-     "at": 2,
-     "does": "fill"
+     "icon": "bell_ringing",
+     "cue": "a little danger gets",
+     "off": "to silence the last alarm"
     }
    ]
   }
  ],
  "proofs": [
   {
-   "cue": "In these there was none",
+   "cue": "ninety-five percent",
    "source": 1
   },
   {
-   "cue": "four out of six did",
-   "source": 3
-  },
-  {
-   "cue": "ninety-five percent",
-   "source": 4
-  },
-  {
    "cue": "highest level ever recorded",
-   "source": 5
+   "source": 2
   },
   {
    "cue": "an artificial fat that the body",
-   "source": 7
+   "source": 3
   },
   {
    "cue": "sixty-five minutes",
-   "source": 9
+   "source": 4
   },
   {
    "cue": "has been watched in mice",
-   "source": 10
+   "source": 5
   },
   {
    "cue": "fat twice as fast",
-   "source": 11
+   "source": 6
   },
   {
-   "cue": "livers went a little deaf",
+   "cue": "the older they looked",
    "source": 14
   },
   {
    "cue": "One explanation is",
-   "source": 13
+   "source": 8
   },
   {
    "cue": "eighteen percent more",
-   "source": 15
+   "source": 9
   },
   {
    "cue": "found in mice",
-   "source": 16
-  },
-  {
-   "cue": "sixty-one percent more benzene",
-   "source": 17
+   "source": 10
   },
   {
    "cue": "ends up as uric acid",
-   "source": 23
-  },
-  {
-   "cue": "ninety-four percent less",
-   "source": 20
+   "source": 13
   }
  ],
  "air": [
   {
-   "after": "helps to make you older",
+   "after": "may be making you older",
    "url": "https://assets.mixkit.co/videos/13079/13079-720.mp4",
    "page": "https://mixkit.co/free-stock-video/an-old-mans-face-with-wrinkles-13079/",
    "source": "Mixkit",

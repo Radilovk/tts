@@ -23,21 +23,26 @@ Start from what people widely believe, do and pay for TODAY, in its strongest fo
 - one must already know the subject to be surprised;
 - it is true only as words: put it in an ordinary kitchen, street or body, take it literally, and see whether it still holds;
 - it repeats a stronger one, or proves nothing for the law below.
-Keep 10–14, the strongest first. Do not keep a weak one to fill the number, and do not drop a strong one because it sounds hard to prove: say what is doubtful and it will be checked.
+Keep 8–12, the strongest first. Do not keep a weak one to fill the number, and do not drop a strong one because it sounds hard to prove: say what is doubtful and it will be checked.
 "law": one sentence under which all the kept ideas fall, and which turns over how the whole subject is seen; wide enough for several popular beliefs to fall by it. An idea outside it is dropped.
+"pillar": a film of 10–15 minutes carries THREE beliefs that fall, no more; a listener holds three or four things at once, and a weak one lowers the strong ones beside it. Mark as pillars the three that together (a) are believed and paid for by almost everyone, in any country, not by a niche; (b) turn the belief over completely, not correct it a little; (c) concern the listener's own body, money, home or children today; (d) rest on something that was measured; (e) each prove another side of the law, so that none could be taken out. A fourth only when it is the final turn, where the three meet. Every other kept idea is a spare: it takes the place of a pillar that the search refutes, or serves as a step inside one, or waits for another film.
 
 For every kept idea: "belief" — what the listener believes now; "idea" — one plain sentence a person would retell at dinner without explaining anything; "how" — the mechanism, step by step, short; "home" — where it touches an ordinary day; "doubt" — what may be wrong or shown only in animals, cells or a few people; "strength" 1–10 for an ordinary listener; "searches" — 1–2 searches that would confirm or refute THIS idea, in English, in the words of researchers: "field" is "bio" (health, biology, the brain, food) or "other" (everything else), "words" — 2–4 words that would all stand in the title or abstract of the very study.
 "today", "belief", "idea", "how", "home", "doubt" and "law" are in Bulgarian.
-Return only JSON: {"today": ["…"], "law": "…", "ideas": [{"belief": "…", "idea": "…", "how": "…", "home": "…", "doubt": "…", "strength": 9, "searches": [{"field": "bio", "words": "…"}]}], "dropped": [{"idea": "…", "why": "…"}]}`;
+Return only JSON: {"today": ["…"], "law": "…", "ideas": [{"belief": "…", "idea": "…", "how": "…", "home": "…", "doubt": "…", "strength": 9, "pillar": true, "searches": [{"field": "bio", "words": "…"}]}], "dropped": [{"idea": "…", "why": "…"}]}`;
 
 const s = (x, n = 600) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, n);
+export const PILLARS = 3;
 // the model's answer, or a list the owner has cut (the same shape): usable ideas, the strongest first
 export function cleanIdeas(j, max = 14) {
     const ideas = (Array.isArray(j?.ideas) ? j.ideas : []).filter((x) => x && s(x.idea) && x.keep !== false).map((x) => ({
-        belief: s(x.belief), idea: s(x.idea), how: s(x.how, 900), home: s(x.home), doubt: s(x.doubt), strength: Math.max(1, Math.min(10, Number(x.strength) || 5)),
+        belief: s(x.belief), idea: s(x.idea), how: s(x.how, 900), home: s(x.home), doubt: s(x.doubt), strength: Math.max(1, Math.min(10, Number(x.strength) || 5)), pillar: x.pillar === true,
         searches: (Array.isArray(x.searches) ? x.searches : []).filter((q) => s(q?.words)).slice(0, 2).map((q) => ({ field: q.field === 'bio' ? 'bio' : 'other', words: s(q.words, 120) })),
-    })).sort((a, b) => b.strength - a.strength).slice(0, max);
+    })).sort((a, b) => b.pillar - a.pillar || b.strength - a.strength).slice(0, max);
     if (!ideas.length) return null;
+    // (three beliefs fall in one film, a fourth is its final turn; without a choice, the three strongest)
+    if (!ideas.some((x) => x.pillar)) ideas.slice(0, PILLARS).forEach((x) => { x.pillar = true; });
+    ideas.filter((x) => x.pillar).slice(PILLARS + 1).forEach((x) => { x.pillar = false; });
     return { law: s(j.law), today: (Array.isArray(j.today) ? j.today : [j.today]).map((x) => s(x)).filter(Boolean).slice(0, 8), ideas,
         dropped: (Array.isArray(j.dropped) ? j.dropped : []).filter((x) => s(x?.idea)).map((x) => ({ idea: s(x.idea), why: s(x.why) })) };
 }
@@ -54,13 +59,13 @@ export async function findIdeas(topic, { generate, apiKey, log = () => {} } = {}
 
 // The ideas as the writer reads them, each with the numbers of the sources found for it
 export function ideasMaterial(found, numbers) {
-    return [`ДОГАДКИТЕ (измислени от механизма, преди търсенето, и подбрани). Те са съдържанието на филма; източниците долу са само проверката им. Провери всяка по резюметата: потвърдената влиза, частичната се казва с истинската си сигурност, опровергана или останала без опора отпада. Законът, под който стоят: ${found.law}`,
+    return [`ДОГАДКИТЕ (измислени от механизма, преди търсенето, и подбрани). Те са съдържанието на филма; източниците долу са само проверката им. Провери всяка по резюметата: потвърдената влиза, частичната се казва с истинската си сигурност, опровергана или останала без опора отпада. Законът, под който стоят: ${found.law}\nФилмът носи само КОЛОНИТЕ (три, четвърта само като финален обрат), всяка разказана докрай. Колона, която източниците опровергават, се заменя с най-силната резерва. Другите резерви не влизат, освен като стъпка в доказването на колона.`,
         ...(found.today.length ? [`Какво се вярва днес: ${found.today.join('; ')}`] : []),
-        ...found.ideas.map((x, i) => `${i + 1}. (сила ${x.strength}) ${x.idea}\n   Вярва се: ${x.belief}\n   Механизъм: ${x.how}\n   В обикновения ден: ${x.home}\n   Съмнение: ${x.doubt}\n   Източници: ${numbers[i]?.length ? numbers[i].map((n) => `[${n}]`).join(' ') : 'не са намерени — потърси, или отпада'}`)].join('\n\n');
+        ...found.ideas.map((x, i) => `${i + 1}. ${x.pillar ? 'КОЛОНА' : 'резерва'} (сила ${x.strength}) ${x.idea}\n   Вярва се: ${x.belief}\n   Механизъм: ${x.how}\n   В обикновения ден: ${x.home}\n   Съмнение: ${x.doubt}\n   Източници: ${numbers[i]?.length ? numbers[i].map((n) => `[${n}]`).join(' ') : 'не са намерени — потърси, или отпада'}`)].join('\n\n');
 }
 
 // The list for the owner: what he marks stays, the rest falls, before a script is paid for
 export function ideasList(topic, found, numbers = [], sources = []) {
     const title = (n) => { const x = sources.find((y) => y.n === n); return x ? `[${x.title}](${x.url})` : `[${n}]`; };
-    return `# Подбор: ${topic}\n\n**Законът:** ${found.law}\n\n${found.ideas.map((x, i) => `## ${i + 1}. ${x.idea}\n- Вярва се: ${x.belief}\n- Механизъм: ${x.how}\n- Съмнение: ${x.doubt}\n- Сила: ${x.strength}/10\n- Източници: ${numbers[i]?.length ? numbers[i].map(title).join('; ') : 'не са намерени'}`).join('\n\n')}\n${found.dropped.length ? `\n## Отхвърлени\n${found.dropped.map((x) => `- ${x.idea} (${x.why})`).join('\n')}\n` : ''}`;
+    return `# Подбор: ${topic}\n\n**Законът:** ${found.law}\n\n${found.ideas.map((x, i) => `## ${i + 1}. ${x.idea}${x.pillar ? ' — КОЛОНА' : ''}\n- Вярва се: ${x.belief}\n- Механизъм: ${x.how}\n- Съмнение: ${x.doubt}\n- Сила: ${x.strength}/10\n- Източници: ${numbers[i]?.length ? numbers[i].map(title).join('; ') : 'не са намерени'}`).join('\n\n')}\n${found.dropped.length ? `\n## Отхвърлени\n${found.dropped.map((x) => `- ${x.idea} (${x.why})`).join('\n')}\n` : ''}`;
 }

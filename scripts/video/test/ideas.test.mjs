@@ -21,6 +21,18 @@ test('the strongest first; the empty and the ones the owner dropped are gone', (
     assert.equal(cleanIdeas({ ideas: [] }), null);
 });
 
+test('three beliefs fall in one film, a fourth is its final turn; the rest are spares, whatever the model marked', () => {
+    const many = (n, pillars) => cleanIdeas({ law: 'з', ideas: Array.from({ length: n }, (_, i) => ({ idea: `и${i}`, strength: 9 - i, pillar: i >= n - pillars })) });
+    assert.deepEqual(many(8, 0).ideas.filter((x) => x.pillar).map((x) => x.idea), ['и0', 'и1', 'и2']);
+    assert.equal(many(8, 7).ideas.filter((x) => x.pillar).length, 4);
+    // (a pillar comes before a stronger spare, and the writer reads which is which)
+    const c = many(5, 3);
+    assert.deepEqual(c.ideas.map((x) => x.idea), ['и2', 'и3', 'и4', 'и0', 'и1']);
+    const m = ideasMaterial(c, []);
+    assert.equal((m.match(/КОЛОНА \(/g) || []).length, 3);
+    assert.ok(m.includes('резерва (сила 9)'));
+});
+
 test('no answer from the model: null, and the searches are made from the topic as before', async () => {
     const logs = [];
     assert.equal(await findIdeas('т', { generate: async () => ({ text: 'не е JSON' }), log: (m) => logs.push(m) }), null);

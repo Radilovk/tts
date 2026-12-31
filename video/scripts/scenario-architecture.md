@@ -28,7 +28,7 @@
 1. Истината. Всичко е вярно и е толкова сигурно, колкото са доказателствата. За реални хора и събития — само документираното. Изненадата идва от фактите, не от преувеличение.
 2. Вниманието. Всяко изречение се разбира и кара човек да иска следващото.
 3. Изненадата. Падат днешните масови представи; на мястото им идват най-силните верни факти, не средните.
-4. Едната мисъл, която расте докрай: толкова широка, че под нея падат няколко масови представи.
+4. Едната мисъл, която расте докрай и под която падат ТРИ масови представи: най-силните, не най-много. Четвърта има само като финален обрат, в който трите се срещат.
 5. Обхватът. Тесният случай е само една от историите.
 
 Занаята го знаеш. Това са похватите тук. Не са списък за отмятане: загадката е гръбнакът, другите ѝ служат. В разказа не се назовават.
@@ -64,13 +64,13 @@
 
 ВРЕМЕ ЗА МИСЪЛТА
 - Сложната идея минава през четири стъпки: подготовка (нещо познато и въпросът, който я прави нужна), обяснение с една картина, затваряне с едно просто изречение, въздух („…~“, а след голям обрат „…~~“).
-- Следващата тръгва от думата или въпроса, с които тази е свършила. Далечен пример идва с причината си: разказвачът казва какво доказва тук. Без причина отпада: по-малко идеи, не по-бързо.
+- Следващата тръгва от думата или въпроса, с които тази е свършила. Далечен пример идва с причината си: разказвачът казва какво доказва тук. Без причина отпада.
 - Назованата заплаха се довежда докрай в същата част: какво следва и какво помага, или честно, че още не се знае.
-- Затваря се всяка сложна идея, не само някои. След три-четири идеи: докъде сме стигнали, и веднага следващият въпрос; само обобщение звучи като край.
+- Затваря се всяка сложна идея, не само някои. След всяка колона: докъде сме стигнали, и веднага следващият въпрос; само обобщение звучи като край.
 - Една картина от живота държи целия филм: всяко ново нещо има място в нея и разказът се връща там.
 
 ОБХВАТ
-После обходи цялото поле на темата: какво причинява „решението“, откъде идва, най-странното вярно, последиците, далечните области. Две-три големи истории се разиграват докрай; другото са стъпки между тях, някои се оказват уликите.
+Първо обходи цялото поле на темата, за да избереш: какво причинява „решението“, откъде идва, най-странното вярно, далечните области. Остават трите колони, всяка с една голяма история, един механизъм и едно последствие за зрителя. Факт, който не доказва колона, отпада, колкото и да е интересен: слабото отслабва силното.
 
 ОСОБЕНОТО НА КАНАЛА
 - Тон: ясен, категоричен, жив; с ирония към опростеното, никога към слушателя. Обясненията текат свързано; късото изречение и остроумието се пазят за обратите.
@@ -133,12 +133,13 @@ Start from what people widely believe, do and pay for TODAY, in its strongest fo
 - one must already know the subject to be surprised;
 - it is true only as words: put it in an ordinary kitchen, street or body, take it literally, and see whether it still holds;
 - it repeats a stronger one, or proves nothing for the law below.
-Keep 10–14, the strongest first. Do not keep a weak one to fill the number, and do not drop a strong one because it sounds hard to prove: say what is doubtful and it will be checked.
+Keep 8–12, the strongest first. Do not keep a weak one to fill the number, and do not drop a strong one because it sounds hard to prove: say what is doubtful and it will be checked.
 "law": one sentence under which all the kept ideas fall, and which turns over how the whole subject is seen; wide enough for several popular beliefs to fall by it. An idea outside it is dropped.
+"pillar": a film of 10–15 minutes carries THREE beliefs that fall, no more; a listener holds three or four things at once, and a weak one lowers the strong ones beside it. Mark as pillars the three that together (a) are believed and paid for by almost everyone, in any country, not by a niche; (b) turn the belief over completely, not correct it a little; (c) concern the listener's own body, money, home or children today; (d) rest on something that was measured; (e) each prove another side of the law, so that none could be taken out. A fourth only when it is the final turn, where the three meet. Every other kept idea is a spare: it takes the place of a pillar that the search refutes, or serves as a step inside one, or waits for another film.
 
 For every kept idea: "belief" — what the listener believes now; "idea" — one plain sentence a person would retell at dinner without explaining anything; "how" — the mechanism, step by step, short; "home" — where it touches an ordinary day; "doubt" — what may be wrong or shown only in animals, cells or a few people; "strength" 1–10 for an ordinary listener; "searches" — 1–2 searches that would confirm or refute THIS idea, in English, in the words of researchers: "field" is "bio" (health, biology, the brain, food) or "other" (everything else), "words" — 2–4 words that would all stand in the title or abstract of the very study.
 "today", "belief", "idea", "how", "home", "doubt" and "law" are in Bulgarian.
-Return only JSON: {"today": ["…"], "law": "…", "ideas": [{"belief": "…", "idea": "…", "how": "…", "home": "…", "doubt": "…", "strength": 9, "searches": [{"field": "bio", "words": "…"}]}], "dropped": [{"idea": "…", "why": "…"}]}
+Return only JSON: {"today": ["…"], "law": "…", "ideas": [{"belief": "…", "idea": "…", "how": "…", "home": "…", "doubt": "…", "strength": 9, "pillar": true, "searches": [{"field": "bio", "words": "…"}]}], "dropped": [{"idea": "…", "why": "…"}]}
 
 ## 1. Източници
 
