@@ -1,6 +1,6 @@
 // THE CHANNEL'S INTRO (the owner, 30.12.2026: "now it is super, use it for the other films too"). A film that opens with a
 // teaser (teaser.mjs) gets it after the teaser's last word; any other film and every Short stay as they are.
-// The picture stops on the very frame on which the word ends, the word rings out in a hall and for a second and a half
+// The picture stops on the very frame on which the word ends and for a second and a half
 // nothing happens (the viewer takes the word in); then the camera draws back and that picture turns out to be one chamber of the
 // channel's spiral; the dive, the hit, the name; the story's first picture opens out of the emblem's heart.
 //
@@ -45,6 +45,34 @@ export function lastWord(pcm, rate, back) {
     const a = (k + 1 + still) * 0.01;
     while (k > 0 && !loud(k)) k--;
     return b - a >= 0.12 && b - a <= 1.3 ? { a, b, from: (k + 1) * 0.01 } : null;
+}
+
+// The last word of a teaser is stressed by what stands before it: a real pause. Read in one go it came 0.3 s after the word before.
+// The silence there grows to WAIT, the picture before it lasts longer, all after it moves by the same whole frames.
+// → { pcm, add, back } (the plan is changed), or null: it waits enough, or cannot be told apart
+const WAIT = 0.7;
+export function waitWord(plan, pcm, rate) {
+    const S = plan.sentences || [], shots = plan.shots || [], i = S.findIndex((x) => x.pause), j = shots.findIndex((s, k) => s.tease && !shots[k + 1]?.tease);
+    if (plan.format === 'short' || i < 0 || j < 1 || !S[i + 1]) return null;
+    const w = lastWord(pcm, rate, S[i + 1].start), cut = shots[j].start;
+    if (!w || cut < w.from - 0.05 || cut > w.a + 0.1) return null;
+    const n = Math.round((WAIT - (w.a - w.from)) * FPS), add = n / FPS;
+    if (n < 2) return null;
+    shots[j - 1].frames += n; shots[j - 1].end = r2(shots[j - 1].end + add);
+    for (const s of shots.slice(j)) {
+        s.start = r2(s.start + add); s.end = r2(s.end + add);
+        if (s.proof?.at != null) s.proof.at = r2(s.proof.at + add);
+        for (const a of s.assets || []) if (a.diagram?.t0 != null) a.diagram.t0 = r2(a.diagram.t0 + add);
+    }
+    S.forEach((x, k) => { if (k > i) x.start = r2(x.start + add); if (k >= i) x.end = r2(x.end + add); });
+    const P = plan.package || {};
+    for (const c of P.chapters || []) if (c.t > cut) c.t = r2(c.t + add);
+    for (const s of P.shorts || []) if (s.start > cut) { s.start = r2(s.start + add); s.end = r2(s.end + add); }
+    if (plan.ident) { plan.ident.at = r2(plan.ident.at + add); plan.ident.end = r2(plan.ident.end + add); }
+    plan.total += add;
+    const at = Math.round(((w.from + w.a) / 2) * rate), len = Math.round(add * rate), out = new Int16Array(pcm.length + len);
+    out.set(pcm.subarray(0, at)); out.set(pcm.subarray(at), at + len);
+    return { pcm: out, add, back: S[i + 1].start - add };
 }
 
 // the plan and its voice with the intro in them → { plan, pcm, add } (the plan is changed), or null: no teaser here
@@ -106,8 +134,9 @@ export function introduce(dir, { log = console.log } = {}) {
     // (the voice as this pipeline writes it: 16-bit mono, a 44-byte header; anything else is left alone)
     if (plan.ident || wav.toString('latin1', 36, 40) !== 'data' || wav.readUInt16LE(22) !== 1 || wav.readUInt16LE(34) !== 16) return null;
     const rate = wav.readUInt32LE(24), body = wav.subarray(44);
-    const r = openHole(plan, new Int16Array(body.buffer.slice(body.byteOffset, body.byteOffset + (body.byteLength & ~1))), rate);
+    const pcm = new Int16Array(body.buffer.slice(body.byteOffset, body.byteOffset + (body.byteLength & ~1))), w = waitWord(plan, pcm, rate), r = openHole(plan, w?.pcm || pcm, rate);
     if (!r) return null;
+    if (w) { r.add += w.add; r.back = w.back; }
     const head = Buffer.from(wav.subarray(0, 44)); head.writeUInt32LE(36 + r.pcm.byteLength, 4); head.writeUInt32LE(r.pcm.byteLength, 40);
     writeFileSync(f('voice.wav'), Buffer.concat([head, Buffer.from(r.pcm.buffer)]));
     if (existsSync(f('captions.srt'))) writeFileSync(f('captions.srt'), moveSrt(readFileSync(f('captions.srt'), 'utf8'), { ...r, at: plan.ident.at }));
@@ -212,34 +241,12 @@ const pcmOf = (args, rate, ch) => {
     return new Int16Array(r.stdout.buffer.slice(r.stdout.byteOffset, r.stdout.byteOffset + (r.stdout.byteLength & ~1)));
 };
 const MUSIC = 10 ** (-5 / 20);       // the ident's own cue against a film at -14 LUFS
-const HALL = JSON.parse(readFileSync(join(HOME, 'hall.json'), 'utf8'));
-// the film's mix (a WAV, changed in place): it goes out on the teaser's last word, which rings out with its blow; then the
-// ident's cue; the film's sound is back with the story. voice: the bare voice of this mix (a dub's word ends in its own time)
-export function identSound(mix, voice, ident) {
-    const R = 48000, L = 24000, r = Math.round;
-    const m = pcmOf(['-i', mix], R, 2), v = pcmOf(['-ss', '0', '-t', ident.end.toFixed(3), '-i', voice], L, 1);
-    const stop = Math.min(ident.at + 1.2, Math.max(ident.at - 1, wordEnd(v, L, ident.end) ?? ident.at));
-    // (the whole word and its hit from their first moment, when the word stands alone)
-    const w = lastWord(v, L, ident.end), a = w && w.b === stop ? Math.max(stop - 0.7, w.a - 0.02) : stop - 0.34, n = r((stop + 0.09 - a) * L), dry = Float32Array.from({ length: n }, (_, i) => (v[r(a * L) + i] || 0) / 32768);
-    const g = Math.min(4, HALL.word / (Math.sqrt(dry.reduce((s, x) => s + x * x, 0) / n) + 1e-6));
-    const blow = Float32Array.from({ length: n }, (_, i) => { const k = 2 * (r(a * L) + i) * 2; return ((m[k] || 0) + (m[k + 1] || 0)) / 65536; });
-    const tail = [];
-    for (const [src, file, gain] of [[dry, 'hall-word.flac', g * HALL.wordGain], [blow, 'hall-blow.flac', HALL.blowGain]]) {
-        const h = pcmOf(['-i', join(HOME, file)], L, 2), len = h.length / 2;
-        for (const c of [0, 1]) {
-            const y = (tail[c] ||= new Float32Array(len + n));
-            for (let i = 0; i < n; i++) { const x = (src[i] * gain) / 32768; if (Math.abs(x) > 1e-9) for (let k = 0; k < len; k++) y[i + k] += x * h[2 * k + c]; }
-        }
-    }
-    const cue = pcmOf(['-i', join(HOME, 'ident.flac')], R, 2), i0 = r(a * R), iA = r(ident.at * R), iZ = r(ident.end * R), out = r((stop + 0.02) * R), fade = 0.36 * R, inn = 0.05 * R;
-    for (let i = i0; i < iZ + inn && 2 * i + 1 < m.length; i++) {
-        const keep = i >= iZ ? (i - iZ) / inn : i < out ? 1 : Math.cos((Math.PI / 2) * Math.min(1, (i - out) / fade));
-        const q = (i - i0) / 2, k = Math.floor(q), f = q - k;
-        for (const c of [0, 1]) {
-            const y = tail[c], t = k + 1 < y.length ? y[k] * (1 - f) + y[k + 1] * f : 0, z = i >= iA ? (cue[2 * (i - iA) + c] || 0) * MUSIC : 0;
-            m[2 * i + c] = Math.max(-32440, Math.min(32440, r(m[2 * i + c] * keep + t * 32768 + z)));
-        }
-    }
+// the ident's cue, put into the film's mix (a WAV, changed in place). The teaser's last word before it stands as it was said, without an
+// echo or a hit (the owner, 31.12.2026: they sounded like a fault), and the room's quiet hum goes on under it: pure zeros sound like a fault too
+export function identSound(mix, ident) {
+    const R = 48000, r = Math.round, m = pcmOf(['-i', mix], R, 2);
+    const cue = pcmOf(['-i', join(HOME, 'ident.flac')], R, 2), iA = r(ident.at * R), iZ = r(ident.end * R);
+    for (let k = 2 * iA; k < 2 * iZ && k < m.length; k++) m[k] = Math.max(-32440, Math.min(32440, r(m[k] + (cue[k - 2 * iA] || 0) * MUSIC)));
     const b = Buffer.from(m.buffer), h = Buffer.alloc(44);
     h.write('RIFF', 0); h.writeUInt32LE(36 + b.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(2, 22);
     h.writeUInt32LE(R, 24); h.writeUInt32LE(R * 4, 28); h.writeUInt16LE(4, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(b.length, 40);

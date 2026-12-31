@@ -59,14 +59,14 @@ test('every teaser sentence is a scene of its own; the script may say what to lo
     assert.deepEqual([out[2].queries, out[2].visual, out[1].hold, out[4].tease], [['monkey', 'q'], 'a monkey', null, undefined]);
 });
 
-test('its sounds: a boom on every strike, a rise into the silence; the opening check waits for its last line', () => {
+test('its sounds: a boom on every strike; the opening check waits for its last line', () => {
     const s = S(), shots = film();
     cutTeaser(shots, s, 3, { pauses, cands: (i) => ['a', 'b', 'c', 'd'].map((k) => clip(`${k}${i}`)) });
     placeBeats(shots, s);
     for (const x of shots) { x.frames = Math.round((x.end - x.start) * 25); if (x.beat) x.beat.at = x.beat.stop - x.start; }
     const ev = soundEvents({ title: 'x', total: 300, shots, package: { chapters: [] } }, [], 300);
     assert.deepEqual(ev.booms, [4.62, 7.72, 9.9]);
-    assert.ok(ev.rise > 10 && ev.swishes.length >= 4 && ev.beds[0].tease);
+    assert.ok(ev.swishes.length >= 4 && ev.beds[0].tease);
     assert.deepEqual(soundEvents({ title: 'x', total: 300, shots: film(), package: { chapters: [] } }, [], 300).booms, []);
     const late = S().map((x, i) => ({ ...x, start: x.start * 1.8 }));
     assert.deepEqual(openingFaults({ sentences: late, title: 'Your Detox' }), []);

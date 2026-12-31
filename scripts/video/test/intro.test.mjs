@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { chamber, openHole, wordEnd, lastWord, moveSrt, withoutIntro, introduce, identSound, FRAMES } from '../intro.mjs';
+import { chamber, openHole, wordEnd, lastWord, waitWord, moveSrt, withoutIntro, introduce, identSound, FRAMES } from '../intro.mjs';
 import { checkPlan } from '../check-plan.mjs';
 import { soundEvents, wordLift } from '../sound.mjs';
 
@@ -77,26 +77,31 @@ test('the sound: the teaser\'s music ends on its word, the story begins calm aft
     assert.ok(Math.abs(ev.beds[0].to - id.at) < 0.5 && ev.beds[1].from >= id.end + 10, JSON.stringify(ev.beds.map((b) => [b.from, b.to])));
     spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', f('voice.wav'), '-ac', '2', '-ar', '48000', f('mix.wav')]);
     const read = () => { const b = readFileSync(f('mix.wav')), at = b.indexOf('data') + 8; return new Int16Array(b.buffer.slice(b.byteOffset + at, b.byteOffset + b.length - ((b.length - at) % 2))); };
-    const a = read(); identSound(f('mix.wav'), f('voice.wav'), id); const b = read();
+    const a = read(); identSound(f('mix.wav'), id); const b = read();
     const rms = (x, s, e) => { let q = 0; const i = Math.round(s * 96000), j = Math.round(e * 96000); for (let k = i; k < j; k++) q += x[k] * x[k]; return Math.sqrt(q / (j - i)); };
     assert.equal(b.length, a.length);
     assert.deepEqual(b.subarray(0, 9 * 96000), a.subarray(0, 9 * 96000));
     assert.deepEqual(b.subarray(Math.ceil((id.end + 0.1) * 96000), 40 * 96000), a.subarray(Math.ceil((id.end + 0.1) * 96000), 40 * 96000));
-    assert.ok(rms(b, id.at + 6.7, id.at + 7.2) > 4000, 'the hit'); assert.ok(rms(b, id.at + 0.1, id.at + 0.4) > 30 && rms(b, id.at + 1, id.at + 1.2) < rms(b, id.at + 0.1, id.at + 0.4), 'the word rings out');
+    assert.ok(rms(b, id.at + 6.7, id.at + 7.2) > 4000, 'the hit'); assert.ok(rms(b, id.at + 0.02, id.at + 0.3) < 60, 'no echo of the word');
 });
 
-test('the last word falls into silence: music, rise and booms lead to it and are gone before it; one hit under it; a word said low is lifted', () => {
-    const plan = film(), said = [[0.1, 3], [4.1, 7], [8.1, 9.3], [9.6, 10.03], [12.5, 29]], pcm = voice(said, 60);
-    for (let i = Math.round(9.6 * RATE); i < 10.03 * RATE; i++) pcm[i] = Math.round(pcm[i] / 2);          // the reader drops the voice
+test('the last word is the voice alone: a real pause before it, the music goes out in that pause, no hit; said low, it is lifted', () => {
+    const plan = film(), said = [[0.1, 3], [4.1, 7], [8.1, 8.9], [9.2, 9.63], [12.5, 29]], pcm = voice(said, 60);
+    for (let i = Math.round(9.2 * RATE); i < 9.63 * RATE; i++) pcm[i] = Math.round(pcm[i] / 1.6);        // the reader drops the voice
     plan.shots[0].strike = 0;
-    const r = openHole(plan, pcm, RATE), w = lastWord(r.pcm, RATE, plan.ident.end);
-    assert.ok(Math.abs(w.a - 9.6) < 0.03 && Math.abs(w.b - 10.03) < 0.03 && Math.abs(w.from - 9.3) < 0.03, JSON.stringify(w));
-    const ev = soundEvents({ ...plan, total: 300 }, [], 300, w);
-    assert.ok(ev.beds[0].to > w.from && ev.beds[0].to < w.a - 0.1 && ev.rise === ev.beds[0].to && ev.beds[1].from >= plan.ident.end);
-    assert.deepEqual([ev.booms, ev.blow], [[0], Math.round(w.a * 100) / 100]);
-    assert.ok(Math.abs(wordLift(r.pcm, RATE, w) - 7) < 0.3);
-    // a word that does not stand alone: as it was, the sound ends just after it
-    const flow = film(), q = openHole(flow, voice(words, 60), RATE);
-    assert.equal(lastWord(q.pcm, RATE, flow.ident.end), null);
+    const q = waitWord(plan, pcm, RATE), n = Math.round(0.4 * FPS), add = n / FPS;
+    assert.ok(Math.abs(q.add - add) < 0.001 && plan.shots[1].frames === 5 * FPS + n && Math.abs(plan.shots[2].start - 9 - add) < 0.001 && Math.abs(plan.sentences[3].start - 12.4 - add) < 0.001);
+    assert.equal(waitWord(plan, q.pcm, RATE), null);
+    const r = openHole(plan, q.pcm, RATE), w = lastWord(r.pcm, RATE, plan.ident.end);
+    assert.ok(Math.abs(w.a - 9.2 - add) < 0.03 && Math.abs(w.a - w.from - 0.7) < 0.05, JSON.stringify(w));
+    const ev = soundEvents({ ...plan, total: 300 }, [], 300, w), lead = ev.beds[0];
+    assert.ok(lead.to > w.a && lead.to < w.a + 0.2 && lead.out > 0.8 && lead.to - lead.out < w.from && ev.beds[1].from >= plan.ident.end);
+    assert.deepEqual(ev.booms, [0]);
+    assert.ok(Math.abs(wordLift(r.pcm, RATE, w) - 4.1) < 0.3);
+    // a word that does not stand alone is left as it is
+    const flow = film(), v = voice(words, 60);
+    assert.equal(waitWord(flow, v, RATE), null);
+    const o = openHole(flow, v, RATE);
+    assert.equal(lastWord(o.pcm, RATE, flow.ident.end), null);
     assert.ok(soundEvents({ ...flow, total: 300 }, [], 300).beds[0].to > flow.ident.at);
 });

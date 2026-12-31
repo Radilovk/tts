@@ -22,7 +22,7 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { pausesOf } from './fit.mjs';
+import { hushes } from './teaser.mjs';
 import { moveSrt } from './intro.mjs';
 import { settled } from './diagrams.mjs';
 
@@ -40,10 +40,35 @@ function holdDiagram(d, T, add) {
     move(rest); Object.assign(d, rest, { t0, d: r2(len + add) });
 }
 
+// The real quiet in the voice's own silence [a, b]: from where the last word has died away to where the narrator breathes in. A pause
+// is opened, or shortened, only there, so the breath stays whole and leads into the next word. (Counted as silence, a breath was
+// cut in two by the pause: half a gasp, two seconds of nothing, the other half.) → [from, to] seconds; from = to: only a dip
+const HUSH = -64;
+export function hush(pcm, rate, [a, b]) {
+    const F = Math.round(rate * 0.01), at = Math.round(a * rate), n = Math.max(1, Math.floor(((b - a) * rate) / F)), db = [];
+    for (let k = 0; k < n; k++) { let e = 0; for (let i = at + k * F; i < at + (k + 1) * F; i++) e += (pcm[i] || 0) ** 2; db.push(10 * Math.log10(e / F / 32768 ** 2 + 1e-12)); }
+    // (over 50 ms: a tick is not a breath)
+    const lv = db.map((_, k) => { const w = db.slice(Math.max(0, k - 2), k + 3).sort((x, y) => x - y); return w[w.length >> 1]; });
+    // the longest quiet: before a breath it is long, after it a moment, and inside a word ("cost": before its t) shorter still
+    let best = null;
+    for (let k = 0; k < n; k++) {
+        if (lv[k] >= HUSH) continue;
+        let z = k;
+        while (z < n && lv[z] < HUSH) z++;
+        if (!best || z - k > best[1] - best[0]) best = [k, z];
+        k = z;
+    }
+    if (best && best[1] - best[0] >= 5) return best.map((k) => a + k * 0.01);
+    // no real quiet: the dip before the sound rises again
+    let low = 0;
+    for (let k = 1; k < n; k++) { if (lv[k] < lv[low]) low = k; else if (lv[k] > lv[low] + 8) break; }
+    return [a + (low + 0.5) * 0.01, a + (low + 0.5) * 0.01];
+}
+
 // the plan and its voice with the holes opened → { plan, pcm, holes, skipped } (the plan is changed)
 // marks: { sentence index: 'idea' | 'scene' }; without them the plan's own (sentences[i].breath)
 export function open(plan, pcm, rate, { marks = null, para = PARA } = {}) {
-    const S = plan.sentences || [], shots = plan.shots || [], gaps = pausesOf(pcm, rate, 0.1), P = plan.package || {};
+    const S = plan.sentences || [], shots = plan.shots || [], gaps = hushes(pcm, rate), P = plan.package || {};
     const holes = [], skipped = [];
     const tease = shots.some((s) => s.tease) ? S.findIndex((x) => x.pause) : -1;        // (a teaser has its own beat)
     for (let i = S.length - 2; i >= 0; i--) {
@@ -59,7 +84,7 @@ export function open(plan, pcm, rate, { marks = null, para = PARA } = {}) {
         // (a drawing first comes to rest, then the thought does)
         const late = j > 0 && drawn(prev) ? Math.max(0, prev.assets[0].diagram.t0 + settled(prev.assets[0].diagram) - g[0]) : 0;
         const want = kind === 'inside' ? Math.min(have, INSIDE) : kind === 'para' ? para : AIR[kind] + Math.min(1.5, late);
-        const n = Math.round((want - have) * FPS);
+        const rest = hush(pcm, rate, g), n = want < have ? -Math.min(Math.round((have - want) * FPS), Math.floor(Math.max(0, rest[1] - rest[0] - 0.08) * FPS)) : Math.round((want - have) * FPS);
         if (kind === 'inside' ? n > -3 : n < 3) { if (AIR[kind]) S[i].air = r2(have); continue; }
         const add = n / FPS, late0 = (t) => t >= back - 0.05, a = g[0], b = g[1] + add;      // the voice is silent from a to b
         // --- everything after moves
@@ -73,7 +98,7 @@ export function open(plan, pcm, rate, { marks = null, para = PARA } = {}) {
         for (const c of P.chapters || []) if (late0(c.t)) c.t = r2(c.t + add);
         for (const s of P.shorts || []) { if (late0(s.start)) s.start = r2(s.start + add); if (s.end > back + 0.05) s.end = r2(s.end + add); }
         plan.total += add;
-        const at = Math.round((g[0] + Math.min(0.25, have / 2)) * rate), len = Math.round(add * rate), out = new Int16Array(pcm.length + len);
+        const at = Math.round((n < 0 ? rest[0] + 0.04 : Math.min(rest[0] + 0.1, (rest[0] + rest[1]) / 2)) * rate), len = Math.round(add * rate), out = new Int16Array(pcm.length + len);
         // (less silence inside a thought: taken out of the silence itself)
         out.set(pcm.subarray(0, at)); out.set(pcm.subarray(at + Math.max(0, -len)), at + Math.max(0, len)); pcm = out;
         // --- the picture

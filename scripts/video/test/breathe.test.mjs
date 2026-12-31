@@ -1,7 +1,7 @@
 // Room to think (breathe.mjs): the silence by the weight of the break, over a picture that plays on
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { open, restless, IDEA, SCENE, PARA, INSIDE, FPS } from '../breathe.mjs';
+import { open, hush, restless, IDEA, SCENE, PARA, INSIDE, FPS } from '../breathe.mjs';
 import { parsePauses } from '../edit.mjs';
 import { pausesOf } from '../fit.mjs';
 import { musicCues, soundEvents } from '../sound.mjs';
@@ -91,4 +91,22 @@ test('the music speaks where the voice leaves the picture alone; a long stretch 
     for (const [a, b] of [[100, 103], [200, 206]]) assert.ok(cues.some((c) => c.from <= a && c.to >= b + 3), JSON.stringify(cues));
     cues.forEach((c, i) => assert.ok(!i || c.from >= cues[i - 1].to - 1e-6));
     assert.deepEqual(restless({ total: 300, sentences: [{ start: 0, air: 3 }, { start: 100 }, { start: 200 }] }), [[100, 300]]);
+});
+
+test('a pause goes before the breath, never into it: a whole breath leads into the next word', () => {
+    // a word, quiet, half a second of breath (hiss, as loud as a narrator's), a moment, the next word
+    const pcm = voice([[0.1, 9.3], [10.45, 19.6], [20.05, 29.7], [30.05, 39.7], [40.05, 49]], 50);
+    let r = 7; const hiss = () => { r = (r * 16807) % 2147483647; return r / 2147483647 - 0.5; };
+    let was = 0; for (let i = Math.round(9.9 * RATE); i < 10.38 * RATE; i++) { const x = hiss(); pcm[i] = Math.round(500 * (x - was)); was = x; }
+    const breath = pcm.slice(Math.round(9.9 * RATE), Math.round(10.38 * RATE)), [a, b] = hush(pcm, RATE, [9.3, 10.45]);
+    assert.ok(Math.abs(a - 9.3) < 0.04 && Math.abs(b - 9.9) < 0.04, `${a} ${b}`);
+    const plan = film(); plan.sentences[1].start = 10.45; plan.sentences[0].end = 10.45; plan.sentences[1].para = false;
+    const o = open(plan, pcm, RATE, { marks: { 0: 'idea' } }), end = Math.round((plan.sentences[1].start - 0.07) * RATE);
+    assert.deepEqual(o.pcm.slice(end - breath.length, end), breath);
+    const quiet = o.pcm.slice(Math.round(9.35 * RATE), end - breath.length);
+    assert.ok(quiet.every((x) => x === 0) && quiet.length / RATE > 1.8, `${quiet.length / RATE}`);
+    // shortening takes only quiet, too
+    const close = film(); close.sentences[1].start = 10.45; close.sentences[1].para = false;
+    const c = open(close, pcm, RATE), e = Math.round((close.sentences[1].start - 0.07) * RATE);
+    assert.deepEqual(c.pcm.slice(e - breath.length, e), breath);
 });

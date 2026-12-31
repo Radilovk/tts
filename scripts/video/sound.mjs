@@ -16,8 +16,8 @@
 //  · a pause for thought, accent (the picture freezes and darkens on the last word): a deep impact on
 //    that word;
 //  · a pause for thought, reflection (the picture comes to rest and fades): a low swell under it;
-//  · a teaser (teaser.mjs): a boom under each striking word, a breath at each cut; before its last word all of it
-//    is cut dead, and that word falls into the silence, as loud as the others, with one hit under it;
+//  · a teaser (teaser.mjs): a boom under each striking word, a breath at each cut; before the channel's intro its last word
+//    is the voice alone: the music goes out in the pause before it and no sound marks it;
 //  · an idea that is closed, a big turn (breathe.mjs): the music comes in as the voice falls silent, is the one that
 //    speaks for those seconds, and goes on softly under the first lines of the new thought;
 //  · a chapter change: a whoosh into the new chapter;
@@ -44,7 +44,6 @@ const LIFT = 6;                  // dB it rises in a real pause of the voice
 const AIR = 11;                  // … and where it is alone with the picture (breathe.mjs)
 export const BARE = 45;          // seconds of the voice alone before the music is due back (about a minute at most, to end on a turn)
 export const TEASE = 30;         // a pause this early ends a teaser
-const BLOW = -9;                 // the hit under a teaser's last word: under it, never over it
 const TEASER_TRACK = 'Stay the Course';    // the owner's choice by ear (30.12.2026): the channel's own opening
 const CALM = 12;                 // seconds the story begins without music after it
 const ORDER = ['mystery', 'tension', 'tension', 'mystery', 'somber', 'resolve'];
@@ -62,18 +61,18 @@ export function moods(chapters) {
 // what the sound marks, in seconds of the film: { beds: [{ from, to, mood, track }], impacts, swells, whooshes }
 // word: the teaser's last word in this voice (intro.mjs lastWord), when it stands alone after a silence
 export function soundEvents(plan, pauses = [], total = plan.total, word = null) {
-    const fps = 25;
+    const fps = 25, r2 = (t) => Math.round(t * 100) / 100;
     const shots = (plan.shots || []).map((s) => ({ ...s, beat: s.beat ? { ...s.beat } : undefined }));
     if (pauses.length) fitToVoice(shots, pauses, fps);
     let chapters = (plan.package?.chapters || []).filter((c) => c.t >= 0 && c.t < total - 5);
     // (a Short: one bed, tense — it must grip from the first second)
     if (!chapters.length || chapters[0].t > 0.5) chapters = [{ t: 0, mood: plan.format === 'short' ? 'tension' : chapters[0]?.mood }, ...chapters];
     const early = plan.format === 'short' || total < 240 ? null : shots.find((s) => s.beat?.at > 0 && s.start + s.beat.at <= TEASE);
-    // (the channel's intro, intro.mjs: the story's calm begins after it. The teaser's sound leads TO its last word and is gone in the
-    // silence before it: the word falls into nothing, with one hit under it. When it ran on past the word, the rise pointed at nothing.)
+    // (the channel's intro, intro.mjs: the story's calm begins after it. The teaser's music goes out softly in the
+    // pause before its last word, and that word is the voice alone: its own stress marks it, no sound does.)
     const ident = plan.format !== 'short' && plan.ident;
     const alone = ident && word ? word : null;
-    const tease = alone ? Math.round((alone.from + 0.06) * 100) / 100 : ident ? Math.round((ident.at + 0.42) * 100) / 100 : early ? Math.round((early.start + early.beat.at) * 100) / 100 : 0, calm = (ident ? ident.end : tease) + CALM;
+    const tease = alone ? Math.round((alone.a + 0.1) * 100) / 100 : ident ? Math.round((ident.at + 0.42) * 100) / 100 : early ? Math.round((early.start + early.beat.at) * 100) / 100 : 0, calm = (ident ? ident.end : tease) + CALM;
     if (tease) chapters = chapters.filter((c) => !c.t || c.t > calm + 20);
     const m = moods(chapters);
     // a film opens on an everyday scene and a question: mystery, not tension (a Short keeps its grip)
@@ -81,7 +80,7 @@ export function soundEvents(plan, pauses = [], total = plan.total, word = null) 
     // no track twice in one film: the next unused one of the mood, else of the nearest mood
     const usedT = new Set(), film = plan.title || '';
     const NEAR = { mystery: ['somber', 'tension', 'resolve'], tension: ['mystery', 'somber', 'resolve'], somber: ['mystery', 'tension', 'resolve'], resolve: ['mystery', 'somber', 'tension'] };
-    const lead = tease >= 8 ? { from: 0, to: tease, mood: 'tension', track: MUSIC.moods.tension.find((t) => t.title === TEASER_TRACK) || shelf('tension', film)[0], tease: true } : null;
+    const lead = tease >= 8 ? { from: 0, to: tease, mood: 'tension', track: MUSIC.moods.tension.find((t) => t.title === TEASER_TRACK) || shelf('tension', film)[0], tease: true, ...(alone ? { out: r2(tease - alone.from + 0.2) } : ident ? { out: 0.8 } : {}) } : null;
     if (lead) usedT.add(lead.track.title);
     const beds = chapters.map((c, i) => {
         const list = shelf(m[i], film);
@@ -102,13 +101,13 @@ export function soundEvents(plan, pauses = [], total = plan.total, word = null) 
     const keep = (list) => list.filter((t) => { if (kept.some((k) => Math.abs(k - t) < GAP)) return false; kept.push(t); return true; });
     const imp = keep(impacts), sw = keep(swells);
     whooshes = keep(whooshes);
-    // the teaser (teaser.mjs): a boom under every striking word, a breath at every cut, a rise into the silence
-    const cut = tease ? shots.filter((s) => s.tease) : [], r2 = (t) => Math.round(t * 100) / 100;
-    const booms = cut.filter((s) => s.strike != null).map((s) => r2(s.start + s.strike)).filter((t) => !alone || Math.abs(t - alone.a) > 1);
+    // the teaser (teaser.mjs): a boom under every striking word, a breath at every cut
+    const cut = tease ? shots.filter((s) => s.tease) : [];
+    const booms = cut.filter((s) => s.strike != null).map((s) => r2(s.start + s.strike)).filter((t, i, l) => !(ident && i === l.length - 1));
     const swishes = cut.filter((s) => s.start > 0.3 && s.strike !== 0).map((s) => r2(s.start));
     // where the voice leaves the picture alone (breathe.mjs)
     const S = plan.sentences || [], airs = plan.format === 'short' ? [] : S.flatMap((x, i) => (x.air >= 1.5 && S[i + 1] ? [[r2(S[i + 1].start - x.air), r2(S[i + 1].start)]] : []));
-    return { beds, impacts: imp, swells: sw, whooshes, booms, swishes, airs, rise: cut.length && tease > 4 ? tease : 0, blow: alone && cut.length ? r2(alone.a) : 0 };
+    return { beds, impacts: imp, swells: sw, whooshes, booms, swishes, airs };
 }
 
 // where the music plays: [{ from, to, off, track, mood }] in seconds, never over each other (off = where in the
@@ -124,7 +123,7 @@ export function musicCues(ev, gaps = [], total = ev.beds.at(-1).to, { play = 0.6
     const cues = [];
     let out = 0;                     // where the last cue ended
     ev.beds.forEach((b, i) => {
-        if (b.tease) { cues.push({ from: 0, to: b.to, off: 0, track: b.track, mood: b.mood, tease: true }); out = b.to; return; }
+        if (b.tease) { cues.push({ from: 0, to: b.to, off: 0, track: b.track, mood: b.mood, tease: true, ...(b.out ? { out: b.out } : {}) }); out = b.to; return; }
         const last = i === ev.beds.length - 1, len = b.to - b.from, mine = shut.filter(([, e]) => e > b.from && e < b.to);
         const put = (from, to) => {
             const w = mine.find(([a, e]) => e > from && a < to);
@@ -187,11 +186,7 @@ const SFX = {
     swell: `aevalsrc='(0.35*sin(2*PI*43.6*t)+0.22*sin(2*PI*65.4*t)+0.12*sin(2*PI*87.3*t))*sin(PI*t/3.2)^2':s=${RATE}:d=3.2,lowpass=f=900`,
     // air passing: shaped pink noise
     boom: `aevalsrc='0.9*sin(2*PI*(62-26*t)*t)*exp(-3.2*t)+0.35*(random(0)*2-1)*exp(-26*t)':s=${RATE}:d=1.4,lowpass=f=2600`,
-    // the hit under a teaser's last word: a drum heard on a phone too (its knock and overtones, not only the sub), short, so the word
-    // stands over it; the hall is given to it by the intro
-    blow: `aevalsrc='0.62*tanh(2.4*sin(2*PI*(40*t+4.9*(1-exp(-t/0.07))))*exp(-t/0.26))+0.30*sin(2*PI*(148*t+2.2*(1-exp(-t/0.03))))*exp(-t/0.055)+0.22*(random(0)*2-1)*exp(-t/0.018)':s=${RATE}:d=1.6,lowpass=f=1100`,
     swish: `anoisesrc=c=pink:r=${RATE}:d=0.35:a=0.5,highpass=f=700,volume='sin(PI*t/0.35)^2':eval=frame`,
-    rise: `anoisesrc=c=pink:r=${RATE}:d=2.2:a=0.6,highpass=f=500,volume='pow(t/2.2,3)':eval=frame`,
     whoosh: `anoisesrc=c=pink:r=${RATE}:d=1.1:a=0.5,highpass=f=300,lowpass=f=5000,volume='sin(PI*pow(t/1.1,1.6))^2':eval=frame`,
 };
 
@@ -200,11 +195,11 @@ const TONE = `aresample=${RATE},aformat=channel_layouts=stereo,acompressor=thres
 const ffmpeg = (args) => new Promise((done) => { const p = spawn('ffmpeg', args); let err = ''; p.stderr.on('data', (d) => { err += d; }); p.on('close', (code) => done({ code, err })); });
 
 // how much louder a teaser's last word must be, dB: a reader drops the voice at the end of a sentence, and there the word was
-// lost under its own hit. As loud as the teaser's other words, and a little more
+// lost. As loud as the teaser's other words
 export function wordLift(pcm, rate, { a, b, from }) {
     const F = Math.round(rate * 0.05), level = (x, y) => { const o = []; for (let i = Math.round(x * rate); i + F <= y * rate; i += F) { let e = 0; for (let k = i; k < i + F; k++) e += pcm[k] * pcm[k]; o.push(20 * Math.log10(Math.sqrt(e / F) / 32768 + 1e-9)); } o.sort((p, q) => q - p); return o.length ? o[Math.floor(o.length * 0.2)] : null; };
     const mine = level(a, b), rest = level(0, from);
-    return mine == null || rest == null ? 0 : Math.round(Math.min(9, Math.max(0, rest + 1 - mine)) * 10) / 10;
+    return mine == null || rest == null ? 0 : Math.round(Math.min(6, Math.max(0, rest - mine)) * 10) / 10;
 }
 
 // where a teaser's music starts in its track: the `len` seconds that are strongest and still growing (a track's own
@@ -225,7 +220,7 @@ export async function mixSound(dir, plan, voiceIn, out, { log = console.log, cac
     const pcm = new Int16Array(r.stdout.buffer, r.stdout.byteOffset, r.stdout.byteLength >> 1);
     const total = pcm.length / 16000, gaps = pausesOf(pcm, 16000);
     const word = plan.format !== 'short' && plan.ident ? lastWord(pcm, 16000, plan.ident.end) : null;
-    const ev = soundEvents(plan, gaps, total, word), up = ev.blow ? wordLift(pcm, 16000, word) : 0;
+    const ident = plan.format !== 'short' && plan.ident ? plan.ident : null, ev = soundEvents(plan, gaps, total, word), up = word && ev.beds[0].tease ? wordLift(pcm, 16000, word) : 0;
     const files = new Map();
     for (const b of ev.beds) if (!files.has(b.track.title)) files.set(b.track.title, await track(b.track, cache, log));
     // a track that did not download: one that did, rather than a chapter without music
@@ -242,7 +237,7 @@ export async function mixSound(dir, plan, voiceIn, out, { log = console.log, cac
     }));
     const inputs = ['-i', voiceIn], parts = [];
     cues.forEach((c, k) => {
-        const len = c.to - c.from, fin = c.tease ? 0.15 : c.from < 1 ? 1.2 : ev.airs?.some(([a]) => Math.abs(c.from - a) < 0.6) ? 1 : 2.5, fout = c.tease ? 0.12 : c.to >= total - 0.1 ? 2.5 : 4;
+        const len = c.to - c.from, fin = c.tease ? 0.15 : c.from < 1 ? 1.2 : ev.airs?.some(([a]) => Math.abs(c.from - a) < 0.6) ? 1 : 2.5, fout = c.tease ? c.out || 0.12 : c.to >= total - 0.1 ? 2.5 : 4;
         inputs.push(...src(c));
         parts.push(`[${k + 1}:a]${TONE},asetpts=N/SR/TB,volume=${(VOICE - UNDER + (c.tease ? NEAR_BY : 0) - c.i).toFixed(1)}dB,afade=t=in:d=${fin}:curve=qsin,afade=t=out:st=${(len - fout).toFixed(3)}:d=${fout}:curve=qsin,adelay=${Math.round(c.from * 1000)}:all=1[c${k}]`);
     });
@@ -259,19 +254,17 @@ export async function mixSound(dir, plan, voiceIn, out, { log = console.log, cac
     for (const t of ev.impacts) add(SFX.impact, t - 0.03, -6);
     for (const t of ev.swells) add(SFX.swell, t, -9);
     for (const t of ev.whooshes) add(SFX.whoosh, t - 0.9, -20);
-    (ev.booms || []).forEach((t, i, l) => add(SFX.boom, t - 0.02, i === l.length - 1 && !ev.blow ? -4 : -7));
-    if (ev.blow) add(SFX.blow, ev.blow + 0.02, BLOW);
+    (ev.booms || []).forEach((t, i, l) => add(SFX.boom, t - 0.02, i === l.length - 1 && !ident ? -4 : -7));
     for (const t of ev.swishes || []) add(SFX.swish, t - 0.17, -19);
-    if (ev.rise) add(SFX.rise, ev.rise - 2.2, ev.blow ? -13 : -9);
     const layers = ['[v]', '[music]', '[room]', ...fx];
     parts.push(`${layers.join('')}amix=inputs=${layers.length}:normalize=0:duration=first,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=${RATE},apad,atrim=0:${total.toFixed(3)}[out]`);
     const enc = /\.wav$/i.test(out) ? ['-c:a', 'pcm_s16le'] : ['-c:a', 'aac', '-b:a', '192k'];
     // (the channel's intro is put into the finished mix, then it is encoded once)
-    const ident = plan.format !== 'short' && plan.ident ? plan.ident : null, raw = ident ? `${out}.ident.wav` : out;
+    const raw = ident ? `${out}.ident.wav` : out;
     const m = await ffmpeg(['-v', 'error', '-y', ...inputs, '-filter_complex', parts.join(';'), '-map', '[out]', '-ar', String(RATE), ...(ident ? ['-c:a', 'pcm_s16le'] : enc), raw]);
     if (m.code) { log(`Звук: смесването не стана (${m.err.slice(-300)})`); return null; }
     if (ident) {
-        (await import('./intro.mjs')).identSound(raw, voiceIn, ident);
+        (await import('./intro.mjs')).identSound(raw, ident);
         const e = await ffmpeg(['-v', 'error', '-y', '-i', raw, ...enc, out]);
         rmSync(raw, { force: true });
         if (e.code) { log(`Звук: ${e.err.slice(-300)}`); return null; }
