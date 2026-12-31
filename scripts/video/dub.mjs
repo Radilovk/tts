@@ -122,12 +122,13 @@ async function translate(lang, sentences, category, from = 'bg', source = null) 
 // picture, within the time the picture stands. What came out too long is asked for once more.
 const CPS = 15.7;                // characters a second inside a sentence, measured on the narrator's Bulgarian tracks
 const INNER = /\S\s*…\s+\S/;
-export const roomOf = (s, strike = null) => {
-    const end = s.end - (s.pause || 0), fit = (t) => Math.max(6, Math.round(t * CPS * 1.06));
+// (where the film falls silent after a thought, s.air of breathe.mjs, the other voice falls silent too; rest: before a new paragraph)
+export const roomOf = (s, strike = null, rest = 0) => {
+    const end = s.end - (s.pause || (s.air ? s.air - 0.25 : rest)), fit = (t) => Math.max(6, Math.round(t * CPS * 1.06));
     return strike == null ? { all: fit(end - s.start - 0.25) } : { all: fit(end - s.start - 0.5), after: fit(Math.max(0.5, end - strike)) };
 };
 async function retell(plan, note = '') {
-    const S = plan.sentences, room = S.map((s, i) => roomOf(s, strikeOf(plan, i)));
+    const S = plan.sentences, room = S.map((s, i) => roomOf(s, strikeOf(plan, i), S[i + 1]?.para ? 0.6 : 0));
     const line = (i) => `${i + 1}. [≤ ${room[i].all}${room[i].after ? `, след „…“ ≤ ${room[i].after}` : ''}] ${S[i].text}`;
     const system = `${RETELL}
 

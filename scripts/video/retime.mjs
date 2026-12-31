@@ -128,6 +128,8 @@ export function anchored(clips, S, total, { rate, tempo }) {
         let c = (off < 0 ? 1.2 : 1) * off * off * 6 + (off > 0.32 ? (off - 0.32) * 4 : 0) + (l / 0.07) ** 2 * (l > 0 ? 0.16 : 0.22);
         // a pause for thought: the picture stops on the last word, so the words end there
         if (S[i].pause) c += Math.max(0, at0(i) + off + len[i] / TEMPOS[f] - DECAY - (S[i].end - S[i].pause)) ** 2 * 6;
+        // a thought closed, and the film silent over its picture (breathe.mjs): the words end where that silence begins
+        else if (S[i].air) c += Math.max(0, at0(i) + off + len[i] / TEMPOS[f] - DECAY - (S[i].end - S[i].air) - 0.3) ** 2 * 6;
         return c;
     };
     let prev = null; const back = [];
@@ -142,7 +144,7 @@ export function anchored(clips, S, total, { rate, tempo }) {
                 const gap = a - (at0(h) + (q - EARLY) * STEP + len[h] / TEMPOS[f]), want = S[h].pause ? S[h].pause * 0.5 : para ? 0.25 : S[i].exact || S[h].exact ? 0 : 0.12;
                 if (gap < (S[i].exact ? -0.12 : MIN_GAP)) continue;
                 // (a gap too short to breathe; a hole in the voice)
-                const g = c + (gap < want ? ((want - gap) / 0.15) ** 2 * 0.12 : 0) + (!para && !S[h].pause && gap > 0.7 ? (gap - 0.7) ** 2 * 0.8 : 0);
+                const g = c + (gap < want ? ((want - gap) / 0.15) ** 2 * 0.12 : 0) + (para && !S[h].pause && gap < 0.9 ? ((0.9 - gap) / 0.4) ** 2 * 0.12 : 0) + (!para && !S[h].pause && gap > 0.7 ? (gap - 0.7) ** 2 * 0.8 : 0);
                 if (g < best[f]) { best[f] = g; arg[f] = q * nT + f; }
             }
             for (let f = 0; f < nT; f++) {

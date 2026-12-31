@@ -78,6 +78,14 @@ test('anchored: a striking word is on its picture to the frame, and a long sente
     assert.ok(r.speed.every((f) => f >= 0.9 && f <= 1.16), JSON.stringify(r.speed));
 });
 
+test('where the film falls silent after a thought, the dub falls silent too', () => {
+    // the first thought closes at 4 s and the picture plays on alone until 6.6; its translation is a little longer than the original
+    const S = [{ start: 0, end: 6.6, para: true, air: 2.6 }, { start: 6.6, end: 9, para: true }];
+    const quiet = (s) => { const r = anchored([5.1, 2].map(tone), s, 10, { rate: RATE, tempo }); return r.times[1][0] - r.times[0][1]; };
+    assert.ok(quiet(S) > 1.7 && quiet(S) > quiet(S.map((x) => ({ ...x, air: 0 }))) + 0.2, `${quiet(S)}`);
+    assert.ok(roomOf(S[0]).all < roomOf({ ...S[0], air: 0 }).all * 0.7 && roomOf(S[1], null, 0.6).all < roomOf(S[1]).all);
+});
+
 test('the breath before the next sentence does not stay at the end of this one', () => {
     const R = 8000, p = new Int16Array(R * 2), put = (a, b, v) => { for (let i = Math.round(a * R); i < Math.round(b * R); i++) p[i] = i % 2 ? v : -v; };
     put(0.2, 1.2, 4000); put(1.5, 1.7, 600);
