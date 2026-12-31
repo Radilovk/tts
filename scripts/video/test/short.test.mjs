@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeShort, cutShort, SHORT_MAX } from '../short-script.mjs';
+import { window } from '../shorts.mjs';
 
 const para = (n) => 'а'.repeat(n);
 
@@ -42,4 +43,11 @@ test('an upright Short reads its words in threes; its voice line fits the style 
     const { SHORT_VOICE, SHORT_RULES_CUT } = await import('../short-script.mjs');
     for (const l of Object.values(SHORT_VOICE)) assert.ok(l.length <= 110);
     assert.ok(SHORT_RULES_CUT.maxClip < 5 && SHORT_RULES_CUT.maxPhoto <= 3);
+});
+
+test('a Short shows no subtitle of a sentence it does not say', () => {
+    const subs = [{ a: 0, z: 4, text: 'Before.' }, { a: 4, z: 8, text: 'Said.' }, { a: 8, z: 10.5, text: 'The next one.' }];
+    const srt = window(subs, 3.8, 8.5);
+    assert.match(srt, /Said\./);
+    assert.doesNotMatch(srt, /Before|next/);
 });

@@ -27,8 +27,10 @@ export const chunks = (s, n = 7) => {
     let t = s.a;
     return parts.map((p) => { const d = ((s.z - s.a) * p.length) / tot; const r = { a: t, z: t + d, text: p }; t += d; return r; });
 };
-// the subtitles of [a, z], moved to start at 0
-export const window = (subs, a, z, split = false, n = 7) => subs.filter((s) => s.z > a + 0.2 && s.a < z - 0.2).flatMap((s) => (split ? chunks(s, n) : [s]))
+// the subtitles of [a, z], moved to start at 0; a sentence of which only an edge falls inside (under a third)
+// is not said in the Short and is not shown
+const heard = (s, a, z) => { const d = Math.min(z, s.z) - Math.max(a, s.a); return d > 0.2 && d > (s.z - s.a) / 3; };
+export const window = (subs, a, z, split = false, n = 7) => subs.filter((s) => heard(s, a, z)).flatMap((s) => (split ? chunks(s, n) : [s]))
     .map((s, i) => `${i + 1}\n${ts(Math.max(0, s.a - a))} --> ${ts(Math.min(z, s.z) - a)}\n${s.text}\n`).join('\n');
 
 // A film's moment made again upright: the shots that start in [from, to] and the voice, at 1080×1920
