@@ -110,3 +110,16 @@ test('a soft first consonant stays with its own sentence (cutPoints, trimSentenc
     const c = trimSentence(p.slice(Math.round(m * R)), R);
     assert.ok(c.length > 1.1 * R, `the consonant is kept: ${c.length / R} s`);
 });
+
+test('a last "т" (a moment of silence, then a soft burst) stays with its word, not with the next sentence', () => {
+    const rate = 24000, x = new Int16Array(rate * 3), put = (a, z, v) => { for (let i = Math.round(a * rate); i < z * rate; i++) x[i] = Math.round(v * Math.sin(i * 0.9)); };
+    put(0.1, 1, 6000); put(1.09, 1.17, 500); put(1.45, 2.8, 6000);           // "промива" · "т" · the next sentence
+    const [, cut] = cutPoints(x, [0, 1.43], rate);
+    assert.ok(cut > 1.17 && cut < 1.45, String(cut));
+    const c = trimSentence(x.slice(0, Math.round(cut * rate)), rate);
+    let top = 0; for (let i = c.length - Math.round(0.3 * rate); i < c.length; i++) if (i > (1.09 - 0.06) * rate) top = Math.max(top, Math.abs(c[i]));
+    assert.ok(top > 450, `the burst is heard whole: ${top}`);
+    // a breath after a real pause still goes with the sentence it leads into
+    const y = new Int16Array(rate * 3); y.set(x.subarray(0, rate)); for (let i = Math.round(1.2 * rate); i < 1.4 * rate; i++) y[i] = Math.round(180 * Math.sin(i * 1.3)); y.set(x.subarray(Math.round(1.45 * rate)), Math.round(1.45 * rate));
+    assert.ok(cutPoints(y, [0, 1.43], rate)[1] < 1.2);
+});
