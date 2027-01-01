@@ -195,537 +195,525 @@ How bad can that be?
 It depends on how fast it's delivered.
 
 50
-00:02:55,890 --> 00:03:00,920
-Take apples, whole, puréed and juiced, and look inside the stomach.
+00:02:55,910 --> 00:03:01,280
+Take the same apple three ways: whole, blended and juiced.
 
 51
-00:03:00,970 --> 00:03:04,020
-Half of the whole apple is gone in sixty-five minutes.
+00:03:01,880 --> 00:03:06,710
+The juice leaves your stomach in about forty percent less time than the whole apple.
 
 52
-00:03:04,070 --> 00:03:06,780
-Half of the juice is gone in thirty-eight.
+00:03:07,260 --> 00:03:12,750
+The smoothie still has all its fiber, so it should behave like the apple, shouldn't it?
 
 53
-00:03:06,830 --> 00:03:11,220
-The purée still has all its fiber, so it should behave like the apple, shouldn't it?
+00:03:12,870 --> 00:03:15,710
+It's out almost as fast as the juice.
 
 54
-00:03:11,270 --> 00:03:13,250
-It took forty-one.
-
-55
-00:03:14,340 --> 00:03:19,650
+00:03:16,220 --> 00:03:21,530
 The blender leaves the fiber in, but it breaks the tiny walls that kept the sugar locked up.
 
-56
-00:03:19,700 --> 00:03:24,030
+55
+00:03:21,580 --> 00:03:25,910
 So to your stomach, a smoothie is juice with a better reputation.
 
+56
+00:03:27,870 --> 00:03:31,050
+So what does all that sugar do inside you?
+
 57
-00:03:25,720 --> 00:03:29,420
-So what happens when it all arrives at once?
+00:03:31,170 --> 00:03:33,020
+It depends which half you mean.
 
 58
-00:03:29,470 --> 00:03:32,610
-At the gate there's a guard, the wall of your gut.
+00:03:33,060 --> 00:03:35,730
+Because sugar is two sugars in one.
 
 59
-00:03:32,660 --> 00:03:39,530
-When fruit sugar, fructose, comes slowly, the gut takes care of most of it, and the liver hardly notices.
+00:03:35,780 --> 00:03:37,700
+Half of it is glucose.
 
 60
-00:03:39,580 --> 00:03:44,830
-When it comes in a flood, the guard is run over, and the rest goes straight to the liver.
+00:03:37,740 --> 00:03:43,120
+The other half is fructose, and it's in the juice, and in the white sugar in your kitchen.
 
 61
-00:03:44,880 --> 00:03:48,730
-And the liver does what you'd do with a delivery that's far too big.
+00:03:43,720 --> 00:03:45,980
+Glucose feeds everybody.
 
 62
-00:03:48,780 --> 00:03:50,330
-It puts it away for later.
+00:03:46,030 --> 00:03:47,910
+Every cell in your body burns it.
 
 63
-00:03:50,380 --> 00:03:52,530
-It makes fat.
+00:03:47,950 --> 00:03:52,320
+What's left over, insulin puts away, mostly under the skin.
 
 64
-00:03:53,860 --> 00:03:56,080
-The guard has been watched in mice.
+00:03:52,440 --> 00:03:54,210
+That's the fat you can pinch.
 
 65
-00:03:56,130 --> 00:03:59,100
-But the fat has been measured in people.
+00:03:54,910 --> 00:03:57,130
+Fructose doesn't wait for insulin.
 
 66
-00:04:00,270 --> 00:04:06,140
-Healthy men drank eighty grams of sugar a day, about two cans of any sugary drink.
+00:03:57,180 --> 00:04:01,920
+Most of it goes straight to the liver, and there it easily turns into fat.
 
 67
-00:04:06,190 --> 00:04:09,960
-Within seven weeks their livers were making fat twice as fast.
+00:04:01,970 --> 00:04:03,910
+That fat you can't pinch.
 
 68
-00:04:10,800 --> 00:04:14,630
-Other men in the same study drank just as much glucose.
+00:04:03,960 --> 00:04:07,830
+It builds up in the liver, and around your organs.
 
 69
-00:04:14,680 --> 00:04:17,090
-Their livers made no extra fat.
+00:04:07,870 --> 00:04:13,740
+Healthy men drank eighty grams of sugar a day, about two cans of any sugary drink.
 
 70
-00:04:17,750 --> 00:04:19,690
-So it isn't just any sugar.
+00:04:13,790 --> 00:04:17,560
+Within seven weeks their livers were making fat twice as fast.
 
 71
-00:04:19,740 --> 00:04:21,330
-It's the fructose.
-
-72
-00:04:21,990 --> 00:04:23,830
-And you don't need fruit to get it.
-
-73
-00:04:24,160 --> 00:04:27,050
-Ordinary white sugar is half fructose.
-
-74
-00:04:27,100 --> 00:04:29,840
-So are honey and corn syrup, more or less.
-
-75
-00:04:30,600 --> 00:04:36,940
-Sugar is in the ketchup, in the bread, in the fruit yogurt, under more than sixty names.
-
-76
-00:04:37,700 --> 00:04:39,510
-And it doesn't stop at fat.
-
-77
-00:04:39,900 --> 00:04:45,930
+00:04:18,060 --> 00:04:24,090
 In another study, two groups drank sweet drinks with the same calories, and gained about the same weight.
 
-78
-00:04:46,340 --> 00:04:50,480
-Only in the group on fructose did insulin begin to work worse.
+72
+00:04:24,400 --> 00:04:27,770
+On glucose, the new fat went under the skin.
 
-79
-00:04:51,190 --> 00:04:55,610
+73
+00:04:27,890 --> 00:04:31,070
+On fructose, it went around the organs.
+
+74
+00:04:31,210 --> 00:04:35,300
+And only on fructose did insulin begin to work worse.
+
+75
+00:04:36,070 --> 00:04:40,490
 Insulin tells the liver: stop, there's enough sugar in the blood.
 
-80
-00:04:55,920 --> 00:05:00,840
+76
+00:04:40,800 --> 00:04:45,720
 But a liver full of fat stops hearing it, and keeps pouring out more.
 
-81
-00:05:01,150 --> 00:05:05,790
+77
+00:04:46,030 --> 00:04:50,670
 So the pancreas shouts louder, with more and more insulin.
 
-82
-00:05:06,200 --> 00:05:08,550
+78
+00:04:51,080 --> 00:04:53,430
 That's called insulin resistance.
 
-83
-00:05:08,710 --> 00:05:13,490
+79
+00:04:53,590 --> 00:04:58,370
 And when the pancreas can't shout any louder, that's type two diabetes.
 
-84
-00:05:14,350 --> 00:05:20,040
+80
+00:04:59,000 --> 00:05:05,340
+Sugar is in the ketchup, in the bread, in the fruit yogurt, under more than sixty names.
+
+81
+00:05:06,110 --> 00:05:11,800
 And a glass of fruit juice has about as much sugar as any sugary drink.
 
-85
-00:05:20,990 --> 00:05:25,000
+82
+00:05:12,750 --> 00:05:16,760
 So, in plain words: sugar you have to chew trickles in.
 
-86
-00:05:25,050 --> 00:05:29,480
+83
+00:05:16,810 --> 00:05:21,240
 Sugar you drink is a flood, and the liver stores the flood as fat.
 
-87
-00:05:31,330 --> 00:05:34,560
+84
+00:05:23,090 --> 00:05:26,320
 And not all of the sugar ends up as fat.
 
-88
-00:05:34,610 --> 00:05:41,100
+85
+00:05:26,370 --> 00:05:32,860
 Some of it sticks to whatever it meets, and slowly turns brown, like bread in a toaster.
 
-89
-00:05:41,150 --> 00:05:47,290
+86
+00:05:32,910 --> 00:05:39,050
 One of the things it meets is collagen, the net that holds up your skin and the walls of your arteries.
 
-90
-00:05:47,340 --> 00:05:52,870
+87
+00:05:39,100 --> 00:05:44,630
 The sugar ties the threads of the net to each other, and what used to stretch goes stiff.
 
-91
-00:05:53,610 --> 00:05:54,990
+88
+00:05:45,370 --> 00:05:46,750
 And it lasts.
 
-92
-00:05:55,040 --> 00:06:00,170
+89
+00:05:46,800 --> 00:05:51,930
 Your skin needs about fifteen years to replace just half of its collagen.
 
-93
-00:06:00,890 --> 00:06:02,500
+90
+00:05:52,650 --> 00:05:54,260
 Can you see it on a face?
 
-94
-00:06:02,550 --> 00:06:08,250
+91
+00:05:54,310 --> 00:06:00,010
 In the Netherlands, people were asked to guess the age of six hundred men and women from a photograph.
 
-95
-00:06:08,300 --> 00:06:12,110
+92
+00:06:00,060 --> 00:06:03,870
 The more sugar somebody had in the blood, the older they looked.
 
-96
-00:06:12,220 --> 00:06:14,570
+93
+00:06:03,980 --> 00:06:06,330
 And almost none of them had diabetes.
 
-97
-00:06:15,330 --> 00:06:16,990
+94
+00:06:07,090 --> 00:06:08,750
 So that's the second thing.
 
-98
-00:06:17,040 --> 00:06:19,790
+95
+00:06:08,800 --> 00:06:11,550
 More comes in than the house can handle.
 
-99
-00:06:19,840 --> 00:06:23,580
+96
+00:06:11,600 --> 00:06:15,340
 And the glass you drink to stay young may be making you older.
 
-100
-00:06:26,790 --> 00:06:31,760
+97
+00:06:18,550 --> 00:06:23,520
 There's one thing left, the one who notices the mess, and gets up.
 
-101
-00:06:31,810 --> 00:06:35,780
+98
+00:06:23,570 --> 00:06:27,540
 And to get rid of that one, you have to pay extra.
 
-102
-00:06:35,830 --> 00:06:44,890
+99
+00:06:27,590 --> 00:06:36,650
 You sit in a soft chair, with a needle in your arm, and something called glutathione, the master antioxidant, drips into your vein.
 
-103
-00:06:44,940 --> 00:06:48,820
+100
+00:06:36,700 --> 00:06:40,580
 An antioxidant cleans up the smoke that your cells make while they work.
 
-104
-00:06:49,180 --> 00:06:50,470
+101
+00:06:40,940 --> 00:06:42,230
 So the more, the better?
 
-105
-00:06:51,520 --> 00:06:53,720
+102
+00:06:43,280 --> 00:06:45,480
 The drip itself has hardly been tested.
 
-106
-00:06:54,070 --> 00:07:02,860
+103
+00:06:45,830 --> 00:06:54,620
 But the idea behind it was tested long ago, on people, with another famous antioxidant, the one that makes carrots orange.
 
-107
-00:07:03,590 --> 00:07:09,930
+104
+00:06:55,350 --> 00:07:01,690
 Nearly thirty thousand smokers in Finland took part, and half of them got it every day, for years.
 
-108
-00:07:09,980 --> 00:07:11,860
+105
+00:07:01,740 --> 00:07:03,620
 These are the smokers from the beginning.
 
-109
-00:07:12,600 --> 00:07:17,030
+106
+00:07:04,360 --> 00:07:08,790
 Eighteen percent more lung cancer.
 
-110
-00:07:17,080 --> 00:07:18,290
+107
+00:07:09,090 --> 00:07:10,040
 Why?
 
-111
-00:07:18,340 --> 00:07:23,080
-It took twenty years to see a likely reason, and it was found in mice.
+108
+00:07:10,330 --> 00:07:13,580
+It took twenty years to see a likely reason.
 
-112
-00:07:23,830 --> 00:07:29,310
+109
+00:07:14,470 --> 00:07:19,950
 When a cell starts to go bad, it runs hot and dirty, like an engine that smokes.
 
-113
-00:07:29,360 --> 00:07:35,450
+110
+00:07:20,000 --> 00:07:26,090
 The smoke sets off an alarm inside the cell, and the alarm orders it to stop multiplying.
 
-114
-00:07:35,500 --> 00:07:37,910
+111
+00:07:26,140 --> 00:07:28,550
 Then come the antioxidants.
 
-115
-00:07:37,960 --> 00:07:43,170
+112
+00:07:28,600 --> 00:07:33,810
 The smoke clears, the alarm goes quiet, and the sick cell carries on.
 
-116
-00:07:43,920 --> 00:07:46,840
+113
+00:07:34,560 --> 00:07:37,480
 So you think you're paying for a cleaner.
 
-117
-00:07:46,890 --> 00:07:51,730
+114
+00:07:37,530 --> 00:07:42,370
 But if there's a sick cell in there, you may be switching off its smoke detector.
 
-118
-00:07:53,580 --> 00:07:58,510
+115
+00:07:44,220 --> 00:07:49,150
 And here the whole idea of a detox turns upside down.
 
-119
-00:07:58,560 --> 00:08:00,220
+116
+00:07:49,200 --> 00:07:50,860
 The smoke wasn't the dirt.
 
-120
-00:08:00,270 --> 00:08:01,660
+117
+00:07:50,910 --> 00:07:52,300
 It was the alarm.
 
-121
-00:08:01,710 --> 00:08:04,470
+118
+00:07:52,350 --> 00:07:55,110
 So the third thing isn't a cleaner at all.
 
-122
-00:08:04,520 --> 00:08:06,320
+119
+00:07:55,160 --> 00:07:56,960
 It's a little danger.
 
-123
-00:08:06,370 --> 00:08:09,440
+120
+00:07:57,010 --> 00:08:00,080
 Your body cleans best when it's slightly threatened.
 
-124
-00:08:10,370 --> 00:08:13,740
+121
+00:08:01,010 --> 00:08:04,380
 And nothing threatens a cell like running out of fuel.
 
-125
-00:08:15,550 --> 00:08:19,650
+122
+00:08:06,190 --> 00:08:10,290
 Go back to the house, where the deliveries never stop.
 
-126
-00:08:19,700 --> 00:08:29,360
+123
+00:08:10,340 --> 00:08:20,000
 The cupboards are full, there are boxes all the way down the hall, and nobody touches the old things, because something new always arrives.
 
-127
-00:08:29,480 --> 00:08:31,930
+124
+00:08:20,120 --> 00:08:22,570
 Then one day, nothing comes.
 
-128
-00:08:31,980 --> 00:08:41,060
+125
+00:08:22,620 --> 00:08:31,700
 Only now does somebody open the cupboards, burn the old boxes to keep warm, take the broken things apart, and use the good pieces again.
 
-129
-00:08:41,110 --> 00:08:46,730
+126
+00:08:31,750 --> 00:08:37,370
 A week later the house is cleaner than it's been in years, and nobody came to clean it.
 
-130
-00:08:47,480 --> 00:08:49,420
+127
+00:08:38,120 --> 00:08:40,060
 Your cells live the same way.
 
-131
-00:08:49,470 --> 00:08:52,980
+128
+00:08:40,110 --> 00:08:43,620
 In each one, an enzyme watches the fuel.
 
-132
-00:08:53,030 --> 00:09:00,960
+129
+00:08:43,670 --> 00:08:51,600
 When it drops, the enzyme gives one order: stop storing, burn the reserves, recycle whatever is broken.
 
-133
-00:09:01,010 --> 00:09:07,260
+130
+00:08:51,650 --> 00:08:57,900
 It's called AMPK, and if anything in your body deserves the word detox, it's this.
 
-134
-00:09:07,310 --> 00:09:08,500
+131
+00:08:57,950 --> 00:08:59,140
 You can't drink it.
 
-135
-00:09:08,550 --> 00:09:13,490
+132
+00:08:59,190 --> 00:09:04,130
 It comes on when you run low, from hunger, and even more from effort.
 
-136
-00:09:15,340 --> 00:09:18,970
+133
+00:09:05,980 --> 00:09:09,610
 So a juice fast should be perfect, shouldn't it?
 
-137
-00:09:19,020 --> 00:09:24,150
+134
+00:09:09,660 --> 00:09:14,790
 You're hungry, the fuel runs down, the cleaning starts.
 
-138
-00:09:24,200 --> 00:09:27,750
+135
+00:09:14,840 --> 00:09:18,390
 And here comes the cruelest trick in the whole story.
 
-139
-00:09:28,520 --> 00:09:32,810
+136
+00:09:19,160 --> 00:09:23,450
 Picture a car with a full tank, and a needle that says it's empty.
 
-140
-00:09:32,860 --> 00:09:37,690
+137
+00:09:23,500 --> 00:09:28,330
 You're afraid to drive it, and at every station, you fill up again.
 
-141
-00:09:38,040 --> 00:09:40,440
+138
+00:09:28,680 --> 00:09:31,080
 Fruit sugar does that to your liver.
 
-142
-00:09:40,490 --> 00:09:46,170
+139
+00:09:31,130 --> 00:09:36,810
 It burns through a cell's energy so fast that the needle drops, while the reserves are still full.
 
-143
-00:09:46,220 --> 00:09:49,060
+140
+00:09:36,860 --> 00:09:39,700
 This is when AMPK should open them.
 
-144
-00:09:49,110 --> 00:09:55,550
+141
+00:09:39,750 --> 00:09:46,190
 But in liver cells, the same sugar also turns into uric acid, and uric acid holds AMPK down.
 
-145
-00:09:55,900 --> 00:09:59,840
+142
+00:09:46,540 --> 00:09:50,480
 So, one theory goes, your body acts as if it's starving.
 
-146
-00:09:59,890 --> 00:10:04,270
+143
+00:09:50,530 --> 00:09:54,910
 It saves what it has, asks for more, and stores that too.
 
-147
-00:10:04,320 --> 00:10:10,720
+144
+00:09:54,960 --> 00:10:01,360
 You're hungry, you're tired, and in there, perhaps nobody has even opened the cupboards.
 
-148
-00:10:12,570 --> 00:10:15,990
+145
+00:10:03,210 --> 00:10:06,630
 Why would a liver do something so stupid?
 
-149
-00:10:16,040 --> 00:10:18,300
+146
+00:10:06,680 --> 00:10:08,940
 Maybe it wasn't stupid at all.
 
-150
-00:10:19,020 --> 00:10:24,930
+147
+00:10:09,660 --> 00:10:15,570
 Millions of years ago, our ancestors lost the enzyme that clears uric acid away.
 
-151
-00:10:24,980 --> 00:10:27,650
+148
+00:10:15,620 --> 00:10:18,290
 One explanation is that it saved them.
 
-152
-00:10:27,700 --> 00:10:34,890
+149
+00:10:18,340 --> 00:10:25,530
 Fruit was ripe for a few weeks, then came the hungry months, and whoever got fat in time lived to see the spring.
 
-153
-00:10:34,940 --> 00:10:37,340
+150
+00:10:25,580 --> 00:10:27,980
 So fruit sugar isn't only fuel.
 
-154
-00:10:37,390 --> 00:10:41,620
+151
+00:10:28,030 --> 00:10:32,260
 It's also a message: winter is coming, fill the house.
 
-155
-00:10:42,370 --> 00:10:45,180
+152
+00:10:33,010 --> 00:10:35,820
 It's a very good message, once a year.
 
-156
-00:10:45,230 --> 00:10:48,170
+153
+00:10:35,870 --> 00:10:38,810
 And back then, the fruit wasn't even this sweet.
 
-157
-00:10:48,220 --> 00:10:54,040
+154
+00:10:38,860 --> 00:10:44,680
 A juice cleanse sends it six times a day, to a person standing next to a full fridge.
 
-158
-00:10:57,250 --> 00:11:00,660
+155
+00:10:47,890 --> 00:10:51,300
 So a clean house needs three things.
 
-159
-00:11:00,710 --> 00:11:02,910
+156
+00:10:51,350 --> 00:10:53,550
 Something carries the garbage out.
 
-160
-00:11:02,960 --> 00:11:05,520
+157
+00:10:53,600 --> 00:10:56,160
 No more comes in than you can use.
 
-161
-00:11:05,570 --> 00:11:08,900
+158
+00:10:56,210 --> 00:10:59,540
 And a little danger gets the cleaners up.
 
-162
-00:11:10,190 --> 00:11:12,710
+159
+00:11:00,830 --> 00:11:03,350
 Now look at those three days once more.
 
-163
-00:11:12,760 --> 00:11:15,470
+160
+00:11:03,400 --> 00:11:06,110
 No fiber, so the garbage stays in.
 
-164
-00:11:15,520 --> 00:11:20,490
+161
+00:11:06,160 --> 00:11:11,130
 Fruit sugar every two hours, so the house fills up, and nobody opens the cupboards.
 
-165
-00:11:20,540 --> 00:11:23,840
+162
+00:11:11,180 --> 00:11:14,480
 And a drip, to silence the last alarm.
 
-166
-00:11:23,890 --> 00:11:28,780
+163
+00:11:14,530 --> 00:11:19,420
 That isn't a cleanse. That's exactly how you stop the cleaning.
 
-167
-00:11:29,670 --> 00:11:32,930
+164
+00:11:20,310 --> 00:11:23,570
 Then why do you feel so light on day three?
 
-168
-00:11:32,980 --> 00:11:36,720
+165
+00:11:23,620 --> 00:11:27,360
 The wine is gone, and so are the late dinners, and that does help.
 
-169
-00:11:36,770 --> 00:11:38,840
+166
+00:11:27,410 --> 00:11:29,480
 And your gut is empty.
 
-170
-00:11:38,890 --> 00:11:39,960
+167
+00:11:29,530 --> 00:11:30,600
 You aren't cleaner.
 
-171
-00:11:40,010 --> 00:11:41,580
+168
+00:11:30,650 --> 00:11:32,220
 You're just less full.
 
-172
-00:11:43,390 --> 00:11:46,190
+169
+00:11:34,030 --> 00:11:36,830
 So are the poisons a fairy tale?
 
-173
-00:11:46,240 --> 00:11:52,360
+170
+00:11:36,880 --> 00:11:43,000
 No. Some of them stay in the body for years, and no juice touches them.
 
-174
-00:11:52,410 --> 00:11:56,000
+171
+00:11:43,050 --> 00:11:46,640
 What helps most is letting less of them in.
 
-175
-00:11:57,250 --> 00:11:59,560
+172
+00:11:47,890 --> 00:11:50,200
 You don't need to be washed out.
 
-176
-00:11:59,610 --> 00:12:05,820
+173
+00:11:50,250 --> 00:11:56,460
 You need the way out open, less coming in, and a kitchen that closes for the night.
 
-177
-00:12:05,870 --> 00:12:07,930
+174
+00:11:56,510 --> 00:11:58,570
 An apple you have to bite.
 
-178
-00:12:07,980 --> 00:12:10,380
+175
+00:11:58,620 --> 00:12:01,020
 A hill that leaves you out of breath.
 
-179
-00:12:10,430 --> 00:12:16,360
+176
+00:12:01,070 --> 00:12:07,000
 It doesn't look like a detox at all, and that's probably why you've never seen an ad for it.
 
-180
-00:12:17,650 --> 00:12:25,250
+177
+00:12:08,290 --> 00:12:15,890
 So which of the three is in your kitchen right now: the juice, the smoothie, or the pill full of antioxidants?
 
-181
-00:12:25,300 --> 00:12:30,260
+178
+00:12:15,940 --> 00:12:20,900
 Tell me in the comments, and send this to a friend who's doing a detox right now.
 
-182
-00:12:31,090 --> 00:12:38,710
+179
+00:12:21,730 --> 00:12:29,350
 Next time: A, why there's always room for dessert, or B, does cold weather really give you a cold?
 
-183
-00:12:38,760 --> 00:12:42,110
+180
+00:12:29,400 --> 00:12:32,750
 Comment A or B, and subscribe, so you don't miss the answer.
