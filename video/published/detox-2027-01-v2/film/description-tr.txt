@@ -10,9 +10,9 @@ Bölümler:
 0:00 1. Detoks Aslında Ne Yapıyor?
 1:06 2. Geri Dönen Zehir
 2:49 3. Meyve Şekeri Gerçekten Masum mu?
-6:07 4. Antioksidanlar Ters Teptiğinde
-7:47 5. Vücudunuzun Gerçek Temizlik Düğmesi
-10:38 6. Üçüncü Gün Neden Hafiflemiş Hissedersiniz?
+6:26 4. Antioksidanlar Ters Teptiğinde
+8:06 5. Vücudunuzun Gerçek Temizlik Düğmesi
+10:57 6. Üçüncü Gün Neden Hafiflemiş Hissedersiniz?
 
 Bilimsel kaynaklar:
 • Nuclear receptor control of enterohepatic circulation (2012), Comprehensive Physiology https://doi.org/10.1002/cphy.c120007
@@ -22,6 +22,7 @@ Bilimsel kaynaklar:
 • The small intestine converts dietary fructose into glucose and organic acids — Jang et al. (2018), Cell Metab… https://doi.org/10.1016/j.cmet.2017.12.016
 • Fructose- and sucrose- but not glucose-sweetened beverages promote hepatic de novo lipogenesis — Geidl-Flueck… https://doi.org/10.1016/j.jhep.2021.02.027
 • Fructose-sweetened drinks decrease insulin sensitivity — Stanhope et al. (2009), J Clin Invest https://doi.org/10.1172/JCI37385
+• Fructose and hepatic insulin resistance — Softic et al. (2020) https://doi.org/10.1080/10408363.2019.1711360
 • The names of added sugar — University of California, San Francisco https://sugarscience.ucsf.edu/hidden-in-plain-sight/
 • Evolutionary history and metabolic insights of ancient mammalian uricases — Kratzer et al. (2014), PNAS https://doi.org/10.1073/pnas.1320393111
 • The fructose survival hypothesis for obesity — Johnson et al. (2023), Philosophical Transactions of the Royal… https://doi.org/10.1098/rstb.2022.0230

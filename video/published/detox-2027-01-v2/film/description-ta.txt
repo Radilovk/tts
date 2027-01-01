@@ -10,9 +10,9 @@
 0:00 டிடாக்ஸ் உண்மையில் என்ன செய்கிறது?
 1:06 மீண்டும் திரும்பி வந்த விஷம்
 2:49 பழங்களில் உள்ள சர்க்கரை உண்மையிலேயே ஆபத்தில்லாததா?
-6:07 ஆன்டிஆக்ஸிடன்ட்கள் வினையாக மாறும் தருணம்
-7:47 உடலைச் சுத்தப்படுத்தும் உண்மையான சுவிட்ச்
-10:38 மூன்றாம் நாளில் உடல் லேசாக உணர்வது ஏன்?
+6:26 ஆன்டிஆக்ஸிடன்ட்கள் வினையாக மாறும் தருணம்
+8:06 உடலைச் சுத்தப்படுத்தும் உண்மையான சுவிட்ச்
+10:57 மூன்றாம் நாளில் உடல் லேசாக உணர்வது ஏன்?
 
 அறிவியல் ஆதாரங்கள்:
 • Nuclear receptor control of enterohepatic circ… https://doi.org/10.1002/cphy.c120007
@@ -22,6 +22,7 @@
 • The small intestine converts dietary fructose … https://doi.org/10.1016/j.cmet.2017.12.016
 • Fructose- and sucrose- but not glucose-sweeten… https://doi.org/10.1016/j.jhep.2021.02.027
 • Fructose-sweetened drinks decrease insulin sen… https://doi.org/10.1172/JCI37385
+• Fructose and hepatic insulin resistance — Softic et al. (2020) https://doi.org/10.1080/10408363.2019.1711360
 • The names of added sugar — University of Calif… https://sugarscience.ucsf.edu/hidden-in-plain-sight/
 • Evolutionary history and metabolic insights of… https://doi.org/10.1073/pnas.1320393111
 • The fructose survival hypothesis for obesity —… https://doi.org/10.1098/rstb.2022.0230
