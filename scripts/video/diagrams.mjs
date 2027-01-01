@@ -107,6 +107,15 @@ export function timed(d, sentences) {
         if (t.full == null || t.empty == null) return no('пълно и празно трябва да се кажат');
         return ok({ ...base, a: d.a, b: d.b, ...(d.with ? { with: d.with } : {}), ...(d.by ? { by: d.by } : {}), t });
     }
+    // (by hand too: one half alone, then the other, then the whole they make; page.js SPLIT)
+    if (d.kind === 'split') {
+        const also = d.also || [], x = bad(d.into, d.whole || 'cube', ...also.map((q) => q.icon));
+        if (!d.into || x) return no(`няма картинка „${x || 'into'}“`);
+        const t = { calm: when(d.calm), harm: when(d.harm), whole: when(d.at), also: also.map((q) => when(q.cue)) }, l = [t.calm, t.harm, t.whole, ...t.also];
+        if (l.some((v) => v == null)) return no('дума за някоя стъпка не се казва');
+        if (l.some((v, i) => i && v < l[i - 1] + (i === 2 ? 3 : 0.4))) return no('стъпките не са по ред');
+        return ok({ ...base, into: d.into, whole: d.whole || 'cube', also: also.map((q) => q.icon), ...(d.show ? { show: d.show } : {}), t });
+    }
     if (d.kind === 'meet') {
         const x = bad(d.a || 'molecule', d.b || 'molecule', d.by, d.target, d.makes);
         if (x) return no(`няма картинка „${x}“`);
@@ -225,6 +234,7 @@ export function settled(d) {
         case 'zoom': return end(d.levels.map((q) => q.t + 0.8));
         case 'map': return end(d.places.map((q) => q.t + 0.5));
         case 'gauge': return end(Object.entries(d.t).map(([k, t]) => t + (k === 'drain' ? 3 : k === 'empty' ? 1.4 : 1.2)));
+        case 'split': return end([d.t.whole + 2.3, ...d.t.also.map((t) => t + 1.3)]);
         default: return 0;
     }
 }

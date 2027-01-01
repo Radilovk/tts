@@ -180,6 +180,27 @@
    ]
   },
   {
+   "kind": "split",
+   "from": "Other men in the same study",
+   "to": "So are honey and corn syrup",
+   "into": "liver",
+   "whole": "cube",
+   "show": "½",
+   "calm": "drank just as much glucose",
+   "harm": "So it isn't just any sugar",
+   "at": "Ordinary white sugar",
+   "also": [
+    {
+     "icon": "drop",
+     "cue": "honey"
+    },
+    {
+     "icon": "grains",
+     "cue": "corn syrup"
+    }
+   ]
+  },
+  {
    "kind": "flow",
    "from": "When a cell starts to go bad",
    "to": "the sick cell carries on",
@@ -274,6 +295,10 @@
   {
    "cue": "fat twice as fast",
    "source": 6
+  },
+  {
+   "cue": "In another study, two groups",
+   "source": 15
   },
   {
    "cue": "the older they looked",

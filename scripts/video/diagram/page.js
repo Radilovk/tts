@@ -378,6 +378,60 @@ KIND.gauge = (s) => {
     };
 };
 
+// SPLIT: one thing that is two halves. First one half alone goes into the organ and nothing happens, then the other
+// and the organ fills; then the whole thing opens, and the harmful half is seen inside it, and inside others too.
+// t: { calm, harm, whole, also: [t…] }, into (organ), whole (icon), also: [icon…], show: the share, as said
+KIND.split = (s) => {
+    const T = s.t, also = s.also || [];
+    const ox = tall ? W * 0.5 : W * 0.66, oy = tall ? H * 0.56 : H * 0.52;
+    const poly = (n, x, y, r, c, o = {}) => {
+        if (r <= 0.5) return;
+        g.save(); g.globalAlpha *= o.a ?? 1; g.translate(x, y); g.rotate(o.rot || 0);
+        if (o.glow) { g.shadowColor = c; g.shadowBlur = o.glow * U; }
+        g.beginPath(); for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + (i * Math.PI * 2) / n; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath();
+        const gr = g.createLinearGradient(0, -r, 0, r); gr.addColorStop(0, col(c, '#ffffff', 0.2)); gr.addColorStop(1, col(c, '#000000', 0.25));
+        g.fillStyle = gr; g.lineJoin = 'round'; g.lineWidth = r * 0.22; g.strokeStyle = col(c, '#ffffff', 0.12); g.stroke(); g.fill(); g.restore();
+    };
+    const half = (k, ...a) => poly(k ? 5 : 6, ...a);
+    const pair = (x, y, r, open, lit) => {     // the two halves, joined
+        const d = r * mix(0.55, 1.28, open);
+        g.save(); g.globalAlpha *= open; g.strokeStyle = C.dim; g.lineWidth = 12 * U * (r / (130 * U)); g.beginPath(); g.moveTo(x - d, y); g.lineTo(x + d, y); g.stroke(); g.restore();
+        half(0, x - d, y, r, C.ink, { a: open }); half(1, x + d, y, r * 1.04, C.gold, { a: open, glow: 46 * lit });
+    };
+    return (t) => {
+        const show = ease(t / 0.8), whole = on(t, T.whole - 0.5, 0.9);
+        const fill = t < T.harm ? 0 : ease((t - T.harm - 1) / 2.8);
+        // --- the organ, and what comes into it
+        if (whole < 1) {
+            g.save(); g.globalAlpha *= show * (1 - whole);
+            const size = 520 * U * (1 + 0.13 * fill) * (1 + 0.012 * Math.sin(t * 2.4));
+            icon(s.into, ox, oy, size, col(C.slate, C.coral, 0.75 * fill), { glow: 40 * fill });
+            for (let i = 0; i < 22; i++) { const u = clamp(fill * 1.25 * 22 - i); if (u > 0) { const a = rnd(i) * 7, d = Math.sqrt(rnd(i + 50)); icon('drop', ox - size * 0.08 + Math.cos(a) * d * size * 0.25, oy - size * 0.03 + Math.sin(a) * d * size * 0.17, 74 * U * u, C.gold, { glow: 14 }); } }
+            for (const k of [0, 1]) {
+                const from = k ? T.harm : T.calm, to = k ? T.whole - 1 : T.harm - 0.7;
+                for (let i = 0; i < 40; i++) { const b = from + i * 0.36, u = (t - b) / 1.7; if (b > to || u <= 0 || u >= 1) continue; const q = clamp((u - 0.8) / 0.2);
+                    const x = tall ? ox + (rnd(i) - 0.5) * 120 * U : mix(-60 * U, ox - size * 0.2, u), y = tall ? mix(-60 * U, oy - size * 0.2, u) : oy + (rnd(i + 9) - 0.5) * 130 * U * (1 - u * 0.5);
+                    half(k, x, y, 52 * U * (1 - 0.6 * q), k ? C.gold : C.ink, { rot: u * 2 + i, a: 1 - q, glow: k ? 20 : 0 }); }
+            }
+            g.restore();
+        }
+        // --- the whole thing opens into its halves
+        if (whole > 0) {
+            const many = also.length ? on(t, T.also[0] - 0.4, 0.9) : 0;
+            const x = W * 0.5, y = tall ? H * mix(0.42, 0.26, many) : H * mix(0.5, 0.33, many), r = 150 * U * mix(1, 0.72, many);
+            const open = ease((t - T.whole - 0.9) / 1.1), lit = on(t, T.whole + 1.7, 0.6) * (0.8 + 0.2 * Math.sin(t * 3));
+            icon(s.whole || 'cube', x, y, 380 * U * pop(t, T.whole - 0.3, 0.7) * (1 - 0.3 * open), C.ink, { a: 1 - open });
+            pair(x, y, r, open, lit);
+            if (s.show) text(s.show, x + r * 1.28, y + r * 1.75, 104 * U * mix(1, 0.8, many), C.gold, { a: on(t, T.whole + 1.7, 0.5) });
+            also.forEach((q, i) => {
+                const a = pop(t, T.also[i], 0.6), n = also.length, qx = tall ? W * 0.5 : W * (0.5 + (i - (n - 1) / 2) * 0.36), qy = tall ? H * (0.52 + 0.2 * i) : H * 0.76;
+                if (a <= 0) return;
+                icon(q, qx - 190 * U, qy, 210 * U * a, C.ink, { a: clamp(a) }); pair(qx + 90 * U, qy, 62 * U * clamp(a), on(t, T.also[i] + 0.3, 0.6), on(t, T.also[i] + 0.8, 0.5));
+            });
+        }
+    };
+};
+
 // MAP: from the wide world to the place — places: [{ name, lat, lon, t }], route: true draws the way between them
 KIND.map = (s) => {
     const arcs = WORLD.arcs.map((a) => { let x = 0, y = 0; return a.map(([p, q]) => { x += p; y += q; return [x * WORLD.transform.scale[0] + WORLD.transform.translate[0], y * WORLD.transform.scale[1] + WORLD.transform.translate[1]]; }); });

@@ -145,3 +145,14 @@ test('the gauge (the needle says one thing, the store holds another) is over onl
     const g = film.shots.map((s) => s.assets?.[0]?.diagram).find((d) => d?.kind === 'gauge');
     assert.ok(g && settled(g) > g.t.jam + 1 && settled(g) + 0.5 <= g.d, `${settled(g)} ${g.d}`);
 });
+
+test('a thing that is two halves: one alone does nothing, the other fills the organ, then the whole opens; the steps in order', () => {
+    const film = JSON.parse(readFileSync(new URL('../../../video/films/detox-tri-koloni/plan.json', import.meta.url), 'utf8'));
+    const g = film.shots.map((s) => s.assets?.[0]?.diagram).find((d) => d?.kind === 'split');
+    assert.ok(g && settled(g) <= g.d, `${settled(g)} ${g?.d}`);
+    const list = estimate('White powder alone did nothing to them at all, day after day.\n\nThe yellow powder filled the liver with fat.\n\nTogether they make the sugar on your table, and half of it is the yellow one.');
+    const d = { kind: 'split', from: 'White powder', to: 'yellow one', into: 'liver', calm: 'White powder', harm: 'The yellow powder', at: 'Together' };
+    assert.equal(timed(d, list).error, undefined);
+    assert.ok(timed({ ...d, harm: 'White powder', calm: 'The yellow powder' }, list).error);
+    assert.ok(timed({ ...d, into: 'no such icon' }, list).error);
+});
