@@ -147,12 +147,11 @@ test('the gauge (the needle says one thing, the store holds another) is over onl
 });
 
 test('a thing that is two halves: one alone does nothing, the other fills the organ, then the whole opens; the steps in order', () => {
-    const film = JSON.parse(readFileSync(new URL('../../../video/films/detox-tri-koloni/plan.json', import.meta.url), 'utf8'));
-    const g = film.shots.map((s) => s.assets?.[0]?.diagram).find((d) => d?.kind === 'split');
-    assert.ok(g && settled(g) <= g.d, `${settled(g)} ${g?.d}`);
     const list = estimate('White powder alone did nothing to them at all, day after day.\n\nThe yellow powder filled the liver with fat.\n\nTogether they make the sugar on your table, and half of it is the yellow one.');
     const d = { kind: 'split', from: 'White powder', to: 'yellow one', into: 'liver', calm: 'White powder', harm: 'The yellow powder', at: 'Together' };
-    assert.equal(timed(d, list).error, undefined);
+    const r = timed(d, list);
+    assert.equal(r.error, undefined);
+    assert.ok(settled(r.spec) <= r.spec.d, `${settled(r.spec)} ${r.spec.d}`);
     assert.ok(timed({ ...d, harm: 'White powder', calm: 'The yellow powder' }, list).error);
     assert.ok(timed({ ...d, into: 'no such icon' }, list).error);
 });
@@ -166,4 +165,18 @@ test('one calls and the other hears no more: the steps in their order, and the f
     const film = JSON.parse(readFileSync(new URL('../../../video/films/detox-tri-koloni/plan.json', import.meta.url), 'utf8'));
     const g = film.shots.map((s) => s.assets?.[0]?.diagram).find((x) => x?.kind === 'deaf');
     assert.ok(g && settled(g) + 0.5 <= g.d, `${settled(g)} ${g?.d}`);
+});
+
+test('the same amount put away in two bodies; a bar measured in the source, and what one expects of it first', () => {
+    const list = estimate("Sugar is two things in one. Half of it is glucose, and it is in the juice.\n\nGlucose feeds everybody and what is left over goes under the skin. Fructose goes straight to the liver, and then it piles up around the organs.");
+    const d = { kind: 'bodies', from: 'Sugar is two', to: 'around the organs', whole: 'cube', also: [{ icon: 'fruits', cue: 'in the juice' }], at: { whole: 'two things', feed: 'feeds everybody', skin: 'goes under the skin', liver: 'straight to the liver', organs: 'around the organs' } };
+    assert.equal(timed(d, list).error, undefined);
+    assert.ok(timed({ ...d, at: { ...d.at, skin: 'around the organs' } }, list).error);
+    assert.equal(timed({ kind: 'bodies', from: 'Glucose feeds', to: 'around the organs', at: { skin: 'goes under the skin', organs: 'around the organs' } }, list).error, undefined);
+    const two = estimate('The juice leaves in forty percent less time. The smoothie should behave like the apple, one would think so. It is out almost as fast as the juice.');
+    const bar = { kind: 'scale', from: 'The juice leaves', to: 'as the juice', items: [{ value: 65, icon: 'fruits', cue: 'The juice leaves', measured: true }, { value: 41, icon: 'drop', cue: 'almost as fast', measured: true, guess: { value: 65, cue: 'behave like the apple' } }] };
+    const r = timed(bar, two);
+    assert.equal(r.error, undefined);
+    assert.ok(r.spec.items[1].guess.t < r.spec.items[1].t && !('measured' in r.spec.items[1]));
+    assert.ok(timed({ ...bar, items: bar.items.map(({ measured, ...q }) => q) }, two).error, 'an unsaid number without the mark is refused');
 });

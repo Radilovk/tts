@@ -76,7 +76,8 @@ export function timed(d, sentences) {
     const t0 = sentences[a.i].start, next = sentences[b.i + 1];
     const t1 = next ? next.start : sentences[b.i].end ?? t0 + 10;
     const len = t1 - t0;
-    if (len < LIMITS.min || len > LIMITS.max) return no(`трае ${len.toFixed(0)} с`);
+    // (by hand, several pictures in one: it may be cut by a live shot in the middle and go on, render.mjs "skip")
+    if (len < LIMITS.min || len > (d.kind === 'bodies' ? 40 : LIMITS.max)) return no(`трае ${len.toFixed(0)} с`);
     if (sentences.slice(a.i, b.i).some((x) => x.pause)) return no('пауза по средата');
     const said = sentences.slice(a.i, b.i + 1).map((x) => x.text).join(' ');
     const when = (cue) => { const c = cueAt(sentences, cue, a.i); return c && c.i <= b.i ? Math.round((c.t - t0) * 100) / 100 : null; };
@@ -116,6 +117,16 @@ export function timed(d, sentences) {
         if (l.some((v, i) => i && v < l[i - 1] + (i === 2 ? 3 : 0.4))) return no('стъпките не са по ред');
         return ok({ ...base, into: d.into, whole: d.whole || 'cube', also: also.map((q) => q.icon), ...(d.show ? { show: d.show } : {}), t });
     }
+    // (by hand too: the same amount put away in two places of two bodies; page.js BODIES)
+    if (d.kind === 'bodies') {
+        const also = d.also || [], x = bad(d.whole || 'cube', ...also.map((q) => q.icon)), at = d.at || {}, t = {};
+        if (x) return no(`няма картинка „${x}“`);
+        for (const k of at.whole ? ['whole', 'feed', 'skin', 'liver', 'organs'] : ['skin', 'organs']) { t[k] = when(at[k]); if (t[k] == null) return no(`не се казва: „${at[k]}“`); }
+        if (at.whole) t.also = also.map((q) => when(q.cue));
+        const l = at.whole ? [t.whole, ...t.also, t.feed, t.skin, t.liver, t.organs] : [t.skin, t.organs];
+        if (l.some((v, i) => v == null || (i && v < l[i - 1] + 0.4))) return no('стъпките не са по ред');
+        return ok({ ...base, ...(at.whole ? { whole: d.whole || 'cube', also: also.map((q) => q.icon) } : {}), t });
+    }
     // (by hand too: one calls, the other hears, then hears no more; page.js DEAF)
     if (d.kind === 'deaf') {
         const x = bad(d.caller, d.called, d.with || 'cube'), at = d.at || {}, t = {};
@@ -147,15 +158,18 @@ export function timed(d, sentences) {
         return ok({ ...base, icon: d.icon || 'user', groups });
     }
     if (d.kind === 'scale') {
-        const items = (d.items || []).map((q) => ({ value: Number(q.value), show: String(q.show || ''), icon: q.icon || null, t: when(q.cue), ...(q.bad ? { bad: true } : {}) }));
+        const items = (d.items || []).map((q) => ({ value: Number(q.value), show: String(q.show || ''), icon: q.icon || null, t: when(q.cue), ...(q.bad ? { bad: true } : {}),
+            // (by hand: a height taken from the source, its number neither said nor drawn; and what one expects of it before)
+            ...(q.measured ? { measured: true } : {}), ...(q.guess ? { guess: { value: Number(q.guess.value), t: when(q.guess.cue) } } : {}) }));
         if (items.length < 2 || items.length > 4) return no('величините са 2–4');
         for (const q of items) {
             if (q.t == null) return no('думите за величината не се казват');
             if (!(q.value > 0)) return no('величина без число');
-            if (!isSaid(q.show, said) || !isSaid(q.value, said)) return no(`числото ${q.show} не се казва`);
+            if (q.guess && !(q.guess.value > 0 && q.guess.t != null && q.guess.t < q.t - 0.5)) return no('очакването не е преди истината');
+            if ((q.show || !q.measured) && !isSaid(q.show, said) || (!q.measured && !isSaid(q.value, said))) return no(`числото ${q.show} не се казва`);
             if (q.icon && !isIcon(q.icon)) return no(`няма картинка „${q.icon}“`);
         }
-        return ok({ ...base, items });
+        return ok({ ...base, items: items.map(({ measured, ...q }) => q) });
     }
     if (d.kind === 'zoom') {
         const levels = (d.levels || []).map((q, i) => ({ icon: q.icon, t: i ? when(q.cue) : 0 }));
@@ -243,6 +257,7 @@ export function settled(d) {
         case 'zoom': return end(d.levels.map((q) => q.t + 0.8));
         case 'map': return end(d.places.map((q) => q.t + 0.5));
         case 'gauge': return end(Object.entries(d.t).map(([k, t]) => t + (k === 'drain' ? 3 : k === 'empty' ? 1.4 : 1.2)));
+        case 'bodies': return end([d.t.organs + (d.t.whole == null ? 1.6 : 2.6)]);
         case 'deaf': return end([d.t.spent + 1.6]);
         case 'split': return end([d.t.whole + 2.3, ...d.t.also.map((t) => t + 1.3)]);
         default: return 0;

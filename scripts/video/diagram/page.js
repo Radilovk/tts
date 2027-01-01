@@ -224,12 +224,17 @@ KIND.scale = (s) => {
         g.fillStyle = alpha(C.dim, 0.7 * ease(t / 0.8)); g.fillRect(W * 0.5 - W * 0.4 * ease(t / 1.2), base, W * 0.8 * ease(t / 1.2), 5 * U);
         s.items.forEach((q, i) => {
             const x = W * (0.5 + (0.72 * (i + 0.5 - n / 2)) / n), k = clamp((t - q.t) / 1.5), up = 1 - (1 - k) ** 3, h = Math.max(6 * U, ((base - top) * q.value) / max) * up, c = q.base ? '#7f93a5' : q.bad ? C.coral : C.gold;
+            // what one expects of it, before the voice says what it really is: a dashed outline that rises and is let go
+            if (q.guess) {
+                const u = on(t, q.guess.t, 1.3), gone = on(t, q.t, 0.9), gh = ((base - top) * q.guess.value) / max * u;
+                if (u > 0 && gone < 1) { g.save(); g.globalAlpha *= (1 - gone) * (0.75 + 0.25 * Math.sin(t * 3.5)); g.strokeStyle = C.dim; g.lineWidth = 7 * U; g.setLineDash([26 * U, 18 * U]); g.lineDashOffset = -t * 40 * U; g.beginPath(); g.roundRect(x - w / 2, base - gh, w, gh, [Math.min(16 * U, gh / 2), Math.min(16 * U, gh / 2), 0, 0]); g.stroke(); text('?', x, base - gh * 0.5, 120 * U * u, C.dim, { a: u }); g.restore(); }
+            }
             if (k > 0) {
                 const gr = g.createLinearGradient(0, base - h, 0, base); gr.addColorStop(0, c); gr.addColorStop(1, alpha(c, 0.25));
                 g.save(); g.shadowColor = alpha(c, 0.7); g.shadowBlur = 40 * U; g.fillStyle = gr; g.beginPath(); g.roundRect(x - w / 2, base - h, w, h, [Math.min(16 * U, h / 2), Math.min(16 * U, h / 2), 0, 0]); g.fill(); g.restore();
                 if (q.show) figure(q.show, x, base - h - 72 * U, 92 * U, t, q.t, c);
             }
-            if (q.icon) icon(q.icon, x, base + 96 * U, 130 * U * pop(t, Math.max(0.2, q.t - 0.9 - i * 0.1)), C.ink);
+            if (q.icon) icon(q.icon, x, base + 96 * U, 130 * U * pop(t, Math.max(0.2, (q.guess ? q.guess.t - 2 : q.t - 0.9) - i * 0.1)), C.ink);
         });
     };
 };
@@ -378,26 +383,28 @@ KIND.gauge = (s) => {
     };
 };
 
+// the two halves of one thing: a six-cornered and a five-cornered piece
+const poly = (n, x, y, r, c, o = {}) => {
+    if (r <= 0.5) return;
+    g.save(); g.globalAlpha *= o.a ?? 1; g.translate(x, y); g.rotate(o.rot || 0);
+    if (o.glow) { g.shadowColor = c; g.shadowBlur = o.glow * U; }
+    g.beginPath(); for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + (i * Math.PI * 2) / n; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath();
+    const gr = g.createLinearGradient(0, -r, 0, r); gr.addColorStop(0, col(c, '#ffffff', 0.2)); gr.addColorStop(1, col(c, '#000000', 0.25));
+    g.fillStyle = gr; g.lineJoin = 'round'; g.lineWidth = r * 0.22; g.strokeStyle = col(c, '#ffffff', 0.12); g.stroke(); g.fill(); g.restore();
+};
+const piece = (k, ...a) => poly(k ? 5 : 6, ...a);
+const pair = (x, y, r, open, lit) => {     // the two halves, joined
+    const d = r * mix(0.55, 1.28, open);
+    g.save(); g.globalAlpha *= open; g.strokeStyle = C.dim; g.lineWidth = 12 * U * (r / (130 * U)); g.beginPath(); g.moveTo(x - d, y); g.lineTo(x + d, y); g.stroke(); g.restore();
+    piece(0, x - d, y, r, C.ink, { a: open }); piece(1, x + d, y, r * 1.04, C.gold, { a: open, glow: 46 * lit });
+};
+
 // SPLIT: one thing that is two halves. First one half alone goes into the organ and nothing happens, then the other
 // and the organ fills; then the whole thing opens, and the harmful half is seen inside it, and inside others too.
 // t: { calm, harm, whole, also: [t…] }, into (organ), whole (icon), also: [icon…], show: the share, as said
 KIND.split = (s) => {
     const T = s.t, also = s.also || [];
     const ox = tall ? W * 0.5 : W * 0.66, oy = tall ? H * 0.56 : H * 0.52;
-    const poly = (n, x, y, r, c, o = {}) => {
-        if (r <= 0.5) return;
-        g.save(); g.globalAlpha *= o.a ?? 1; g.translate(x, y); g.rotate(o.rot || 0);
-        if (o.glow) { g.shadowColor = c; g.shadowBlur = o.glow * U; }
-        g.beginPath(); for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + (i * Math.PI * 2) / n; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath();
-        const gr = g.createLinearGradient(0, -r, 0, r); gr.addColorStop(0, col(c, '#ffffff', 0.2)); gr.addColorStop(1, col(c, '#000000', 0.25));
-        g.fillStyle = gr; g.lineJoin = 'round'; g.lineWidth = r * 0.22; g.strokeStyle = col(c, '#ffffff', 0.12); g.stroke(); g.fill(); g.restore();
-    };
-    const half = (k, ...a) => poly(k ? 5 : 6, ...a);
-    const pair = (x, y, r, open, lit) => {     // the two halves, joined
-        const d = r * mix(0.55, 1.28, open);
-        g.save(); g.globalAlpha *= open; g.strokeStyle = C.dim; g.lineWidth = 12 * U * (r / (130 * U)); g.beginPath(); g.moveTo(x - d, y); g.lineTo(x + d, y); g.stroke(); g.restore();
-        half(0, x - d, y, r, C.ink, { a: open }); half(1, x + d, y, r * 1.04, C.gold, { a: open, glow: 46 * lit });
-    };
     return (t) => {
         const show = ease(t / 0.8), whole = on(t, T.whole - 0.5, 0.9);
         const fill = t < T.harm ? 0 : ease((t - T.harm - 1) / 2.8);
@@ -411,7 +418,7 @@ KIND.split = (s) => {
                 const from = k ? T.harm : T.calm, to = k ? T.whole - 1 : T.harm - 0.7;
                 for (let i = 0; i < 40; i++) { const b = from + i * 0.36, u = (t - b) / 1.7; if (b > to || u <= 0 || u >= 1) continue; const q = clamp((u - 0.8) / 0.2);
                     const x = tall ? ox + (rnd(i) - 0.5) * 120 * U : mix(-60 * U, ox - size * 0.2, u), y = tall ? mix(-60 * U, oy - size * 0.2, u) : oy + (rnd(i + 9) - 0.5) * 130 * U * (1 - u * 0.5);
-                    half(k, x, y, 52 * U * (1 - 0.6 * q), k ? C.gold : C.ink, { rot: u * 2 + i, a: 1 - q, glow: k ? 20 : 0 }); }
+                    piece(k, x, y, 52 * U * (1 - 0.6 * q), k ? C.gold : C.ink, { rot: u * 2 + i, a: 1 - q, glow: k ? 20 : 0 }); }
             }
             g.restore();
         }
@@ -427,6 +434,67 @@ KIND.split = (s) => {
                 const a = pop(t, T.also[i], 0.6), n = also.length, qx = tall ? W * 0.5 : W * (0.5 + (i - (n - 1) / 2) * 0.36), qy = tall ? H * (0.52 + 0.2 * i) : H * 0.76;
                 if (a <= 0) return;
                 icon(q, qx - 190 * U, qy, 210 * U * a, C.ink, { a: clamp(a) }); pair(qx + 90 * U, qy, 62 * U * clamp(a), on(t, T.also[i] + 0.3, 0.6), on(t, T.also[i] + 0.8, 0.5));
+            });
+        }
+    };
+};
+
+// BODIES: the same amount comes into two bodies and is put away in two places: under the skin, or among the organs.
+// whole? opens into its halves first, and each half goes to its own body (also?: what else it is in)
+// t: { whole?, also: [], feed?, skin, liver?, organs, worse? }
+KIND.bodies = (s) => {
+    const T = s.t, also = s.also || [], first = T.whole != null, R = tall ? W * 0.215 : H * 0.27, pace = first ? 2.6 : 1.6, cy = tall ? H * 0.58 : H * 0.665;
+    const cx = (k) => W * (tall ? (k ? 0.745 : 0.255) : (k ? 0.72 : 0.28)), start = first ? T.feed - 1.3 : 0;
+    // half an outline from the neck to the hips, and the same one further in: between them lies what is under the skin
+    const side = [[0.13, -1.12], [0.15, -0.94], [0.5, -0.84], [0.66, -0.66], [0.6, -0.2], [0.55, 0.15], [0.62, 0.5], [0.72, 0.85], [0.74, 1.4]];
+    const outline = (d) => { const p = new Path2D(), l = (d ? side.slice(2) : side).map(([x, y], i) => [x - d * (d && !i ? 1.4 : 1), y + (d && i < 2 ? d * 0.8 : 0)]), all = [...l, ...l.map(([x, y]) => [-x, y]).reverse()]; p.moveTo(all[0][0] * R, all[0][1] * R);
+        for (let i = 1; i < all.length - 1; i++) { if (i === l.length - 1 || i === l.length) { p.lineTo(all[i][0] * R, all[i][1] * R); continue; } const q = all[i + 1]; p.quadraticCurveTo(all[i][0] * R, all[i][1] * R, ((all[i][0] + q[0]) / 2) * R, ((all[i][1] + q[1]) / 2) * R); }
+        p.lineTo(all.at(-1)[0] * R, all.at(-1)[1] * R); p.closePath(); return p; };
+    const arm = (k) => { const p = new Path2D(); p.moveTo(k * 0.6 * R, -0.62 * R); p.quadraticCurveTo(k * 0.9 * R, -0.2 * R, k * 0.92 * R, 0.2 * R); p.quadraticCurveTo(k * 0.95 * R, 0.5 * R, k * 0.9 * R, 0.78 * R); return p; };
+    const skin = outline(0), deep = outline(0.15), organs = [['liver', -0.13, -0.27, 0.56], ['stomach', 0.22, -0.08, 0.36], ['intestine', 0.02, 0.42, 0.62]];
+    const pick = (test, n, seed, gap = 0.075) => { const o = []; for (let i = 0; o.length < n && i < 6000; i++) { const x = (rnd(i + seed) - 0.5) * 1.8 * R, y = (rnd(i + seed + 7000) * 2.35 - 1.15) * R; if (test(x, y) && !o.some(([u, v]) => Math.hypot(u - x, v - y) < gap * R)) o.push([x, y]); } return o; };
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0);      // the tests below are in the outline's own measure
+    const inSkin = pick((x, y) => y > -0.62 * R && y < 1.25 * R && Math.abs(x) > 0.3 * R && g.isPointInPath(skin, x * 1.06, y) && !g.isPointInPath(deep, x * 0.95, y), 110, 11, 0.055).sort((p, q) => q[1] - p[1]);
+    const cells = pick((x, y) => y > -0.85 * R && g.isPointInPath(deep, x, y), 90, 500);
+    const among = pick((x, y) => y > -0.5 * R && y < 0.95 * R && g.isPointInPath(deep, x * 1.14, y), 64, 900).sort((p, q) => Math.hypot(...p) - Math.hypot(...q));
+    g.restore();
+    return (t) => {
+        const show = first ? on(t, start, 0.9) : ease(t / 0.8);
+        // --- the bodies
+        for (const k of [0, 1]) {
+            if (show <= 0) break;
+            const begin = k ? (T.liver ?? T.organs) : (T.feed ?? T.skin), fat = k ? (t < T.organs ? 0 : ease((t - T.organs) / pace)) : (t < T.skin ? 0 : ease((t - T.skin) / pace));
+            const lit = on(t, begin - 0.5, 0.8), x0 = cx(k), ill = k && T.worse != null ? on(t, T.worse, 1) : 0, wake = k && T.liver != null && t > T.liver ? ease((t - T.liver - 0.9) / 2) : fat;
+            g.save(); g.globalAlpha *= show * mix(0.4, 1, lit); g.translate(x0, cy + (1 - show) * 30 * U);
+            g.lineCap = 'round'; const edge = alpha(col(C.dim, C.coral, ill * (0.7 + 0.3 * Math.sin(t * 4))), 0.9), head = new Path2D(); head.ellipse(0, -1.33 * R, 0.235 * R, 0.29 * R, 0, 0, 7);
+            for (const a of [-1, 1]) { g.strokeStyle = edge; g.lineWidth = 0.25 * R; g.stroke(arm(a)); g.strokeStyle = '#16232f'; g.lineWidth = 0.25 * R - 10 * U; g.stroke(arm(a)); }
+            g.strokeStyle = edge; g.lineWidth = 9 * U; g.stroke(head); g.stroke(skin); g.fillStyle = '#16232f'; g.fill(head); g.fill(skin);
+            g.fillStyle = alpha(C.slate, 0.42); g.fill(skin); g.fillStyle = alpha('#0b1620', 0.55); g.fill(deep);
+            // every cell burns the first half: small lights all over the body
+            if (!k && T.feed != null) for (const [i, [x, y]] of cells.entries()) { const u = on(t, T.feed + 0.5 + rnd(i) * 2.2, 0.5); if (u > 0) { const b = 0.45 + 0.4 * Math.sin(t * (2 + rnd(i + 40) * 3) + i); g.fillStyle = alpha(C.teal, u * b * (1 - 0.45 * fat)); g.beginPath(); g.arc(x, y, 9 * U * u, 0, 7); g.fill(); } }
+            for (const [name, x, y, z] of organs) { const l = k && name === 'liver' ? wake : 0; icon(name, x * R, y * R, z * R * (1 + 0.1 * l), col(C.dim, C.coral, 0.85 * l), { a: k ? 0.85 : 0.5, glow: 30 * l }); }
+            if (k && T.liver != null) for (let i = 0; i < 12; i++) { const u = clamp(wake * 15 - i); if (u > 0) { const a = rnd(i) * 7, d = Math.sqrt(rnd(i + 50)); icon('drop', (-0.15 + Math.cos(a) * d * 0.14) * R, (-0.29 + Math.sin(a) * d * 0.1) * R, 0.13 * R * u, C.gold); } }
+            const at = k ? among : inSkin;
+            if (!k && fat > 0) { g.save(); g.globalAlpha *= 0.55 * fat; g.fillStyle = C.gold; g.beginPath(); g.rect(-R, -0.7 * R, 2 * R, 3 * R); g.clip(); const ring = new Path2D(); ring.addPath(skin); ring.addPath(deep); g.fill(ring, 'evenodd'); g.restore(); }
+            at.forEach(([x, y], i) => { const u = clamp(fat * (at.length + 8) - i, 0, 1); if (u > 0) icon('drop', x, y, (k ? 0.13 : 0.115) * R * u, C.gold, { glow: k ? 10 : 5 }); });
+            g.restore();
+            // what comes in: the first half to everybody, the second straight to the liver
+            const from = k ? T.liver : T.feed; if (from == null) continue;
+            const to = k ? T.organs + 1.5 : T.skin + 1.5;
+            for (let i = 0; i < 40; i++) { const b = from - 0.2 + i * 0.3, u = (t - b) / 1.3; if (b > to || u <= 0 || u >= 1) continue;
+                const tx = k ? x0 - 0.13 * R : x0 + (rnd(i) - 0.5) * 0.9 * R, ty = k ? cy - 0.3 * R : cy + (rnd(i + 30) * 1.5 - 0.7) * R, y0 = cy - 1.7 * R, q = clamp((u - 0.75) / 0.25);
+                piece(k, mix(x0, tx, u * u), mix(y0, ty, u * u), 0.075 * R * (1 - 0.5 * q), k ? C.gold : C.ink, { a: (1 - q) * Math.min(1, u * 8), rot: u * 2 + i }); }
+        }
+        // --- first the whole thing, which opens into its halves, and each goes over its own body
+        if (first) {
+            const go = ease((t - start) / 1.3), many = also.length ? on(t, T.also[0] - 0.4, 0.9) * (1 - go) : 0, y = mix(H * mix(0.5, 0.34, many), cy - 1.95 * R, go), r = 150 * U * mix(mix(1, 0.72, many), 0.36, go), open = ease((t - T.whole - 0.9) / 1.1);
+            icon(s.whole || 'cube', W / 2, y, 380 * U * pop(t, 0.3, 0.7) * (1 - 0.3 * open), C.ink, { a: 1 - open });
+            if (go <= 0) pair(W / 2, y, r, open, on(t, T.whole + 1.7, 0.6) * (0.8 + 0.2 * Math.sin(t * 3)));
+            else for (const k of [0, 1]) piece(k, mix(W / 2 + (k ? 1 : -1) * r * 1.28, cx(k), go), y, r, k ? C.gold : C.ink, { glow: 26 });
+            also.forEach((q, i) => {
+                const a = clamp(pop(t, T.also[i], 0.6)) * (1 - clamp(go * 2)), n = also.length, qx = tall ? W * 0.5 : W * (0.5 + (i - (n - 1) / 2) * 0.36), qy = tall ? H * (0.52 + 0.2 * i) : H * 0.76;
+                if (a <= 0) return;
+                icon(q, qx - 190 * U, qy, 210 * U * a, C.ink, { a }); g.save(); g.globalAlpha *= a; pair(qx + 90 * U, qy, 62 * U, on(t, T.also[i] + 0.3, 0.6), on(t, T.also[i] + 0.8, 0.5)); g.restore();
             });
         }
     };

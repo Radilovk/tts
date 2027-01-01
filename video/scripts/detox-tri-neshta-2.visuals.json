@@ -122,83 +122,65 @@
   },
   {
    "kind": "scale",
-   "from": "Half of the whole apple",
-   "to": "It took forty-one",
+   "from": "The juice leaves your stomach",
+   "to": "almost as fast as the juice",
    "items": [
     {
      "value": 65,
-     "show": "65",
      "icon": "fruits",
-     "cue": "sixty-five minutes"
+     "cue": "leaves your stomach",
+     "measured": true
     },
     {
      "value": 38,
-     "show": "38",
+     "show": "−40 %",
      "icon": "drop",
-     "cue": "thirty-eight"
+     "cue": "forty percent",
+     "measured": true
     },
     {
      "value": 41,
-     "show": "41",
      "icon": "bowl_food",
-     "cue": "forty-one"
+     "cue": "almost as fast",
+     "guess": {
+      "value": 65,
+      "cue": "behave like the apple"
+     },
+     "measured": true
     }
    ]
   },
   {
-   "kind": "flow",
-   "from": "When fruit sugar, fructose, comes slowly",
-   "to": "It makes fat",
-   "thing": "cube",
-   "stations": [
-    {
-     "icon": "mouth"
-    },
-    {
-     "icon": "intestine"
-    },
-    {
-     "icon": "liver"
-    }
-   ],
-   "events": [
-    {
-     "cue": "the gut takes care",
-     "at": 1,
-     "does": "break"
-    },
-    {
-     "cue": "the guard is run over",
-     "at": 1,
-     "does": "off"
-    },
-    {
-     "cue": "straight to the liver",
-     "at": 2,
-     "does": "fill"
-    }
-   ]
-  },
-  {
-   "kind": "split",
-   "from": "Other men in the same study",
-   "to": "So are honey and corn syrup",
-   "into": "liver",
+   "kind": "bodies",
+   "from": "Because sugar is two",
+   "to": "around your organs",
    "whole": "cube",
-   "show": "½",
-   "calm": "drank just as much glucose",
-   "harm": "So it isn't just any sugar",
-   "at": "Ordinary white sugar",
    "also": [
     {
-     "icon": "drop",
-     "cue": "honey"
+     "icon": "fruits",
+     "cue": "it's in the juice"
     },
     {
-     "icon": "grains",
-     "cue": "corn syrup"
+     "icon": "cube",
+     "cue": "in the white sugar"
     }
-   ]
+   ],
+   "at": {
+    "whole": "two sugars in one",
+    "feed": "feeds everybody",
+    "skin": "insulin puts away",
+    "liver": "straight to the liver",
+    "organs": "builds up in the liver"
+   }
+  },
+  {
+   "kind": "bodies",
+   "from": "On glucose, the new fat",
+   "to": "around the organs",
+   "at": {
+    "skin": "the new fat went",
+    "organs": "went around the organs"
+   }
   },
   {
    "kind": "deaf",
@@ -301,44 +283,44 @@
    "source": 3
   },
   {
-   "cue": "sixty-five minutes",
+   "cue": "forty percent less time",
    "source": 4
   },
   {
-   "cue": "has been watched in mice",
-   "source": 5
+   "cue": "straight to the liver",
+   "source": 16
   },
   {
    "cue": "fat twice as fast",
-   "source": 6
+   "source": 5
   },
   {
    "cue": "In another study, two groups",
-   "source": 15
-  },
-  {
-   "cue": "a liver full of fat",
-   "source": 17
-  },
-  {
-   "cue": "the older they looked",
    "source": 14
   },
   {
+   "cue": "a liver full of fat",
+   "source": 16
+  },
+  {
+   "cue": "the older they looked",
+   "source": 13
+  },
+  {
    "cue": "One explanation is",
-   "source": 8
+   "source": 7
   },
   {
    "cue": "eighteen percent more",
+   "source": 8
+  },
+  {
+   "cue": "to see a likely reason",
    "source": 9
   },
   {
-   "cue": "found in mice",
-   "source": 10
-  },
-  {
    "cue": "turns into uric acid",
-   "source": 13
+   "source": 12
   }
  ],
  "air": [
