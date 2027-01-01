@@ -127,11 +127,21 @@ export function timed(d, sentences) {
         if (l.some((v, i) => v == null || (i && v < l[i - 1] + 0.4))) return no('стъпките не са по ред');
         return ok({ ...base, ...(at.whole ? { whole: d.whole || 'cube', also: also.map((q) => q.icon) } : {}), t });
     }
+    // (by hand too: one among many who look the same carries it inside; what began inside goes on outside; page.js CROWD, SPREAD)
+    if (d.kind === 'crowd' || d.kind === 'spread') {
+        const many = d.kind === 'crowd', x = bad(many ? d.organ || 'liver' : d.by || 'pancreas'), at = d.at || {}, t = {};
+        if (x) return no(`няма картинка „${x}“`);
+        if (many && (!(d.n >= 3 && d.n <= 20) || !isSaid(d.n, said))) return no(`${d.n} не се казва`);
+        for (const k of many ? ['one', 'inside'] : ['store', 'hold', 'broke', 'hard']) { if (!at[k] && (k === 'broke' || k === 'hard')) continue; t[k] = when(at[k]); if (t[k] == null) return no(`не се казва: „${at[k]}“`); }
+        const l = Object.values(t);
+        if (l.some((v, i) => i && v < l[i - 1] + 0.3)) return no('стъпките не са по ред');
+        return ok({ ...base, ...(many ? { n: d.n, organ: d.organ || 'liver' } : { by: d.by || 'pancreas' }), t });
+    }
     // (by hand too: one calls, the other hears, then hears no more; page.js DEAF)
     if (d.kind === 'deaf') {
         const x = bad(d.caller, d.called, d.with || 'cube'), at = d.at || {}, t = {};
         if (!d.caller || !d.called || x) return no(`няма картинка „${x || 'caller/called'}“`);
-        for (const k of ['call', 'stop', 'full', 'pour', 'louder', 'spent']) { t[k] = when(at[k]); if (t[k] == null) return no(`не се казва: „${at[k]}“`); }
+        for (const k of ['call', 'stop', 'full', 'pour', 'louder', 'spent']) { if (k === 'spent' && !at[k]) continue; t[k] = when(at[k]); if (t[k] == null) return no(`не се казва: „${at[k]}“`); }
         const l = Object.values(t);
         if (l.some((v, i) => i && v < l[i - 1] + 0.3)) return no('стъпките не са по ред');
         return ok({ ...base, from: d.caller, to: d.called, with: d.with || 'cube', t });
@@ -258,7 +268,9 @@ export function settled(d) {
         case 'map': return end(d.places.map((q) => q.t + 0.5));
         case 'gauge': return end(Object.entries(d.t).map(([k, t]) => t + (k === 'drain' ? 3 : k === 'empty' ? 1.4 : 1.2)));
         case 'bodies': return end([d.t.organs + (d.t.whole == null ? 1.6 : 2.5)]);
-        case 'deaf': return end([d.t.spent + 1.6]);
+        case 'crowd': return end([d.t.inside + 1.3]);
+        case 'spread': return end([d.t.store + 5.5, (d.t.hard ?? d.t.hold) + 0.9]);
+        case 'deaf': return end([d.t.spent == null ? d.t.louder + 1.8 : d.t.spent + 1.6]);
         case 'split': return end([d.t.whole + 2.3, ...d.t.also.map((t) => t + 1.3)]);
         default: return 0;
     }

@@ -12,7 +12,7 @@ Footage:
 • Protein Data Bank — human AMPK, PDB 4RER; model drawn with 3Dmol.js (CC0): https://www.rcsb.org/structure/4RER
 • Pixabay — twawer2000 (Pixabay Content License): https://pixabay.com/videos/id-136458/
 • Pixabay — swiftsciencewriting (Pixabay Content License): https://pixabay.com/photos/virus-pathogen-antibody-antibodies-5741636/
-• Mixkit (Mixkit Stock Video Free License, mixkit.co/free-stock-video), clips 10428, 10436, 12909, 13079, 17733, 21338, 21345, 21380, 24849, 25438, 28980, 33112, 33738, 3535, 3951, 3953, 3954, 3968, 40518, 42130, 43039, 45847, 46085, 46366, 4733, 4750, 4773, 47739, 4779, 48092, 48341, 48342, 48385, 5078, 5079, 5084, 901
+• Mixkit (Mixkit Stock Video Free License, mixkit.co/free-stock-video), clips 10428, 10436, 12909, 13079, 17733, 21338, 21345, 21380, 24849, 25438, 26092, 28980, 33112, 33738, 3535, 3951, 3953, 3954, 3968, 40518, 42130, 43039, 45847, 46085, 46366, 4733, 4750, 4773, 47739, 4779, 48092, 48341, 48342, 48385, 5078, 5079, 5084, 901
 • Pixabay — JugosLocos (Pixabay Content License): https://pixabay.com/photos/smoothie-basil-green-apple-herb-6303042/
 • Pixabay — Engin_Akyurt (Pixabay Content License): https://pixabay.com/videos/id-78731/
 • Pixabay — Kmeel_com (Pixabay Content License): https://pixabay.com/videos/id-95617/
@@ -41,7 +41,6 @@ Footage:
 • Pixabay — NickyPe (Pixabay Content License): https://pixabay.com/videos/id-90594/
 • Pixabay — neelam279 (Pixabay Content License): https://pixabay.com/photos/apple-compote-apple-harvest-7487506/
 • Pixabay — StockSnap (Pixabay Content License): https://pixabay.com/photos/people-man-guy-alone-cafe-2562892/
-• Pixabay — TPMotion (Pixabay Content License): https://pixabay.com/videos/id-82601/
 • Pixabay — PublicDomainPictures (Pixabay Content License): https://pixabay.com/photos/apple-bite-diet-eat-face-female-15687/
 • Unsplash — Caroline Attwood (Unsplash License): https://unsplash.com/photos/woman-drinking-strawberry-shake-XB1Hf_4z80w
 • Pixabay — Engin_Akyurt (Pixabay Content License): https://pixabay.com/videos/id-45287/

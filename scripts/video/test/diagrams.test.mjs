@@ -180,3 +180,15 @@ test('the same amount put away in two bodies; a bar measured in the source, and 
     assert.ok(r.spec.items[1].guess.t < r.spec.items[1].t && !('measured' in r.spec.items[1]));
     assert.ok(timed({ ...bar, items: bar.items.map(({ measured, ...q }) => q) }, two).error, 'an unsaid number without the mark is refused');
 });
+
+test('one among ten who look the same; then what began inside goes on outside', () => {
+    const list = estimate('From the outside you may see nothing at all. About one slim person in ten has a fatty liver.\n\nInsulin makes the body store fat and hold on to it. Something inside broke first, and that weight can be harder to lose.');
+    const crowd = { kind: 'crowd', from: 'From the outside', to: 'a fatty liver', n: 10, organ: 'liver', at: { one: 'one slim person', inside: 'a fatty liver' } };
+    const a = timed(crowd, list);
+    assert.equal(a.error, undefined);
+    assert.ok(a.spec.n === 10 && settled(a.spec) > a.spec.t.inside);
+    assert.ok(timed({ ...crowd, n: 12 }, list).error, 'the number of people is the one said');
+    const spread = { kind: 'spread', from: 'Insulin makes', to: 'harder to lose', by: 'pancreas', at: { store: 'store fat', hold: 'hold on', broke: 'inside broke', hard: 'harder to lose' } };
+    assert.equal(timed(spread, list).error, undefined);
+    assert.ok(timed({ ...spread, at: { ...spread.at, store: 'harder to lose' } }, list).error);
+});

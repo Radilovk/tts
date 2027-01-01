@@ -451,12 +451,10 @@ const FIGURE = [
     [0.67, 0.95, 0.8, 2.3], [0.59, 1.02, 0.94, 2.68], [0.54, 1.1, 1.0, 3.02], [0.58, 1.18, 0.96, 3.36], [0.68, 1.27, 0.82, 3.72], [0.73, 1.3, 0.76, 4.1], [0.7, 1.2, 0.71, 4.55], [0.61, 1.01, 0.61, 5.02], [0.51, 0.8, 0.51, 5.45], [0.53, 0.84, 0.53, 5.9], [0.47, 0.74, 0.47, 6.35], [0.35, 0.52, 0.35, 6.9],
     [0.38, 0.53, 0.38, 7.18], [0.5, 0.65, 0.5, 7.36], [0.42, 0.57, 0.42, 7.45], [0.2, 0.27, 0.2, 7.42], [0.17, 0.2, 0.17, 7.12], [0.19, 0.17, 0.19, 6.85], [0.15, 0.1, 0.15, 6.3], [0.13, 0.07, 0.13, 5.85], [0.18, 0.1, 0.18, 5.42], [0.1, 0.04, 0.1, 4.85], [0.03, 0.02, 0.03, 4.25], [0, 0, 0, 4.06],
 ];
-KIND.bodies = (s) => {
-    const T = s.t, also = s.also || [], first = T.whole != null, M = tall ? W / 7.9 : H * 0.113, top = tall ? H * 0.5 - 3.3 * M : H * 0.985 - 7.5 * M, pace = first ? 2.4 : 1.6;
-    const cx = (k) => W * (tall ? (k ? 0.745 : 0.255) : (k ? 0.69 : 0.31)), start = first ? T.feed - 1.3 : 0;
-    // the outline at u (0 slim, 1 heavy), which: 1 under the skin, 2 among the organs
-    const body = (which, u, open) => {
-        const h = FIGURE.map((q) => [mix(q[0], q[which], u) * M, q[3] * M]), l = [...h, ...h.slice(0, -1).map(([x, y]) => [-x, y]).reverse()], p = new Path2D(), n = l.length;
+const person = (M) => {
+    // the outline at u (0 slim, 1 heavy), which: 1 under the skin, 2 among the organs; also: how much of that second one remains
+    const body = (which, u, open, also = 0) => {
+        const h = FIGURE.map((q) => [(mix(q[0], q[which], u) + also * (1 - u) * (q[2] - q[0])) * M, q[3] * M]), l = [...h, ...h.slice(0, -1).map(([x, y]) => [-x, y]).reverse()], p = new Path2D(), n = l.length;
         p.moveTo(...l[0]);
         for (let i = 0; i < n - 1; i++) { const a = l[Math.max(0, i - 1)], b = l[i], c = l[i + 1], d = l[Math.min(n - 1, i + 2)]; p.bezierCurveTo(b[0] + (c[0] - a[0]) / 6, b[1] + (c[1] - a[1]) / 6, c[0] - (d[0] - b[0]) / 6, c[1] - (d[1] - b[1]) / 6, ...c); }
         if (!open) p.closePath();      // (the edge is drawn open at the neck, the head sits on it)
@@ -472,7 +470,13 @@ KIND.bodies = (s) => {
     const under = pick((x, y) => g.isPointInPath(heavy, x, y) && !g.isPointInPath(slim, x, y), 420, 11, 0.085);
     const among = pick((x, y) => y > 2.1 * M && y < 3.95 * M && Math.hypot(x / (1.05 * M), (y - 3.02 * M) / M) < 1 && Math.abs(x) < waist(y / M) * M, 150, 900, 0.115).sort((p, q) => Math.hypot(p[0], p[1] - 3 * M) - Math.hypot(q[0], q[1] - 3 * M));
     g.restore();
-    const blob = (x, y, r, a = 1) => { if (r < 0.5) return; const gr = g.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r); gr.addColorStop(0, '#ffe6a3'); gr.addColorStop(0.45, C.gold); gr.addColorStop(1, '#b97a1c'); g.save(); g.globalAlpha *= a; g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.restore(); };
+    return { body, face, slim, organs, cells, under, among };
+};
+const blob = (x, y, r, a = 1) => { if (r < 0.5) return; const gr = g.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r); gr.addColorStop(0, '#ffe6a3'); gr.addColorStop(0.45, C.gold); gr.addColorStop(1, '#b97a1c'); g.save(); g.globalAlpha *= a; g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.restore(); };
+KIND.bodies = (s) => {
+    const T = s.t, also = s.also || [], first = T.whole != null, M = tall ? W / 7.9 : H * 0.113, top = tall ? H * 0.5 - 3.3 * M : H * 0.985 - 7.5 * M, pace = first ? 2.4 : 1.6;
+    const cx = (k) => W * (tall ? (k ? 0.745 : 0.255) : (k ? 0.69 : 0.31)), start = first ? T.feed - 1.3 : 0;
+    const { body, face, slim, organs, cells, under, among } = person(M);
     return (t) => {
         const show = first ? on(t, start, 0.9) : ease(t / 0.8);
         // nearer to the organs while the second half does its work, and back to see the two whole people
@@ -527,11 +531,71 @@ KIND.bodies = (s) => {
     };
 };
 
+// CROWD: people who look the same, and one of them carries something inside that nobody sees.   n, organ, t: { one, inside }
+KIND.crowd = (s) => {
+    const T = s.t, n = s.n || 10, rows = tall ? 2 : 1, per = Math.ceil(n / rows), step = (W * 0.94) / per, M = Math.min(step / 2.85, (H * 0.8) / rows / 7.9), P = person(M), who = s.who ?? Math.floor(per * 0.6);
+    const at = (i) => [W / 2 + ((i % per) - (per - 1) / 2) * step, H * (rows === 1 ? 0.5 : 0.28 + 0.44 * Math.floor(i / per)) - 3.75 * M], [fx, fy] = at(who), [name, ox, oy, size] = P.organs.find((o) => o[0] === (s.organ || 'liver')) || P.organs[0];
+    return (t) => {
+        const one = on(t, T.one, 1), fat = ease((t - T.inside) / 1.0), near = ease((t - T.one - 0.3) / 2.4), z = 1 + (tall ? 0.9 : 1.25) * near;
+        g.save(); g.translate(W / 2, H / 2); g.scale(z, z); g.translate(-mix(W / 2, tall ? mix(W / 2, fx, 0.75) : fx, near), -mix(H / 2, fy + 3.1 * M, near));
+        for (let i = 0; i < n; i++) {
+            const [x, y] = at(i), a = ease((t - 0.07 * i) / 0.6), mine = i === who, lit = mine ? 1 : 1 - 0.75 * one; if (a <= 0) continue;
+            g.save(); g.globalAlpha *= a; g.translate(x, y + (1 - a) * 24 * U); g.scale(1, 1 + 0.004 * Math.sin(t * 1.7 + i));
+            const c = g.createLinearGradient(-M, 0, 1.4 * M, 7.5 * M); c.addColorStop(0, col('#22303d', '#4b6a80', lit)); c.addColorStop(1, col('#18222c', '#1f3140', lit));
+            g.save(); g.shadowColor = alpha(C.teal, 0.3 * lit); g.shadowBlur = 24 * U; g.fillStyle = c; g.fill(P.slim); g.restore();
+            g.strokeStyle = alpha(col('#3b4f5f', '#a9c6d6', lit), 0.95); g.lineWidth = 3 * U; g.lineJoin = g.lineCap = 'round'; g.stroke(P.body(1, 0, true)); g.fillStyle = c; g.fill(P.face(0)); g.stroke(P.face(0));
+            if (mine && one > 0) {
+                for (const [q, px, py, ps] of P.organs) if (q !== name) icon(q, px * M, py * M, ps * M, '#8fa6b5', { a: 0.55 * one });
+                icon(name, ox * M, oy * M, size * M * (1 + 0.3 * fat), col('#8fa6b5', C.coral, fat), { a: one, glow: 24 * fat });
+                for (let k = 0; k < 14; k++) { const u = clamp(fat * 18 - k); if (u > 0) { const v = rnd(k) * 7, d = Math.sqrt(rnd(k + 50)); blob((ox - 0.03 + Math.cos(v) * d * 0.23) * M, (oy - 0.02 + Math.sin(v) * d * 0.13) * M, 0.055 * M * u); } }
+            }
+            g.restore();
+        }
+        g.restore();
+    };
+};
+
+// SPREAD: what began inside goes on outside. One slim person with fat around the organs; the caller keeps calling, and the
+// whole body begins to store: it grows all over, and what is stored is locked in.   by: the caller, t: { store, hold, broke?, hard? }
+KIND.spread = (s) => {
+    const T = s.t, M = tall ? H * 0.085 : H * 0.118, px = W * (tall ? 0.5 : 0.63), py = tall ? H * 0.3 : H * 0.5 - 3.75 * M, P = person(M), ax = tall ? W * 0.5 : W * 0.23, ay = tall ? H * 0.14 : H * 0.4, as = 270 * U;
+    return (t) => {
+        const show = ease(t / 0.8), fat = ease((t - T.store) / 5.5), held = T.hold == null ? 0 : on(t, T.hold, 0.7), broke = T.broke == null ? 0 : on(t, T.broke, 0.7), hard = T.hard == null ? 0 : on(t, T.hard, 0.6), inside = 0.5;
+        const now = P.body(1, fat, false, inside), head = P.face(fat);
+        g.save(); g.globalAlpha *= show;
+        // the calls that do not stop
+        const d0 = as * 0.5, d1 = Math.hypot(px - ax, py + 2.6 * M - ay) - 1.15 * M, dir = Math.atan2(py + 2.6 * M - ay, px - ax); g.lineCap = 'round';
+        for (let b = -1.2; b < t; b += 0.42) { const u = (t - b) / 1.15; if (u <= 0 || u >= 1) continue; g.strokeStyle = alpha(C.teal, 0.85 * Math.min(1, u * 6) * (1 - ease((u - 0.75) / 0.25))); g.lineWidth = 19 * U; g.beginPath(); g.arc(ax, ay, mix(d0, d1, u), dir - 0.42, dir + 0.42); g.stroke(); }
+        icon(s.by || 'pancreas', ax, ay, as * (1.1 + 0.03 * Math.sin(t * 15)), C.teal, { glow: 34 });
+        // the person
+        g.translate(px, py);
+        const c = g.createLinearGradient(-1.2 * M, 0, 1.4 * M, 7.5 * M); c.addColorStop(0, '#4b6a80'); c.addColorStop(1, '#1f3140');
+        g.save(); g.shadowColor = alpha(C.teal, 0.35); g.shadowBlur = 40 * U; g.fillStyle = c; g.fill(now); g.restore();
+        if (fat > 0) {
+            g.save(); const ring = new Path2D(); ring.addPath(now); ring.addPath(P.slim); g.clip(ring, 'evenodd');
+            const gr = g.createLinearGradient(-1.6 * M, 0, 1.6 * M, 0); gr.addColorStop(0, '#d8962c'); gr.addColorStop(0.5, '#f2b544'); gr.addColorStop(1, '#b9781d'); g.fillStyle = gr; g.globalAlpha *= clamp(fat * 5); g.fill(now);
+            P.under.forEach(([x, y], i) => blob(x, y, M * (0.055 + 0.03 * rnd(i + 3)) * (1 + 0.05 * Math.sin(t * 2 + i)), 0.85)); g.restore();
+            g.save(); g.globalAlpha *= 0.8 * clamp(fat * 3); g.strokeStyle = '#6d4512'; g.lineWidth = 2.5 * U; g.lineJoin = 'round'; g.stroke(P.slim); g.restore();
+        }
+        const beat = broke * (1 - hard) * (0.5 + 0.5 * Math.sin((t - T.broke) * 7));
+        P.among.forEach(([x, y], i) => blob(x * 0.72, 3 * M + (y - 3 * M) * 0.82, M * (0.075 + 0.03 * rnd(i + 3)) * (1 + 0.05 * Math.sin(t * 2 + i)), 0.95 - 0.35 * broke));
+        for (const [name, x, y, size] of P.organs) { const l = name === 'liver' ? 1 : 0; icon(name, x * M, y * M, size * M * (1 + l * (0.14 + 0.35 * broke + 0.12 * beat)), l ? C.coral : '#8fa6b5', { glow: l * (22 + 40 * broke) }); }
+        g.strokeStyle = alpha('#a9c6d6', 0.95); g.lineWidth = 4 * U; g.lineJoin = g.lineCap = 'round'; g.stroke(P.body(1, fat, true, inside)); g.fillStyle = c; g.fill(head); g.stroke(head);
+        // what tries to leave, and comes back
+        if (hard > 0) for (let i = 0; i < 16; i++) {
+            const k = i % 2 ? 1 : -1, y = (1.7 + 3.9 * rnd(i + 70)) * M, v = ((t - T.hard) * 0.75 + rnd(i + 20)) % 1, edge = Math.max(...FIGURE.filter((q) => Math.abs(q[3] - y / M) < 0.35).map((q) => q[1])), out = Math.sin(Math.PI * v) * 0.42;
+            blob(k * (edge - 0.05 + out) * M, y, 0.085 * M, hard * clamp(out * 9));
+        }
+        if (held > 0) icon('lock', (tall ? 2.35 : 2.75) * M, 2.9 * M, 1.35 * M * pop(t, T.hold, 0.6) * (1 + 0.1 * hard * Math.sin((t - T.hard) * 6)), C.gold, { glow: 26 + 30 * hard });
+        g.restore();
+    };
+};
+
 // DEAF: one calls, the other obeys; then it fills up, hears no more and goes on pouring; the caller calls louder,
 // until it cannot. from (the caller), to (the one called), with: what it pours into the stream below
 // t: { call, stop, full, pour, louder, spent }
 KIND.deaf = (s) => {
-    const T = s.t, N = 150;
+    const T = { spent: 1e6, ...s.t }, N = 150;      // (spent may be left for a later picture)
     const ax = tall ? W * 0.5 : W * 0.23, ay = tall ? H * 0.2 : H * 0.36, bx = tall ? W * 0.5 : W * 0.68, by = tall ? H * 0.47 : H * 0.36;
     const sy = tall ? H * 0.74 : H * 0.83, sh = 150 * U, as = 300 * U, bs = 430 * U, dir = tall ? Math.PI / 2 : 0;
     const out = by + bs * 0.34;
@@ -539,7 +603,7 @@ KIND.deaf = (s) => {
     const born = [];
     for (let t = -6; born.length < N && t < (s.d || 40);) { const open = t < T.stop + 0.5 || t >= T.pour, flood = t >= T.pour ? ease((t - T.pour) / 3) : 0; if (open) born.push(t); t += mix(0.85, 0.2, flood); }
     const calls = [];       // each call: when, how loud
-    for (let t = T.call; t < T.spent + 0.2;) { const loud = t < T.louder ? 0 : ease((t - T.louder) / 2.2); calls.push([t, loud]); t += mix(0.8, 0.36, loud); }
+    for (let t = T.call; t < Math.min(T.spent + 0.2, (s.d || 40) + 1);) { const loud = t < T.louder ? 0 : ease((t - T.louder) / 2.2); calls.push([t, loud]); t += mix(0.8, 0.36, loud); }
     return (t) => {
         const show = ease(t / 0.8), fat = ease((t - T.full) / 1.8), loud = on(t, T.louder, 1.6), spent = on(t, T.spent, 1.5), high = T.pour > t ? 0 : ease((t - T.pour) / 6);
         g.save(); g.globalAlpha *= show;

@@ -183,9 +183,20 @@
    }
   },
   {
+   "kind": "crowd",
+   "from": "From the outside",
+   "to": "has a fatty liver",
+   "n": 10,
+   "organ": "liver",
+   "at": {
+    "one": "one slim person",
+    "inside": "has a fatty liver"
+   }
+  },
+  {
    "kind": "deaf",
    "from": "Insulin tells the liver",
-   "to": "that's type two diabetes",
+   "to": "That's called insulin resistance",
    "caller": "pancreas",
    "called": "liver",
    "with": "cube",
@@ -194,8 +205,19 @@
     "stop": "stop",
     "full": "a liver full of fat",
     "pour": "keeps pouring",
-    "louder": "shouts louder",
-    "spent": "can't shout any louder"
+    "louder": "shouts louder"
+   }
+  },
+  {
+   "kind": "spread",
+   "from": "And insulin has another job",
+   "to": "harder to lose",
+   "by": "pancreas",
+   "at": {
+    "store": "store fat",
+    "hold": "hold on to it",
+    "broke": "something inside broke",
+    "hard": "harder to lose"
    }
   },
   {
@@ -291,16 +313,24 @@
    "source": 16
   },
   {
-   "cue": "fat twice as fast",
-   "source": 5
+   "cue": "In one study, two groups",
+   "source": 14
   },
   {
-   "cue": "In another study, two groups",
-   "source": 14
+   "cue": "one slim person in ten",
+   "source": 17
   },
   {
    "cue": "a liver full of fat",
    "source": 16
+  },
+  {
+   "cue": "makes the body store fat",
+   "source": 18
+  },
+  {
+   "cue": "that kind of weight",
+   "source": 19
   },
   {
    "cue": "the older they looked",
