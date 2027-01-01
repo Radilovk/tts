@@ -257,7 +257,7 @@ export function settled(d) {
         case 'zoom': return end(d.levels.map((q) => q.t + 0.8));
         case 'map': return end(d.places.map((q) => q.t + 0.5));
         case 'gauge': return end(Object.entries(d.t).map(([k, t]) => t + (k === 'drain' ? 3 : k === 'empty' ? 1.4 : 1.2)));
-        case 'bodies': return end([d.t.organs + (d.t.whole == null ? 1.6 : 2.6)]);
+        case 'bodies': return end([d.t.organs + (d.t.whole == null ? 1.6 : 2.5)]);
         case 'deaf': return end([d.t.spent + 1.6]);
         case 'split': return end([d.t.whole + 2.3, ...d.t.also.map((t) => t + 1.3)]);
         default: return 0;

@@ -439,58 +439,85 @@ KIND.split = (s) => {
     };
 };
 
-// BODIES: the same amount comes into two bodies and is put away in two places: under the skin, or among the organs.
+// BODIES: the same amount comes into two slim people and is put away in two places. One grows all over, under the skin:
+// arms, hips, seat, legs. The other keeps thin arms and legs, and only the belly grows, from the inside, around the organs.
 // whole? opens into its halves first, and each half goes to its own body (also?: what else it is in)
-// t: { whole?, also: [], feed?, skin, liver?, organs, worse? }
+// t: { whole?, also: [], feed?, skin, liver?, organs }
+// half an outline, from the top of the neck round the arm and the leg to the crotch, one head high a unit:
+// [x slim, x with fat under the skin, x with fat among the organs, y, y with fat]
+const FIGURE = [
+    [0.2, 0.3, 0.2, 0.86], [0.21, 0.34, 0.21, 1.12], [0.36, 0.52, 0.37, 1.31], [0.68, 0.86, 0.7, 1.43], [0.88, 1.12, 0.92, 1.6], [0.97, 1.3, 1.03, 1.95], [1.03, 1.46, 1.13, 2.4], [1.1, 1.6, 1.24, 2.85], [1.2, 1.7, 1.35, 3.3], [1.27, 1.74, 1.42, 3.62],
+    [1.35, 1.82, 1.5, 3.84], [1.36, 1.84, 1.51, 4.08], [1.29, 1.77, 1.44, 4.24], [1.2, 1.66, 1.35, 4.08], [1.13, 1.55, 1.28, 3.74], [1.03, 1.38, 1.18, 3.34], [0.91, 1.17, 1.06, 2.9], [0.82, 1.03, 0.93, 2.45], [0.73, 0.94, 0.79, 2.05],
+    [0.67, 0.95, 0.8, 2.3], [0.59, 1.02, 0.94, 2.68], [0.54, 1.1, 1.0, 3.02], [0.58, 1.18, 0.96, 3.36], [0.68, 1.27, 0.82, 3.72], [0.73, 1.3, 0.76, 4.1], [0.7, 1.2, 0.71, 4.55], [0.61, 1.01, 0.61, 5.02], [0.51, 0.8, 0.51, 5.45], [0.53, 0.84, 0.53, 5.9], [0.47, 0.74, 0.47, 6.35], [0.35, 0.52, 0.35, 6.9],
+    [0.38, 0.53, 0.38, 7.18], [0.5, 0.65, 0.5, 7.36], [0.42, 0.57, 0.42, 7.45], [0.2, 0.27, 0.2, 7.42], [0.17, 0.2, 0.17, 7.12], [0.19, 0.17, 0.19, 6.85], [0.15, 0.1, 0.15, 6.3], [0.13, 0.07, 0.13, 5.85], [0.18, 0.1, 0.18, 5.42], [0.1, 0.04, 0.1, 4.85], [0.03, 0.02, 0.03, 4.25], [0, 0, 0, 4.06],
+];
 KIND.bodies = (s) => {
-    const T = s.t, also = s.also || [], first = T.whole != null, R = tall ? W * 0.215 : H * 0.27, pace = first ? 2.6 : 1.6, cy = tall ? H * 0.58 : H * 0.665;
-    const cx = (k) => W * (tall ? (k ? 0.745 : 0.255) : (k ? 0.72 : 0.28)), start = first ? T.feed - 1.3 : 0;
-    // half an outline from the neck to the hips, and the same one further in: between them lies what is under the skin
-    const side = [[0.13, -1.12], [0.15, -0.94], [0.5, -0.84], [0.66, -0.66], [0.6, -0.2], [0.55, 0.15], [0.62, 0.5], [0.72, 0.85], [0.74, 1.4]];
-    const outline = (d) => { const p = new Path2D(), l = (d ? side.slice(2) : side).map(([x, y], i) => [x - d * (d && !i ? 1.4 : 1), y + (d && i < 2 ? d * 0.8 : 0)]), all = [...l, ...l.map(([x, y]) => [-x, y]).reverse()]; p.moveTo(all[0][0] * R, all[0][1] * R);
-        for (let i = 1; i < all.length - 1; i++) { if (i === l.length - 1 || i === l.length) { p.lineTo(all[i][0] * R, all[i][1] * R); continue; } const q = all[i + 1]; p.quadraticCurveTo(all[i][0] * R, all[i][1] * R, ((all[i][0] + q[0]) / 2) * R, ((all[i][1] + q[1]) / 2) * R); }
-        p.lineTo(all.at(-1)[0] * R, all.at(-1)[1] * R); p.closePath(); return p; };
-    const arm = (k) => { const p = new Path2D(); p.moveTo(k * 0.6 * R, -0.62 * R); p.quadraticCurveTo(k * 0.9 * R, -0.2 * R, k * 0.92 * R, 0.2 * R); p.quadraticCurveTo(k * 0.95 * R, 0.5 * R, k * 0.9 * R, 0.78 * R); return p; };
-    const skin = outline(0), deep = outline(0.15), organs = [['liver', -0.13, -0.27, 0.56], ['stomach', 0.22, -0.08, 0.36], ['intestine', 0.02, 0.42, 0.62]];
-    const pick = (test, n, seed, gap = 0.075) => { const o = []; for (let i = 0; o.length < n && i < 6000; i++) { const x = (rnd(i + seed) - 0.5) * 1.8 * R, y = (rnd(i + seed + 7000) * 2.35 - 1.15) * R; if (test(x, y) && !o.some(([u, v]) => Math.hypot(u - x, v - y) < gap * R)) o.push([x, y]); } return o; };
+    const T = s.t, also = s.also || [], first = T.whole != null, M = tall ? W / 7.9 : H * 0.113, top = tall ? H * 0.5 - 3.3 * M : H * 0.985 - 7.5 * M, pace = first ? 2.4 : 1.6;
+    const cx = (k) => W * (tall ? (k ? 0.745 : 0.255) : (k ? 0.69 : 0.31)), start = first ? T.feed - 1.3 : 0;
+    // the outline at u (0 slim, 1 heavy), which: 1 under the skin, 2 among the organs
+    const body = (which, u, open) => {
+        const h = FIGURE.map((q) => [mix(q[0], q[which], u) * M, q[3] * M]), l = [...h, ...h.slice(0, -1).map(([x, y]) => [-x, y]).reverse()], p = new Path2D(), n = l.length;
+        p.moveTo(...l[0]);
+        for (let i = 0; i < n - 1; i++) { const a = l[Math.max(0, i - 1)], b = l[i], c = l[i + 1], d = l[Math.min(n - 1, i + 2)]; p.bezierCurveTo(b[0] + (c[0] - a[0]) / 6, b[1] + (c[1] - a[1]) / 6, c[0] - (d[0] - b[0]) / 6, c[1] - (d[1] - b[1]) / 6, ...c); }
+        if (!open) p.closePath();      // (the edge is drawn open at the neck, the head sits on it)
+        return p;
+    };
+    const face = (u) => { const p = new Path2D(), w = mix(0.335, 0.41, u) * M; p.moveTo(0, 0.02 * M); p.bezierCurveTo(w * 0.85, 0.02 * M, w * 1.08, 0.24 * M, w, 0.52 * M); p.bezierCurveTo(w * 0.94, 0.78 * M, w * (0.5 + 0.2 * u), 1.0 * M, 0, 1.01 * M); p.bezierCurveTo(-w * (0.5 + 0.2 * u), 1.0 * M, -w * 0.94, 0.78 * M, -w, 0.52 * M); p.bezierCurveTo(-w * 1.08, 0.24 * M, -w * 0.85, 0.02 * M, 0, 0.02 * M); p.closePath(); return p; };
+    // how wide the grown belly is at a height (its side of the outline, armpit to thigh)
+    const side = FIGURE.slice(18, 24), waist = (y) => { const i = Math.max(1, side.findIndex((q) => q[3] >= y)), a = side[i - 1], b = side[i]; return mix(a[2], b[2], clamp((y - a[3]) / (b[3] - a[3]))) - 0.1; };
+    const slim = body(1, 0), heavy = body(1, 1), organs = [['liver', -0.13, 2.62, 0.62], ['stomach', 0.2, 2.74, 0.42], ['intestine', 0.01, 3.34, 0.66]];
+    const pick = (test, n, seed, gap) => { const o = []; for (let i = 0; o.length < n && i < 9000; i++) { const x = (rnd(i + seed) - 0.5) * 3.8 * M, y = (0.1 + rnd(i + seed + 9100) * 7.3) * M; if (test(x, y) && !o.some(([u, v]) => Math.hypot(u - x, v - y) < gap * M)) o.push([x, y]); } return o; };
     g.save(); g.setTransform(1, 0, 0, 1, 0, 0);      // the tests below are in the outline's own measure
-    const inSkin = pick((x, y) => y > -0.62 * R && y < 1.25 * R && Math.abs(x) > 0.3 * R && g.isPointInPath(skin, x * 1.06, y) && !g.isPointInPath(deep, x * 0.95, y), 110, 11, 0.055).sort((p, q) => q[1] - p[1]);
-    const cells = pick((x, y) => y > -0.85 * R && g.isPointInPath(deep, x, y), 90, 500);
-    const among = pick((x, y) => y > -0.5 * R && y < 0.95 * R && g.isPointInPath(deep, x * 1.14, y), 64, 900).sort((p, q) => Math.hypot(...p) - Math.hypot(...q));
+    const cells = pick((x, y) => g.isPointInPath(slim, x * 1.06, y) || g.isPointInPath(face(0), x * 1.1, y), 150, 500, 0.13);
+    const under = pick((x, y) => g.isPointInPath(heavy, x, y) && !g.isPointInPath(slim, x, y), 420, 11, 0.085);
+    const among = pick((x, y) => y > 2.1 * M && y < 3.95 * M && Math.hypot(x / (1.05 * M), (y - 3.02 * M) / M) < 1 && Math.abs(x) < waist(y / M) * M, 150, 900, 0.115).sort((p, q) => Math.hypot(p[0], p[1] - 3 * M) - Math.hypot(q[0], q[1] - 3 * M));
     g.restore();
+    const blob = (x, y, r, a = 1) => { if (r < 0.5) return; const gr = g.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r); gr.addColorStop(0, '#ffe6a3'); gr.addColorStop(0.45, C.gold); gr.addColorStop(1, '#b97a1c'); g.save(); g.globalAlpha *= a; g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.restore(); };
     return (t) => {
         const show = first ? on(t, start, 0.9) : ease(t / 0.8);
-        // --- the bodies
+        // nearer to the organs while the second half does its work, and back to see the two whole people
+        const near = first && !tall ? ease((t - T.liver - 0.2) / 2.2) * (1 - ease((t - T.organs - 0.5) / 1.9)) : 0, z = 1 + 0.75 * near;
+        g.save(); g.translate(W / 2, H / 2); g.scale(z, z); g.translate(-mix(W / 2, cx(1) - W * 0.05, near), -mix(H / 2, top + 2.5 * M, near));
         for (const k of [0, 1]) {
             if (show <= 0) break;
-            const begin = k ? (T.liver ?? T.organs) : (T.feed ?? T.skin), fat = k ? (t < T.organs ? 0 : ease((t - T.organs) / pace)) : (t < T.skin ? 0 : ease((t - T.skin) / pace));
-            const lit = on(t, begin - 0.5, 0.8), x0 = cx(k), ill = k && T.worse != null ? on(t, T.worse, 1) : 0, wake = k && T.liver != null && t > T.liver ? ease((t - T.liver - 0.9) / 2) : fat;
-            g.save(); g.globalAlpha *= show * mix(0.4, 1, lit); g.translate(x0, cy + (1 - show) * 30 * U);
-            g.lineCap = 'round'; const edge = alpha(col(C.dim, C.coral, ill * (0.7 + 0.3 * Math.sin(t * 4))), 0.9), head = new Path2D(); head.ellipse(0, -1.33 * R, 0.235 * R, 0.29 * R, 0, 0, 7);
-            for (const a of [-1, 1]) { g.strokeStyle = edge; g.lineWidth = 0.25 * R; g.stroke(arm(a)); g.strokeStyle = '#16232f'; g.lineWidth = 0.25 * R - 10 * U; g.stroke(arm(a)); }
-            g.strokeStyle = edge; g.lineWidth = 9 * U; g.stroke(head); g.stroke(skin); g.fillStyle = '#16232f'; g.fill(head); g.fill(skin);
-            g.fillStyle = alpha(C.slate, 0.42); g.fill(skin); g.fillStyle = alpha('#0b1620', 0.55); g.fill(deep);
+            const begin = k ? (T.liver ?? T.organs) : (T.feed ?? T.skin), from = k ? T.organs : T.skin, fat = t < from ? 0 : ease((t - from) / pace);
+            const lit = first ? on(t, begin - 0.5, 0.8) : 1, x0 = cx(k), wake = k && T.liver != null && t > T.liver ? ease((t - T.liver - 0.9) / 2) : k ? fat : 0;
+            const now = body(k ? 2 : 1, fat), head = face(k ? 0.1 * fat : fat);
+            g.save(); g.globalAlpha *= show; g.translate(x0, top + (1 - show) * 30 * U);
+            // the person: lit from the upper left, a bright edge
+            const skinTone = g.createLinearGradient(-1.2 * M, 0, 1.4 * M, 7.5 * M); skinTone.addColorStop(0, col('#22303d', '#4b6a80', lit)); skinTone.addColorStop(1, col('#18222c', '#1f3140', lit));
+            g.save(); g.shadowColor = alpha(C.teal, 0.35 * lit); g.shadowBlur = 40 * U; g.fillStyle = skinTone; g.fill(now); g.fill(head); g.restore();
+            // under the skin: everything between the slim person and the heavy one
+            if (!k && fat > 0) {
+                g.save(); const ring = new Path2D(); ring.addPath(now); ring.addPath(slim); g.clip(ring, 'evenodd');
+                const gr = g.createLinearGradient(-1.6 * M, 0, 1.6 * M, 0); gr.addColorStop(0, '#d8962c'); gr.addColorStop(0.5, '#f2b544'); gr.addColorStop(1, '#b9781d'); g.fillStyle = gr; g.globalAlpha *= clamp(fat * 4); g.fill(now);
+                under.forEach(([x, y], i) => blob(x, y, M * (0.055 + 0.03 * rnd(i + 3)) * (1 + 0.05 * Math.sin(t * 2 + i)), 0.85)); g.restore();
+                g.save(); g.globalAlpha *= 0.8 * clamp(fat * 3); g.strokeStyle = '#6d4512'; g.lineWidth = 2.5 * U; g.lineJoin = 'round'; g.stroke(slim); g.restore();
+            }
             // every cell burns the first half: small lights all over the body
-            if (!k && T.feed != null) for (const [i, [x, y]] of cells.entries()) { const u = on(t, T.feed + 0.5 + rnd(i) * 2.2, 0.5); if (u > 0) { const b = 0.45 + 0.4 * Math.sin(t * (2 + rnd(i + 40) * 3) + i); g.fillStyle = alpha(C.teal, u * b * (1 - 0.45 * fat)); g.beginPath(); g.arc(x, y, 9 * U * u, 0, 7); g.fill(); } }
-            for (const [name, x, y, z] of organs) { const l = k && name === 'liver' ? wake : 0; icon(name, x * R, y * R, z * R * (1 + 0.1 * l), col(C.dim, C.coral, 0.85 * l), { a: k ? 0.85 : 0.5, glow: 30 * l }); }
-            if (k && T.liver != null) for (let i = 0; i < 12; i++) { const u = clamp(wake * 15 - i); if (u > 0) { const a = rnd(i) * 7, d = Math.sqrt(rnd(i + 50)); icon('drop', (-0.15 + Math.cos(a) * d * 0.14) * R, (-0.29 + Math.sin(a) * d * 0.1) * R, 0.13 * R * u, C.gold); } }
-            const at = k ? among : inSkin;
-            if (!k && fat > 0) { g.save(); g.globalAlpha *= 0.55 * fat; g.fillStyle = C.gold; g.beginPath(); g.rect(-R, -0.7 * R, 2 * R, 3 * R); g.clip(); const ring = new Path2D(); ring.addPath(skin); ring.addPath(deep); g.fill(ring, 'evenodd'); g.restore(); }
-            at.forEach(([x, y], i) => { const u = clamp(fat * (at.length + 8) - i, 0, 1); if (u > 0) icon('drop', x, y, (k ? 0.13 : 0.115) * R * u, C.gold, { glow: k ? 10 : 5 }); });
+            if (!k && T.feed != null) for (const [i, [x, y]] of cells.entries()) { const u = on(t, T.feed + 0.5 + rnd(i) * 2.2, 0.5); if (u > 0) { const b = 0.5 + 0.45 * Math.sin(t * (2 + rnd(i + 40) * 3) + i); g.fillStyle = alpha(C.teal, u * b); g.beginPath(); g.arc(x, y, 6.5 * U * u, 0, 7); g.fill(); } }
+            // the organs, and what gathers around them
+            if (k) among.forEach(([x, y], i) => { const u = clamp(fat * (among.length + 10) - i); if (u > 0) { const q = mix(0.62, 1, fat); blob(x * q, 3 * M + (y - 3 * M) * mix(0.8, 1, fat), M * (0.085 + 0.035 * rnd(i + 3)) * u * (1 + 0.05 * Math.sin(t * 2 + i)), 0.95); } });
+            for (const [name, x, y, size] of organs) { const l = k && name === 'liver' ? wake : 0; icon(name, x * M, y * M, size * M * (1 + 0.14 * l), col(col('#2c3d4b', '#8fa6b5', lit * (k ? 1 : 0.55)), C.coral, 0.95 * l), { a: k ? 1 : 0.55, glow: 26 * l }); }
+            if (k && wake > 0) for (let i = 0; i < 9; i++) { const u = clamp(wake * 12 - i); if (u > 0) { const a = rnd(i) * 7, d = Math.sqrt(rnd(i + 50)); blob((-0.17 + Math.cos(a) * d * 0.16) * M, (2.6 + Math.sin(a) * d * 0.09) * M, 0.05 * M * u); } }
+            g.strokeStyle = alpha(col('#3b4f5f', '#a9c6d6', lit), 0.95); g.lineWidth = 4 * U; g.lineJoin = g.lineCap = 'round'; g.stroke(body(k ? 2 : 1, fat, true)); g.fillStyle = skinTone; g.fill(head); if (!k && T.feed != null) cells.forEach(([x, y], i) => { const u = on(t, T.feed + 0.5 + rnd(i) * 2.2, 0.5); if (u > 0 && y < 0.95 * M) { g.fillStyle = alpha(C.teal, u * (0.5 + 0.45 * Math.sin(t * (2 + rnd(i + 40) * 3) + i))); g.beginPath(); g.arc(x, y, 6.5 * U * u, 0, 7); g.fill(); } }); g.stroke(head);
             g.restore();
             // what comes in: the first half to everybody, the second straight to the liver
-            const from = k ? T.liver : T.feed; if (from == null) continue;
-            const to = k ? T.organs + 1.5 : T.skin + 1.5;
-            for (let i = 0; i < 40; i++) { const b = from - 0.2 + i * 0.3, u = (t - b) / 1.3; if (b > to || u <= 0 || u >= 1) continue;
-                const tx = k ? x0 - 0.13 * R : x0 + (rnd(i) - 0.5) * 0.9 * R, ty = k ? cy - 0.3 * R : cy + (rnd(i + 30) * 1.5 - 0.7) * R, y0 = cy - 1.7 * R, q = clamp((u - 0.75) / 0.25);
-                piece(k, mix(x0, tx, u * u), mix(y0, ty, u * u), 0.075 * R * (1 - 0.5 * q), k ? C.gold : C.ink, { a: (1 - q) * Math.min(1, u * 8), rot: u * 2 + i }); }
+            const go = k ? T.liver : T.feed; if (go == null) continue;
+            const to = k ? T.organs + 1 : T.skin + 1.2, y0 = top - 0.42 * M;
+            for (let i = 0; i < 60; i++) { const b = go - 0.2 + i * 0.3, u = (t - b) / 1.4; if (b > to || u <= 0 || u >= 1) continue;
+                const c = cells[(i * 7) % cells.length], tx = k ? x0 - 0.15 * M : x0 + c[0], ty = top + (k ? 2.6 * M : Math.max(c[1], 1.5 * M)), q = clamp((u - 0.78) / 0.22);
+                piece(k, mix(x0, tx, u ** 3), mix(y0, ty, u), 0.085 * M * (1 - 0.5 * q), k ? C.gold : C.ink, { a: (1 - q) * Math.min(1, u * 8), rot: u * 2 + i }); }
         }
+        g.restore();
         // --- first the whole thing, which opens into its halves, and each goes over its own body
         if (first) {
-            const go = ease((t - start) / 1.3), many = also.length ? on(t, T.also[0] - 0.4, 0.9) * (1 - go) : 0, y = mix(H * mix(0.5, 0.34, many), cy - 1.95 * R, go), r = 150 * U * mix(mix(1, 0.72, many), 0.36, go), open = ease((t - T.whole - 0.9) / 1.1);
+            const go = ease((t - start) / 1.3), many = also.length ? on(t, T.also[0] - 0.4, 0.9) * (1 - go) : 0, y = mix(H * mix(0.5, 0.34, many), top - 0.44 * M, go), r = mix(150 * U * mix(1, 0.72, many), 0.3 * M, go), open = ease((t - T.whole - 0.9) / 1.1);
+            g.save(); g.translate(W / 2, H / 2); g.scale(z, z); g.translate(-mix(W / 2, cx(1) - W * 0.05, near), -mix(H / 2, top + 2.5 * M, near));
             icon(s.whole || 'cube', W / 2, y, 380 * U * pop(t, 0.3, 0.7) * (1 - 0.3 * open), C.ink, { a: 1 - open });
             if (go <= 0) pair(W / 2, y, r, open, on(t, T.whole + 1.7, 0.6) * (0.8 + 0.2 * Math.sin(t * 3)));
             else for (const k of [0, 1]) piece(k, mix(W / 2 + (k ? 1 : -1) * r * 1.28, cx(k), go), y, r, k ? C.gold : C.ink, { glow: 26 });
+            g.restore();
             also.forEach((q, i) => {
                 const a = clamp(pop(t, T.also[i], 0.6)) * (1 - clamp(go * 2)), n = also.length, qx = tall ? W * 0.5 : W * (0.5 + (i - (n - 1) / 2) * 0.36), qy = tall ? H * (0.52 + 0.2 * i) : H * 0.76;
                 if (a <= 0) return;
