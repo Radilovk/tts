@@ -1,18 +1,18 @@
-Детоксът ти задържа отровата вътре
+Детоксът задържа отровата вътре
 
 Пиеш зелен сок, за да изхвърлиш токсините. Тялото ти прави точно обратното.
 
 В едно проучване пушачи, приемали антиоксиданти, получили 18% повече рак на белия дроб. В друго, здрави мъже пили по 80 грама захар на ден и след седем седмици черният им дроб произвеждал мазнини два пъти по-бързо.
 
-Детоксът ти не чисти къщата. Той заключва боклука вътре.
+Детоксът не чисти къщата. Той заключва боклука вътре.
 
 Глави:
 0:00 Какво всъщност прави детоксът?
 1:06 Отровата, която се върна
 2:49 Безвредна ли е плодовата захар?
-5:21 Когато антиоксидантите вредят
-7:01 Истинският превключвател за чистене
-9:49 Защо ти е леко на третия ден
+6:07 Когато антиоксидантите вредят
+7:47 Истинският превключвател за чистене
+10:38 Защо ти е леко на третия ден
 
 Научни източници:
 • Nuclear receptor control of enterohepatic circulation (2012), Comprehensive Physiology https://doi.org/10.1002/cphy.c120007
@@ -21,6 +21,8 @@
 • Processing apples to puree or juice speeds gastric emptying — Krishnasamy et al. (2020), The Journal of Nutri… https://doi.org/10.1093/jn/nxaa191
 • The small intestine converts dietary fructose into glucose and organic acids — Jang et al. (2018), Cell Metab… https://doi.org/10.1016/j.cmet.2017.12.016
 • Fructose- and sucrose- but not glucose-sweetened beverages promote hepatic de novo lipogenesis — Geidl-Flueck… https://doi.org/10.1016/j.jhep.2021.02.027
+• Fructose-sweetened drinks decrease insulin sensitivity — Stanhope et al. (2009), J Clin Invest https://doi.org/10.1172/JCI37385
+• The names of added sugar — University of California, San Francisco https://sugarscience.ucsf.edu/hidden-in-plain-sight/
 • Evolutionary history and metabolic insights of ancient mammalian uricases — Kratzer et al. (2014), PNAS https://doi.org/10.1073/pnas.1320393111
 • The fructose survival hypothesis for obesity — Johnson et al. (2023), Philosophical Transactions of the Royal… https://doi.org/10.1098/rstb.2022.0230
 • The effect of vitamin E and beta carotene on the incidence of lung cancer in male smokers (1994), The New Eng… https://doi.org/10.1056/NEJM199404143301501
@@ -33,6 +35,6 @@
 Озвучено с изкуствен интелект (Gemini), илюстрирано със свободни видеокадри и архивни материали.
 Music: Kevin MacLeod (incompetech.com) — “Stay the Course”, “Almost New”, “Mirage”, “Jellyfish in Space”, “Shadowlands 1 - Horizon”, “Floating Cities”, “Silver Blue Light”. Licensed under Creative Commons: By Attribution 4.0 — creativecommons.org/licenses/by/4.0/
 
-Авторите на кадрите с Creative Commons лиценз са в закрепения коментар; останалите са от Pixabay, Unsplash и Coverr по техните лицензи.
+Авторите на кадрите с Creative Commons лиценз са в закрепения коментар; останалите са от Pixabay, Mixkit, Unsplash и Coverr по техните лицензи.
 
 #Детокс #Здраве #документален

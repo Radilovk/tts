@@ -10,9 +10,9 @@ Bab:
 0:00 Apa yang Sebenarnya Terjadi Saat Detoks?
 1:06 Racun yang Datang Kembali
 2:49 Apakah Gula Buah Benar-Benar Aman?
-5:21 Saat Antioksidan Jadi Senjata Makan Tuan
-7:01 Sakelar Pembersih Alami Tubuhmu
-9:49 Kenapa Badan Terasa Ringan di Hari Ketiga?
+6:07 Saat Antioksidan Jadi Senjata Makan Tuan
+7:47 Sakelar Pembersih Alami Tubuhmu
+10:38 Kenapa Badan Terasa Ringan di Hari Ketiga?
 
 Sumber ilmiah:
 • Nuclear receptor control of enterohepatic circulation (2012), Comprehensive Physiology https://doi.org/10.1002/cphy.c120007
@@ -21,6 +21,8 @@ Sumber ilmiah:
 • Processing apples to puree or juice speeds gastric emptying — Krishnasamy et al. (2020), The Journal of Nutri… https://doi.org/10.1093/jn/nxaa191
 • The small intestine converts dietary fructose into glucose and organic acids — Jang et al. (2018), Cell Metab… https://doi.org/10.1016/j.cmet.2017.12.016
 • Fructose- and sucrose- but not glucose-sweetened beverages promote hepatic de novo lipogenesis — Geidl-Flueck… https://doi.org/10.1016/j.jhep.2021.02.027
+• Fructose-sweetened drinks decrease insulin sensitivity — Stanhope et al. (2009), J Clin Invest https://doi.org/10.1172/JCI37385
+• The names of added sugar — University of California, San Francisco https://sugarscience.ucsf.edu/hidden-in-plain-sight/
 • Evolutionary history and metabolic insights of ancient mammalian uricases — Kratzer et al. (2014), PNAS https://doi.org/10.1073/pnas.1320393111
 • The fructose survival hypothesis for obesity — Johnson et al. (2023), Philosophical Transactions of the Royal… https://doi.org/10.1098/rstb.2022.0230
 • The effect of vitamin E and beta carotene on the incidence of lung cancer in male smokers (1994), The New Eng… https://doi.org/10.1056/NEJM199404143301501
