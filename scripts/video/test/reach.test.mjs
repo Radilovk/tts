@@ -2,6 +2,7 @@
 // and Shorts recognised among the uploads by their length (youtube.mjs). No network.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { localize, describe, hashtags, LOCALES, label } from '../locales.mjs';
 import { window, chunks, wrap } from '../shorts.mjs';
 import { matchShorts, retentionAt, soundRetention, withLine } from '../../youtube.mjs';
@@ -56,10 +57,31 @@ test('the share still watching is read at the nearest point of the curve', () =>
 test('the schedule: the film next Monday 22:00 Sofia, its Shorts on Wednesday, Friday and Sunday 19:00', async () => {
     const { uploadSchedule } = await import('../package.mjs');
     const s = uploadSchedule(new Date('2026-12-10T12:00:00Z'));
-    assert.deepEqual(s.map((x) => x.at), ['2026-12-14T20:00:00Z', '2026-12-16T17:00:00Z', '2026-12-18T17:00:00Z', '2026-12-20T17:00:00Z']);
+    assert.deepEqual(s.map((x) => x.at), ['2026-12-14T20:00:00Z', '2026-12-15T17:00:00Z', '2026-12-16T17:00:00Z', '2026-12-18T17:00:00Z']);
     // a Monday already past 22:00 goes to the next week; summer time moves the UTC hour
     assert.equal(uploadSchedule(new Date('2026-12-14T21:00:00Z'))[0].at, '2026-12-21T20:00:00Z');
     assert.equal(uploadSchedule(new Date('2027-03-27T10:00:00Z'))[0].at, '2027-03-29T19:00:00Z');
+});
+
+test('search phrases, the end screen under the last words, and what is left for the owner\'s hand', async () => {
+    const { cleanTags, endScreen, byHand } = await import('../package.mjs');
+    assert.deepEqual(cleanTags(['detox', '#Detox', 'does detox work', 'x', 'a, b']), ['detox', 'does detox work', 'a b']);
+    assert.ok(cleanTags(Array.from({ length: 60 }, (_, i) => `a long phrase ${i}`)).join(',').length <= 330);
+    assert.deepEqual(cleanTags(undefined), []);
+    // (the finished detox film: the vote for the next one starts at 12:37)
+    const S = [{ start: 745 }, { start: 751.4 }, { start: 757.2, text: 'Next time: A, or B?' }, { start: 764.9 }];
+    assert.deepEqual(endScreen(S, 768.3), { from: 757.2, to: 768.3 });
+    assert.deepEqual(endScreen(S.map(({ start }) => ({ start })), 768.3), { from: 751.4, to: 768.3 });
+    assert.deepEqual(endScreen([{ start: 3 }], 60), { from: 48, to: 60 });
+    assert.match(byHand({ from: 757, to: 771 }), /12:37–12:51[\s\S]*Свързано видео[\s\S]*Тест А\/Б/);
+});
+
+test('titles keep the same rule on every road: the writer, the Short, the translation, the other languages', async () => {
+    const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+    assert.match(read('translate.mjs'), /stays an accusation/);
+    assert.match(read('locales.mjs'), /stays an accusation/);
+    assert.match(read('short-script.mjs'), /до 40 знака[^"]*обвинението/);
+    assert.match(read('../../js/writer.js'), /"title": "до 50 знака[^"]*обвинението/);
 });
 
 test('the thumbnail shows the critic\'s best shot, never a card or the very start or end', async () => {

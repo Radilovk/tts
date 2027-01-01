@@ -25,10 +25,11 @@ const SYSTEM = (lang) => `You are the YouTube producer of a documentary science 
 - pinned: the pinned comment — the sharp question of the finale in one sentence, then a vote with exactly two choices for the next episode: "Next: A — [a concrete product or belief] or B — [another]? Reply A or B." Concrete everyday things the same audience uses, never abstract fields.
 - poll: a Community poll — a question and 4 options (≤ 60 characters each), next beliefs to take apart.
 - hashtags: exactly 2, the words viewers search (the subject's everyday name, then its field): "#Detox #Health". YouTube shows the first three above the title.
+- tags: 10–14 phrases people really type into the search for this subject, in the main language: its everyday name, the names of the things the film takes apart, the question itself ("does detox work"); at most three words each, no general fields, none the film does not speak about. Then 2 in Bulgarian.
 - hook: the opening of the description, what a viewer reads before "more": 2–3 very short punchy paragraphs (≤ 420 characters in all) — the betrayed promise, the most alarming real numbers of the film (each still says WHAT was measured, as the episode does: fat made twice as fast is not twice the fat), a blunt last line.
 - shorts: 3 moments for Shorts, each 20–58 seconds of consecutive sentences that stand alone: one whole turn, from the belief it breaks to its answer. A stranger who never saw the film must follow it: the first sentence is the strongest line itself — the order, the quote, the number, the verdict — heard in the first second, because almost half the feed swipes away before second three; never a setup ("In the year 601, Pope Gregory writes to…": start at what he wrote), never a link to what came before ("Let's return to…", "Except…", "That is why…", a person or study named earlier and not introduced again); the last sentence closes the thought (a number, a verdict), not a lead-in to the next part. Choose first by how many people it touches: a belief almost everybody holds without question (fruit is pure health, a detox cleans you), never a practice or a fear of the few, however shocking or well measured; the first of the three is the film's MAIN shock itself, not a side case; an odd news item the viewer shrugs at ("of course") is no hook; next by what they fear for (the face, the weight, an illness, the money); disgust stops the thumb but wins no subscriber. Among those prefer the film's most alarming real numbers: first and last sentence numbers, a hook line for the first second on screen, a scroll-stopping title (≤ 40 characters, by the same rule as the film's first title: the everyday thing named first, then the accusation — "JUICE - The Lie We All Swallowed"; never the mechanism, "Why Fruit Juice Turns Into Liver Fat") and one line for its description.
 Return only JSON:
-{"subject":["…"],"chapters":[{"s":0,"mood":"mystery","main":"…","bg":"…"}],"titles":[{"main":"…","bg":"…"}],"thumbs":[{"main":"…","bg":"…"}],"pinned":{"main":"…","bg":"…"},"poll":{"main":{"q":"…","options":["…"]},"bg":{"q":"…","options":["…"]}},"hashtags":{"main":"#… #…","bg":"#… #…"},"hook":{"main":"…","bg":"…"},"shorts":[{"from":0,"to":0,"hook":{"main":"…","bg":"…"},"title":{"main":"…","bg":"…"},"line":{"main":"…","bg":"…"}}]}`;
+{"subject":["…"],"chapters":[{"s":0,"mood":"mystery","main":"…","bg":"…"}],"titles":[{"main":"…","bg":"…"}],"thumbs":[{"main":"…","bg":"…"}],"pinned":{"main":"…","bg":"…"},"poll":{"main":{"q":"…","options":["…"]},"bg":{"q":"…","options":["…"]}},"hashtags":{"main":"#… #…","bg":"#… #…"},"tags":["…"],"hook":{"main":"…","bg":"…"},"shorts":[{"from":0,"to":0,"hook":{"main":"…","bg":"…"},"title":{"main":"…","bg":"…"},"line":{"main":"…","bg":"…"}}]}`;
 
 // A moment's first sentence when it only sets the scene — a date or a year first ("In the year 601,
 // Pope Gregory writes…", "In 1647, …", "През 601 г. …") — is dropped while the moment keeps ≥ 15 s:
@@ -40,6 +41,27 @@ export function strongStart(sentences, from, to) {
     while (a < to && SETUP.test(String(sentences[a].text).trim()) && end - sentences[a + 1].start >= 15) a++;
     return a;
 }
+
+// the search phrases for tags.txt (youtube.mjs): plain words, none twice, within YouTube's 500 characters with room for the playlist's own
+export function cleanTags(list, max = 330) {
+    const out = [];
+    for (const t of (Array.isArray(list) ? list : []).map((x) => String(x || '').replace(/[#,<>"]/g, ' ').replace(/\s+/g, ' ').trim())) {
+        if (t.length < 2 || t.length > 40 || out.some((x) => x.toLowerCase() === t.toLowerCase()) || [...out, t].join(',').length > max) continue;
+        out.push(t);
+    }
+    return out;
+}
+// YouTube's end screen lies over the last 5–20 seconds: from the words that name the next film, or else from the first
+// sentence that starts in them, so the next film is offered while the narrator speaks of it
+export function endScreen(sentences, total) {
+    const in20 = (sentences || []).filter((x) => x.start >= total - 20 && x.start <= total - 5), s = in20.find((x) => /^(next|следващ)/i.test(String(x.text || '').trim())) || in20[0];
+    return { from: Math.round((s ? s.start : Math.max(0, total - 12)) * 10) / 10, to: Math.round(total * 10) / 10 };
+}
+// what YouTube lets nobody do but the owner, in Studio: one list, in the order of its use
+export const byHand = ({ from, to }, shorts = 3) => ['Краен екран на филма: ' + `${fmt(from)}–${fmt(to)}, елемент „Видео“ → най-добро за зрителя, и „Абониране“`,
+    `Свързано видео: на всеки Short${shorts ? ` (${shorts})` : ''} → филмът`, 'Закрепен коментар под филма (закача се ръчно, щом се появи)',
+    'Дублаж: audio-bg.m4a на филма и на всеки Short (Езици → български)', 'Тест А/Б: трите заглавия горе или три корици; пуска се, след като заглавията и езиците вече са качени (всяка промяна го спира)',
+    'Публикация: анкетата горе, ден-два след филма'].map((x, i) => `${i + 1}. ${x}`).join('\n');
 
 export async function makePackage({ sentences, total, title, turns = [], lang = 'en', generate, parseJson, apiKey, log = () => {}, model = 'gemini-4-hydrogen' }) {
     const lines = sentences.map((s, i) => `${i} [${fmt(s.start)}] ${s.text}`).join('\n');
@@ -72,7 +94,7 @@ export async function makePackage({ sentences, total, title, turns = [], lang = 
         chapters, shorts,
         subject: (Array.isArray(j.subject) ? j.subject : [j.subject]).map((x) => String(x || '').trim()).filter(Boolean).slice(0, 4),
         titles: (j.titles || []).slice(0, 3), thumbs: (j.thumbs || []).slice(0, 3),
-        pinned: j.pinned || {}, poll: j.poll || {}, hook: j.hook || {}, hashtags: j.hashtags || {},
+        pinned: j.pinned || {}, poll: j.poll || {}, hook: j.hook || {}, hashtags: j.hashtags || {}, tags: cleanTags(j.tags),
     };
     log(`Пакет за YouTube: ${chapters.length} глави, ${pack.titles.length} заглавия, ${shorts.length} момента за Shorts`);
     return pack;
@@ -93,8 +115,8 @@ export function packageText(p, k, labels) {
     return out.join('\n\n');
 }
 // When to publish (channel plan): the film on the next Monday at 22:00 Sofia time (15:00 in New York, when
-// the English audience is up), its Shorts one each on the following Wednesday, Friday and Sunday at 19:00 —
-// one upload a day spread over the week, not all on one day. `at` is UTC for YouTube's "Schedule"
+// the English audience is up), its Shorts from the next day on (the owner, 1.1.2027: "today only the film, the Shorts from tomorrow"):
+// Tuesday, Wednesday and Friday at 19:00, one upload a day, never on the film's own day. `at` is UTC for YouTube's "Schedule"
 // (and youtube.mjs --publish-at).
 const TZ = 'Europe/Sofia';
 function sofia(y, m, d, h) {
@@ -115,7 +137,7 @@ export function uploadSchedule(from = new Date(), shorts = 3) {
     if (ahead === 0 && sofia(y, m, d, 22) <= from) ahead = 7;
     const day = (plus, h) => { const t = new Date(Date.UTC(y, m, d + ahead + plus)); return sofia(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate(), h); };
     const out = [{ what: 'film', at: day(0, 22) }];
-    [2, 4, 6, 8, 10, 12].slice(0, shorts).forEach((plus, i) => out.push({ what: `short-${i + 1}`, at: day(plus, 19) }));
+    [1, 2, 4, 6, 8, 10].slice(0, shorts).forEach((plus, i) => out.push({ what: `short-${i + 1}`, at: day(plus, 19) }));
     return out.map((x) => ({ ...x, at: x.at.toISOString().replace('.000', ''),
         local: new Intl.DateTimeFormat('bg-BG', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(x.at) }));
 }

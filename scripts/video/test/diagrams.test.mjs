@@ -120,6 +120,31 @@ test('map places get their coordinates from Wikipedia, never from the model; no 
     assert.equal(e[0].places[0].lat, undefined);
 });
 
+test('every drawing the page can make is offered to the planner: none is left that only a hand-written script may use', async () => {
+    const { PLAN_SYSTEM } = await import('../diagrams.mjs');
+    const page = readFileSync(new URL('../diagram/page.js', import.meta.url), 'utf8');
+    const drawn = [...page.matchAll(/^KIND\.(\w+) = /gm)].map((m) => m[1]), offered = new Set([...PLAN_SYSTEM.matchAll(/"kind":"(\w+)"/g)].map((m) => m[1]));
+    assert.deepEqual(drawn.filter((k) => !offered.has(k)), []);
+    assert.deepEqual([...offered].filter((k) => !drawn.includes(k)), []);
+    // the examples are real JSON with icons that exist
+    for (const m of PLAN_SYSTEM.matchAll(/\{"kind":.*?\}(?= |\.|,)(?=[^\]}]*(?:\n| \())/g)) { let j; try { j = JSON.parse(m[0]); } catch { continue; } for (const k of ['a', 'b', 'caller', 'called', 'into', 'by', 'unit', 'unitB', 'organ']) if (j[k] && j[k] !== 'molecule') assert.ok(ICONS.has(j[k]), `${j.kind}: ${j[k]}`); }
+});
+
+test('the planner may not keep a number nobody says; an expectation is a value the viewer already has; a gauge keeps its order', async () => {
+    const list = estimate('The juice leaves in forty minutes. The smoothie should take as long as the apple, one would think. The apple takes sixty.');
+    const own = { kind: 'scale', from: 'The juice leaves', to: 'takes sixty', items: [{ value: 41, show: '41', cue: 'in forty minutes', measured: true }, { value: 60, show: '60', cue: 'takes sixty' }] };
+    const r = await planVisuals({ sentences: list, title: 't', ask: async () => ({ json: { diagrams: [own] } }), log: () => {} });
+    assert.match(timed(r.diagrams[0], list).error, /не се казва/);
+    const g = (value) => timed({ kind: 'scale', from: 'The juice leaves', to: 'takes sixty', items: [{ value: 40, show: '40', cue: 'in forty minutes' }, { value: 60, show: '60', cue: 'takes sixty', guess: { value, cue: 'as long as' } }] }, list);
+    assert.equal(g(40).error, undefined);
+    assert.match(g(25).error, /очакването/);
+    const t = estimate('The tank is full, but the needle says empty. So the car stands still, and you add more at every station.');
+    const k = { kind: 'gauge', from: 'The tank', to: 'every station', a: 'car', b: 'liver', unit: 'clock', at: { full: 'is full', empty: 'says empty', still: 'stands still', add: 'add more' } };
+    assert.equal(timed(k, t).error, undefined);
+    assert.equal(timed(k, t).spec.unit, 'clock');
+    assert.match(timed({ ...k, at: { ...k.at, still: 'add more', add: 'stands still' } }, t).error, /по ред/);
+});
+
 test('the planner that fails leaves a film without diagrams, not without a film', async () => {
     const r = await planVisuals({ sentences: S, title: 't', ask: async () => { throw new Error('no'); }, log: () => {} });
     assert.deepEqual(r, { diagrams: [], proofs: [] });

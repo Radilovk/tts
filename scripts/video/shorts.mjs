@@ -145,6 +145,7 @@ export async function shorts(dir, { log = console.log } = {}) {
         if (main !== 'bg' && (sh.title?.bg || sh.hook?.bg)) writeFileSync(join(f, 'description-bg.txt'), text('bg', sh.title?.bg || sh.hook?.bg, sh.line?.bg || '', sh.tags?.bg));
         for (const [l, x] of Object.entries(P.i18n || {})) if (x.shorts?.[k]) writeFileSync(join(f, `description-${l}.txt`), text(l, x.shorts[k].title, x.shorts[k].line, x.shorts[k].tags));
         if (bg && bg.length === subs.length) writeFileSync(join(f, 'captions-bg.srt'), window(subs.map((s, i) => ({ ...s, text: bg[i].text })), a, z));
+        if (P.tags?.length) writeFileSync(join(f, 'tags.txt'), P.tags.join(','));
         writeFileSync(join(f, 'comment.txt'), `${label(main).film} 👉 https://youtu.be/{{VIDEO}}\n`);
         // the Short's Bulgarian audio track, cut from the film's Bulgarian dub at the same sentences and
         // fitted to the Short's length (YouTube takes a dub only "roughly the same length" as the video):

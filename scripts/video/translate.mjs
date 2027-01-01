@@ -59,7 +59,7 @@ export async function translateScript({ paras, title, lang = 'en', category = ''
     try {
         const r = await generate({
             apiKey, task: 'translate', model, json: true, maxTokens: 4096, what: `заглавие ${lang}`,
-            system: `Write the ${NAMES[lang] || lang} YouTube title for a documentary whose Bulgarian title is given, using the opening of the ${NAMES[lang] || lang} script for context. Natural and inviting, searchable (the words people type), at most 90 characters, no clickbait beyond what the video delivers. Return only JSON {"title": "…"}.`,
+            system: `Write the ${NAMES[lang] || lang} YouTube title for a documentary whose Bulgarian title is given, using the opening of the ${NAMES[lang] || lang} script for context. The same force and the same form: a title that accuses stays an accusation, with the subject's everyday name first and the viewer among the deceived ("DETOX - The Lie We All Believed"), never turned into an explanation or a polite question. Said as people of that language say it, at most 60 characters, nothing the video does not deliver. Return only JSON {"title": "…"}.`,
             prompt: `Bulgarian title: ${title}\n\nOpening: ${out.slice(0, 2).join(' ').slice(0, 1200)}`,
         });
         const j = parseJson(r.text);

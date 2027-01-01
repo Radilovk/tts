@@ -363,8 +363,8 @@ KIND.gauge = (s) => {
         const still = k01('still', t, 0.9) * (1 - sw), size = 300 * U;
         icon(s.a, ix + shake(t, T.still ?? -9, 0.9) * 8 * U, iy, size, col(C.teal, C.dim, still), { a: (1 - sw) * (1 - 0.25 * still) }); icon(s.b, ix, iy, size * (0.9 + 0.1 * sw), col(C.teal, C.dim, 0.35 * k01('drain', t, 3)), { a: sw });
         // more fuel is poured in, though there is no room
-        if (T.add != null) for (let i = 0; i < 12; i++) { const u = (t - T.add - i * 0.24) / 0.8; if (u > 0 && u < 1 && !has('swap', t)) icon('drop', bx - bw * 0.38 + (rnd(i) - 0.5) * 40 * U, mix(top - 270 * U, ty, u * u), 84 * U, C.gold, { a: Math.min(1, u * 6) }); }
-        if (T.add != null) { const k = pop(t, T.add - 0.3, 0.5) * (1 - sw); icon('gas_pump', bx - bw * 0.38, top - 340 * U, 150 * U * k, C.gold, { a: k }); }
+        if (T.add != null) for (let i = 0; i < 12; i++) { const u = (t - T.add - i * 0.24) / 0.8; if (u > 0 && u < 1 && !has('swap', t)) icon(s.pour || (s.unit ? s.unit : 'drop'), bx - bw * 0.38 + (rnd(i) - 0.5) * 40 * U, mix(top - 270 * U, ty, u * u), 84 * U, C.gold, { a: Math.min(1, u * 6) }); }
+        if (T.add != null) { const k = pop(t, T.add - 0.3, 0.5) * (1 - sw); icon(s.unit || 'gas_pump', bx - bw * 0.38, top - 340 * U, 150 * U * k, C.gold, { a: k }); }
         // what comes: into the thing, and its needle falls
         if (T.drain != null) for (let i = 0; i < 26; i++) { const u = (t - T.drain - i * 0.42) / 1.5, stop = T.turn ?? 1e9; if (u > 0 && u < 1 && T.drain + i * 0.42 < stop) icon(s.with || 'cube', mix(tall ? W * 0.1 : W + 60 * U, ix, u), mix(iy - 210 * U, iy, u * u) + (rnd(i) - 0.5) * 60 * U, 62 * U * (1 - 0.6 * clamp((u - 0.75) / 0.25)), C.ink, { rot: u * 3 + i, a: 1 - clamp((u - 0.85) / 0.15) }); }
         // --- the tap of the store, the key that should open it, and what holds the key
@@ -594,7 +594,10 @@ KIND.spread = (s) => {
 // DEAF: one calls, the other obeys; then it fills up, hears no more and goes on pouring; the caller calls louder,
 // until it cannot. from (the caller), to (the one called), with: what it pours into the stream below
 // t: { call, stop, full, pour, louder, spent }
+// (an organ pours into the blood and fills with fat; anything else into a plain stream, and fills with `fills`)
+const ORGANS = new Set(['liver', 'pancreas', 'kidneys', 'stomach', 'intestine', 'heart', 'brain', 'gallbladder', 'bladder', 'lungs', 'thyroid', 'nerve', 'skin', 'bone', 'blood_vessel']);
 KIND.deaf = (s) => {
+    const flesh = ORGANS.has(s.to), fills = s.fills || (flesh ? 'drop' : s.with || 'cube');
     const T = { spent: 1e6, ...s.t }, N = 150;      // (spent may be left for a later picture)
     const ax = tall ? W * 0.5 : W * 0.23, ay = tall ? H * 0.2 : H * 0.36, bx = tall ? W * 0.5 : W * 0.68, by = tall ? H * 0.47 : H * 0.36;
     const sy = tall ? H * 0.74 : H * 0.83, sh = 150 * U, as = 300 * U, bs = 430 * U, dir = tall ? Math.PI / 2 : 0;
@@ -608,7 +611,7 @@ KIND.deaf = (s) => {
         const show = ease(t / 0.8), fat = ease((t - T.full) / 1.8), loud = on(t, T.louder, 1.6), spent = on(t, T.spent, 1.5), high = T.pour > t ? 0 : ease((t - T.pour) / 6);
         g.save(); g.globalAlpha *= show;
         // --- the stream
-        const band = g.createLinearGradient(0, sy - sh / 2, 0, sy + sh / 2), c = col('#7a2f33', C.coral, 0.15 + 0.4 * high);
+        const band = g.createLinearGradient(0, sy - sh / 2, 0, sy + sh / 2), c = flesh ? col('#7a2f33', C.coral, 0.15 + 0.4 * high) : col(C.slate, C.teal, 0.1 + 0.3 * high);
         band.addColorStop(0, col(c, '#000000', 0.35)); band.addColorStop(0.5, c); band.addColorStop(1, col(c, '#000000', 0.45));
         g.fillStyle = band; g.fillRect(0, sy - sh / 2, W, sh);
         g.fillStyle = alpha(col(c, '#ffffff', 0.25), 0.9); g.fillRect(0, sy - sh / 2 - 5 * U, W, 10 * U); g.fillRect(0, sy + sh / 2 - 5 * U, W, 10 * U);
@@ -634,7 +637,7 @@ KIND.deaf = (s) => {
         const heard = calls.some(([b]) => b + 1.15 < deaf && t > b + 1.1 && t < b + 1.6) ? 1 : 0;
         const size = bs * (1 + 0.1 * fat) * (1 + 0.012 * Math.sin(t * 2.4));
         icon(s.to, bx, by, size, col(col(C.slate, C.teal, 0.28 * heard), C.coral, 0.75 * fat), { glow: 36 * fat });
-        for (let i = 0; i < 22; i++) { const u = clamp(fat * 1.25 * 22 - i); if (u > 0) { const a = rnd(i) * 7, d = Math.sqrt(rnd(i + 50)); icon('drop', bx - size * 0.08 + Math.cos(a) * d * size * 0.25, by - size * 0.03 + Math.sin(a) * d * size * 0.17, 66 * U * u, C.gold, { glow: 14 }); } }
+        for (let i = 0; i < 22; i++) { const u = clamp(fat * 1.25 * 22 - i); if (u > 0) { const a = rnd(i) * 7, d = Math.sqrt(rnd(i + 50)); icon(fills, bx - size * 0.08 + Math.cos(a) * d * size * 0.25, by - size * 0.03 + Math.sin(a) * d * size * 0.17, 66 * U * u, C.gold, { glow: 14 }); } }
         g.restore();
     };
 };

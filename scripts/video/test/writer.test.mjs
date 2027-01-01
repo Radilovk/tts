@@ -31,7 +31,8 @@ test('a film: three calls — prepare, write, review — and the facts reach bot
     assert.ok(r.text.endsWith('Чаят е вода и листа.') && !r.text.includes(WRONG));
     assert.equal(r.plan.review[0].why, 'невярно');                             // what was changed stays with the plan
     // what the model is told, without the material: it had grown to 16 000 characters
-    assert.ok(seen[1].system.length < 7900, String(seen[1].system.length));
+    // (V27: a dozen principles of the detox film came in, the lines said twice went out)
+    assert.ok(seen[1].system.length < 8600, String(seen[1].system.length));
 });
 
 test('no request carries a temperature; the writer thinks at the model\'s own level', async () => {

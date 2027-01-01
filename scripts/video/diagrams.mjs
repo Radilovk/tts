@@ -100,24 +100,27 @@ export function timed(d, sentences) {
         if (!events.length) return no('нищо не се случва');
         return ok({ ...base, thing: d.thing || 'molecule', stations, events: events.sort((p, q) => p.t - q.t) });
     }
-    // (set by hand in a script's visuals, not offered to the planner: at = { full, empty, … } → the words of each step, page.js GAUGE)
+    // (at = { full, empty, … } → the words of each step, in this order; page.js GAUGE)
     if (d.kind === 'gauge') {
-        const x = bad(d.a, d.b, d.with, d.by), t = {};
+        const x = bad(d.a, d.b, d.with, d.by, d.unit, d.unitB), t = {};
         if (!d.a || !d.b || x) return no(`няма картинка „${x || 'a/b'}“`);
         for (const [k, cue] of Object.entries(d.at || {})) { t[k] = when(cue); if (t[k] == null) return no(`не се казва: „${cue}“`); }
         if (t.full == null || t.empty == null) return no('пълно и празно трябва да се кажат');
-        return ok({ ...base, a: d.a, b: d.b, ...(d.with ? { with: d.with } : {}), ...(d.by ? { by: d.by } : {}), t });
+        const steps = ['full', 'empty', 'still', 'add', 'swap', 'drain', 'store', 'key', 'turn', 'jam'], l = steps.map((k) => t[k]).filter((v) => v != null);
+        if (Object.keys(t).some((k) => !steps.includes(k)) || l.some((v, i) => i && v < l[i - 1] + 0.3)) return no('стъпките не са по ред');
+        return ok({ ...base, a: d.a, b: d.b, ...(d.with ? { with: d.with } : {}), ...(d.by ? { by: d.by } : {}), ...(d.unit ? { unit: d.unit } : {}), ...(d.unitB ? { unitB: d.unitB } : {}), t });
     }
-    // (by hand too: one half alone, then the other, then the whole they make; page.js SPLIT)
+    // (one half alone, then the other, then the whole they make; page.js SPLIT)
     if (d.kind === 'split') {
         const also = d.also || [], x = bad(d.into, d.whole || 'cube', ...also.map((q) => q.icon));
         if (!d.into || x) return no(`няма картинка „${x || 'into'}“`);
         const t = { calm: when(d.calm), harm: when(d.harm), whole: when(d.at), also: also.map((q) => when(q.cue)) }, l = [t.calm, t.harm, t.whole, ...t.also];
         if (l.some((v) => v == null)) return no('дума за някоя стъпка не се казва');
         if (l.some((v, i) => i && v < l[i - 1] + (i === 2 ? 3 : 0.4))) return no('стъпките не са по ред');
+        if (d.show && /\d/.test(d.show) && !isSaid(d.show, said)) return no(`числото ${d.show} не се казва`);
         return ok({ ...base, into: d.into, whole: d.whole || 'cube', also: also.map((q) => q.icon), ...(d.show ? { show: d.show } : {}), t });
     }
-    // (by hand too: the same amount put away in two places of two bodies; page.js BODIES)
+    // (the same amount put away in two places of two bodies; page.js BODIES)
     if (d.kind === 'bodies') {
         const also = d.also || [], x = bad(d.whole || 'cube', ...also.map((q) => q.icon)), at = d.at || {}, t = {};
         if (x) return no(`няма картинка „${x}“`);
@@ -127,7 +130,7 @@ export function timed(d, sentences) {
         if (l.some((v, i) => v == null || (i && v < l[i - 1] + 0.4))) return no('стъпките не са по ред');
         return ok({ ...base, ...(at.whole ? { whole: d.whole || 'cube', also: also.map((q) => q.icon) } : {}), t });
     }
-    // (by hand too: one among many who look the same carries it inside; what began inside goes on outside; page.js CROWD, SPREAD)
+    // (one among many who look the same carries it inside; what began inside goes on outside; page.js CROWD, SPREAD)
     if (d.kind === 'crowd' || d.kind === 'spread') {
         const many = d.kind === 'crowd', x = bad(many ? d.organ || 'liver' : d.by || 'pancreas'), at = d.at || {}, t = {};
         if (x) return no(`няма картинка „${x}“`);
@@ -137,14 +140,14 @@ export function timed(d, sentences) {
         if (l.some((v, i) => i && v < l[i - 1] + 0.3)) return no('стъпките не са по ред');
         return ok({ ...base, ...(many ? { n: d.n, organ: d.organ || 'liver' } : { by: d.by || 'pancreas' }), t });
     }
-    // (by hand too: one calls, the other hears, then hears no more; page.js DEAF)
+    // (one calls, the other hears, then hears no more; page.js DEAF)
     if (d.kind === 'deaf') {
-        const x = bad(d.caller, d.called, d.with || 'cube'), at = d.at || {}, t = {};
+        const x = bad(d.caller, d.called, d.with || 'cube', d.fills), at = d.at || {}, t = {};
         if (!d.caller || !d.called || x) return no(`няма картинка „${x || 'caller/called'}“`);
         for (const k of ['call', 'stop', 'full', 'pour', 'louder', 'spent']) { if (k === 'spent' && !at[k]) continue; t[k] = when(at[k]); if (t[k] == null) return no(`не се казва: „${at[k]}“`); }
         const l = Object.values(t);
         if (l.some((v, i) => i && v < l[i - 1] + 0.3)) return no('стъпките не са по ред');
-        return ok({ ...base, from: d.caller, to: d.called, with: d.with || 'cube', t });
+        return ok({ ...base, from: d.caller, to: d.called, with: d.with || 'cube', ...(d.fills ? { fills: d.fills } : {}), t });
     }
     if (d.kind === 'meet') {
         const x = bad(d.a || 'molecule', d.b || 'molecule', d.by, d.target, d.makes);
@@ -175,6 +178,7 @@ export function timed(d, sentences) {
         for (const q of items) {
             if (q.t == null) return no('думите за величината не се казват');
             if (!(q.value > 0)) return no('величина без число');
+            if (q.guess && !items.some((o) => o !== q && o.value === q.guess.value) && !isSaid(q.guess.value, said)) return no('очакването не е казано');
             if (q.guess && !(q.guess.value > 0 && q.guess.t != null && q.guess.t < q.t - 0.5)) return no('очакването не е преди истината');
             if ((q.show || !q.measured) && !isSaid(q.show, said) || (!q.measured && !isSaid(q.value, said))) return no(`числото ${q.show} не се казва`);
             if (q.icon && !isIcon(q.icon)) return no(`няма картинка „${q.icon}“`);
@@ -338,6 +342,14 @@ KINDS
 - loop: what goes round and comes back between two places, until something carries it out. {"kind":"loop","from":"…","to":"…","thing":"molecule","a":"liver","b":"intestine","back":"the words at which it returns","with":"grains","grab":"the words at which it is carried out"} (with+grab, back may be left out; "danger":true for a poison).
 - set: the 2–4 things the whole story stands on, each lit as it is named, and put out if the narrator then takes it away. {"kind":"set","from":"…","to":"…","items":[{"icon":"drop","cue":"…","off":"…"}]} (off may be left out). Once in a film, where it all comes together.
 - zoom: deeper and deeper, 2–4 levels. {"kind":"zoom","from":"…","to":"…","levels":[{"icon":"body"},{"icon":"liver","cue":"…"},{"icon":"dna","cue":"…"}]}.
+- scale, the expectation first: an item may carry "guess":{"value":7,"cue":"the words of what one expects"}: a value of another item, said before the true one; the bar stands where the viewer expects it and then moves to the truth.
+- deaf: one calls, the other obeys; then it fills up, hears no more and goes on pouring, and the caller calls louder (a resistance, a tolerance, an alarm nobody heeds). {"kind":"deaf","from":"…","to":"…","caller":"bell","called":"factory","with":"cube","at":{"call":"…","stop":"…","full":"…","pour":"…","louder":"…","spent":"…"}} ("with": what it pours; "fills": an icon, what it fills up with, may be left out; spent, when the caller gives out, may be left out).
+- gauge: the needle says empty while the store is full: first on a thing everybody knows (a), then on what it explains (b). {"kind":"gauge","from":"…","to":"…","a":"car","b":"liver","unit":"gas_pump","unitB":"lightning","with":"cube","by":"drop","at":{"full":"…","empty":"…","still":"…","add":"…","swap":"…","drain":"…","store":"…","key":"…","turn":"…","jam":"…"}} (still: it stands unused; add: more is poured in; swap: a gives way to b; drain: what comes makes the needle fall again; store: the store is still full; key: what should open it; turn: what comes changes into "by"; jam: which holds the key. All but full and empty may be left out).
+- split: one thing that is two halves: one half alone does no harm, the other fills the organ, then the whole opens and the harmful half is seen inside it, and inside others too. {"kind":"split","from":"…","to":"…","into":"liver","calm":"…","harm":"…","at":"the words that name the whole","whole":"cube","also":[{"icon":"fruits","cue":"…"}]}.
+- crowd: 3–20 people who look the same, and one carries something inside that nobody sees. {"kind":"crowd","from":"…","to":"…","n":10,"organ":"liver","at":{"one":"…","inside":"…"}} (n is said).
+- bodies: only when the story itself is about where a body puts its fat: the same amount goes under the skin in one person and around the organs in another. {"kind":"bodies","from":"…","to":"…","at":{"skin":"…","organs":"…"}}.
+- spread: only for a body told to store and not to let go. {"kind":"spread","from":"…","to":"…","by":"pancreas","at":{"store":"…","hold":"…","broke":"…","hard":"…"}} (broke, hard may be left out).
+The steps of one drawing come in the order given here. A comparison must not soothe: when the harmful side looks better in the picture (the slimmer one, the shorter bar), draw it only if the narration says in those very sentences what does not show.
 - map: 1–6 places named in the narration; "route" (one plain line from place to place) only when the straight way is true to the story, never for a voyage around land. {"kind":"map","from":"…","to":"…","route":false,"places":[{"name":"Qidong","wiki":"Qidong, Jiangsu","cue":"…"}]} — "name" as the narration says it, "wiki" its English Wikipedia title.
 ICONS (only these; "thing", "a" and "b" may also be "molecule"): ${[...ICONS].join(' ')}
 PROOFS: for the facts a viewer would doubt, the source from the numbered list that this very fact comes from, only when its title makes that plain: {"cue":"the exact words of the fact","source":7}. At most one a minute. No list, no proofs.
@@ -349,6 +361,8 @@ export async function planVisuals({ sentences, title, sources = [], ask, log = c
     try {
         const j = (await ask({ task: 'scenes', system: PLAN_SYSTEM, json: true, maxTokens: 8192, what: 'схеми',
             prompt: `Title: ${title}\nLength: ${(total / 60).toFixed(1)} minutes. At most ${most} diagrams.\n${sources.length ? `Sources:\n${sources.map((s, i) => `${i + 1}. ${s.title}`).join('\n')}\n` : ''}\nThe narration:\n${text}` })).json;
+        // ("measured" lets a hand-made drawing keep a number that is not said; the model may not)
+        for (const d of Array.isArray(j?.diagrams) ? j.diagrams : []) for (const q of Array.isArray(d?.items) ? d.items : []) if (q) delete q.measured;
         return { diagrams: (Array.isArray(j?.diagrams) ? j.diagrams : []).slice(0, most + 1), proofs: Array.isArray(j?.proofs) ? j.proofs : [] };
     } catch (e) { log(`  схеми: ${e.message}`); return { diagrams: [], proofs: [] }; }
 }

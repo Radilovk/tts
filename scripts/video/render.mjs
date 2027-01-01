@@ -760,7 +760,7 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     if (plan.musicCredit) for (const l of Object.keys(AI)) AI[l][0] += `\n${plan.musicCredit}`;
     const [mainNote, mainHead] = AI[main] || AI.en;
     // chapters right under the opening (YouTube reads the timestamps from the description)
-    const { chaptersText, packageText, fmtTime, uploadSchedule, scheduleText } = await import('./package.mjs');
+    const { chaptersText, packageText, fmtTime, uploadSchedule, scheduleText, endScreen, byHand } = await import('./package.mjs');
     const CH = { bg: 'Глави', en: 'Chapters', de: 'Kapitel', es: 'Capítulos', fr: 'Chapitres', it: 'Capitoli', pl: 'Rozdziały', ja: 'チャプター' };
     const withChapters = (top, l) => { if (plan.format === 'short') return top; const c = chaptersText(plan.package, l === 'bg' && main !== 'bg' ? 'bg' : 'main'); return c ? `${top}\n\n${CH[l] || CH.en}:\n${c}` : top; };
     // the published title and the opening: the package's (attention first), else the script's
@@ -773,7 +773,7 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
     // and its subtitles, plus youtube.txt — everything to paste into YouTube Studio in one place
     const LBL = { titles: 'Заглавия за A/B тест', thumbs: 'Идеи за корица (без текст)', chapters: 'Глави', pinned: 'Закрепен коментар', poll: 'Анкета (Community)', shorts: 'Моменти за Shorts' };
     // when to publish: film on Monday evening, its Shorts spread over the week (package.mjs uploadSchedule)
-    const when = plan.format === 'short' ? '\n== ГРАФИК ==\nShort: в ден без друго качване, в 19:00 (София); в Studio „Свързано видео“ → филм по същата тема.\n' : `\n== ГРАФИК (YouTube Studio → Насрочване) ==\n${scheduleText(uploadSchedule(new Date(), P.shorts?.length || 3))}\nСлед качване: на всеки Short „Свързано видео“ → филмът; на филма краен екран и 1–2 карти.\n`;
+    const when = plan.format === 'short' ? '\n== ГРАФИК ==\nShort: в ден без друго качване, в 19:00 (София); в Studio „Свързано видео“ → филм по същата тема.\n' : `\n== ГРАФИК (YouTube Studio → Насрочване) ==\n${scheduleText(uploadSchedule(new Date(), P.shorts?.length || 3))}\n\n== НА РЪКА В STUDIO (YouTube не дава друг начин) ==\n${byHand(endScreen(plan.sentences, plan.total), P.shorts?.length)}\n`;
     const pkgBlock = (plan.package ? `\n== ПАКЕТ ЗА ПУБЛИКУВАНЕ — ${NAME_OF[main] || main} ==\n${packageText(plan.package, 'main', LBL)}\n${main !== 'bg' ? `\n== ПАКЕТ ЗА ПУБЛИКУВАНЕ — Български ==\n${packageText(plan.package, 'bg', LBL)}\n` : ''}` : '') + when;
     if (plan.package && !(existsSync(dubs) && readdirSync(dubs).some((f) => /^meta-[a-z]{2}\.json$/.test(f) && f.slice(5, 7) !== main))) writeFileSync(join(dir, 'youtube.txt'), `== ${main} ==\nTitle: ${plan.title}\n\n${bgText}${pkgBlock}`);
     const metas = existsSync(dubs) ? readdirSync(dubs).filter((f) => /^meta-[a-z]{2}\.json$/.test(f) && f.slice(5, 7) !== main).sort() : [];
@@ -811,6 +811,7 @@ export async function finish(dir, { upload = false, key = process.env.GEMINI_API
         const pin = pinnedText(P.pinned?.main, mainHead, creditLines);
         if (pin) writeFileSync(join(dir, 'pinned.txt'), pin + '\n');
     }
+    if (P.tags?.length) writeFileSync(join(dir, 'tags.txt'), P.tags.join(','));
     const clips = used.filter((u) => u.used?.kind === 'video').length;
     log(`Готово: ${video} (${(statSync(video).size / 1048576).toFixed(1)} MB, ${(plan.total / 60).toFixed(1)} мин, ${used.length} кадъра: ${clips} клипа, ${used.length - clips} снимки)`);
     // a film's thumbnail: its strongest frame and the package's first thumbnail text (thumbnail.mjs)
