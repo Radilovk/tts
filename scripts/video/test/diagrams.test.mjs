@@ -156,3 +156,14 @@ test('a thing that is two halves: one alone does nothing, the other fills the or
     assert.ok(timed({ ...d, harm: 'White powder', calm: 'The yellow powder' }, list).error);
     assert.ok(timed({ ...d, into: 'no such icon' }, list).error);
 });
+
+test('one calls and the other hears no more: the steps in their order, and the film holds the drawing to its end', () => {
+    const list = estimate("The boss tells the worker to stop now, there is enough on the table.\n\nBut the worker is full and tired, he hears nothing, and keeps pouring.\n\nSo the boss shouts louder and louder, until one day he cannot.");
+    const d = { kind: 'deaf', from: 'The boss tells', to: 'he cannot', caller: 'pancreas', called: 'liver', at: { call: 'tells the worker', stop: 'stop now', full: 'the worker is full', pour: 'keeps pouring', louder: 'shouts louder', spent: 'he cannot' } };
+    assert.equal(timed(d, list).error, undefined);
+    assert.ok(timed({ ...d, at: { ...d.at, pour: 'The boss tells' } }, list).error);
+    assert.ok(timed({ ...d, caller: 'no such icon' }, list).error);
+    const film = JSON.parse(readFileSync(new URL('../../../video/films/detox-tri-koloni/plan.json', import.meta.url), 'utf8'));
+    const g = film.shots.map((s) => s.assets?.[0]?.diagram).find((x) => x?.kind === 'deaf');
+    assert.ok(g && settled(g) + 0.5 <= g.d, `${settled(g)} ${g?.d}`);
+});

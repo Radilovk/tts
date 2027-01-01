@@ -116,6 +116,15 @@ export function timed(d, sentences) {
         if (l.some((v, i) => i && v < l[i - 1] + (i === 2 ? 3 : 0.4))) return no('стъпките не са по ред');
         return ok({ ...base, into: d.into, whole: d.whole || 'cube', also: also.map((q) => q.icon), ...(d.show ? { show: d.show } : {}), t });
     }
+    // (by hand too: one calls, the other hears, then hears no more; page.js DEAF)
+    if (d.kind === 'deaf') {
+        const x = bad(d.caller, d.called, d.with || 'cube'), at = d.at || {}, t = {};
+        if (!d.caller || !d.called || x) return no(`няма картинка „${x || 'caller/called'}“`);
+        for (const k of ['call', 'stop', 'full', 'pour', 'louder', 'spent']) { t[k] = when(at[k]); if (t[k] == null) return no(`не се казва: „${at[k]}“`); }
+        const l = Object.values(t);
+        if (l.some((v, i) => i && v < l[i - 1] + 0.3)) return no('стъпките не са по ред');
+        return ok({ ...base, from: d.caller, to: d.called, with: d.with || 'cube', t });
+    }
     if (d.kind === 'meet') {
         const x = bad(d.a || 'molecule', d.b || 'molecule', d.by, d.target, d.makes);
         if (x) return no(`няма картинка „${x}“`);
@@ -234,6 +243,7 @@ export function settled(d) {
         case 'zoom': return end(d.levels.map((q) => q.t + 0.8));
         case 'map': return end(d.places.map((q) => q.t + 0.5));
         case 'gauge': return end(Object.entries(d.t).map(([k, t]) => t + (k === 'drain' ? 3 : k === 'empty' ? 1.4 : 1.2)));
+        case 'deaf': return end([d.t.spent + 1.6]);
         case 'split': return end([d.t.whole + 2.3, ...d.t.also.map((t) => t + 1.3)]);
         default: return 0;
     }

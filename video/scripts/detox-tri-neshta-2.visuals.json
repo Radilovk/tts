@@ -201,6 +201,22 @@
    ]
   },
   {
+   "kind": "deaf",
+   "from": "Insulin tells the liver",
+   "to": "that's type two diabetes",
+   "caller": "pancreas",
+   "called": "liver",
+   "with": "cube",
+   "at": {
+    "call": "tells the liver",
+    "stop": "stop",
+    "full": "a liver full of fat",
+    "pour": "keeps pouring",
+    "louder": "shouts louder",
+    "spent": "can't shout any louder"
+   }
+  },
+  {
    "kind": "flow",
    "from": "When a cell starts to go bad",
    "to": "the sick cell carries on",
@@ -299,6 +315,10 @@
   {
    "cue": "In another study, two groups",
    "source": 15
+  },
+  {
+   "cue": "a liver full of fat",
+   "source": 17
   },
   {
    "cue": "the older they looked",

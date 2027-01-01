@@ -432,6 +432,54 @@ KIND.split = (s) => {
     };
 };
 
+// DEAF: one calls, the other obeys; then it fills up, hears no more and goes on pouring; the caller calls louder,
+// until it cannot. from (the caller), to (the one called), with: what it pours into the stream below
+// t: { call, stop, full, pour, louder, spent }
+KIND.deaf = (s) => {
+    const T = s.t, N = 150;
+    const ax = tall ? W * 0.5 : W * 0.23, ay = tall ? H * 0.2 : H * 0.36, bx = tall ? W * 0.5 : W * 0.68, by = tall ? H * 0.47 : H * 0.36;
+    const sy = tall ? H * 0.74 : H * 0.83, sh = 150 * U, as = 300 * U, bs = 430 * U, dir = tall ? Math.PI / 2 : 0;
+    const out = by + bs * 0.34;
+    // when each piece is let go: now and then, none while it obeys, one after another once it is deaf
+    const born = [];
+    for (let t = -6; born.length < N && t < (s.d || 40);) { const open = t < T.stop + 0.5 || t >= T.pour, flood = t >= T.pour ? ease((t - T.pour) / 3) : 0; if (open) born.push(t); t += mix(0.85, 0.2, flood); }
+    const calls = [];       // each call: when, how loud
+    for (let t = T.call; t < T.spent + 0.2;) { const loud = t < T.louder ? 0 : ease((t - T.louder) / 2.2); calls.push([t, loud]); t += mix(0.8, 0.36, loud); }
+    return (t) => {
+        const show = ease(t / 0.8), fat = ease((t - T.full) / 1.8), loud = on(t, T.louder, 1.6), spent = on(t, T.spent, 1.5), high = T.pour > t ? 0 : ease((t - T.pour) / 6);
+        g.save(); g.globalAlpha *= show;
+        // --- the stream
+        const band = g.createLinearGradient(0, sy - sh / 2, 0, sy + sh / 2), c = col('#7a2f33', C.coral, 0.15 + 0.4 * high);
+        band.addColorStop(0, col(c, '#000000', 0.35)); band.addColorStop(0.5, c); band.addColorStop(1, col(c, '#000000', 0.45));
+        g.fillStyle = band; g.fillRect(0, sy - sh / 2, W, sh);
+        g.fillStyle = alpha(col(c, '#ffffff', 0.25), 0.9); g.fillRect(0, sy - sh / 2 - 5 * U, W, 10 * U); g.fillRect(0, sy + sh / 2 - 5 * U, W, 10 * U);
+        born.forEach((b, i) => {
+            const u = t - b; if (u < 0) return;
+            const fall = 0.75, x0 = bx + (rnd(i) - 0.5) * bs * 0.3, y1 = sy + (rnd(i + 300) - 0.5) * sh * 0.6, z = 54 * U;
+            if (u < fall) { const q = u / fall; icon(s.with || 'cube', x0, mix(out, y1, q * q), z, C.ink, { a: Math.min(1, q * 5), rot: q * 2 + i }); }
+            else { const x = x0 + (u - fall) * 150 * U * (tall ? 0.6 : 1); if (x < W + z) icon(s.with || 'cube', x, y1 + Math.sin(u * 2 + i) * 5 * U, z, C.ink, { rot: 2 + i + (u - fall) * 0.5 }); }
+        });
+        // --- the calls: arcs that reach the other, or break at its edge
+        const d0 = as * 0.5, d1 = Math.hypot(bx - ax, by - ay) - bs * (tall ? 0.38 : 0.44), deaf = T.full + 0.8;
+        g.lineCap = 'round';
+        for (const [b, l] of calls) {
+            const u = (t - b) / 1.15; if (u <= 0 || u >= 1.25) continue;
+            const q = Math.min(1, u), r = mix(d0, d1, q), hit = clamp((u - 1) / 0.25), no = b + 1.15 > deaf, open = mix(0.34, 0.5, l);
+            g.strokeStyle = alpha(no ? col(C.teal, C.coral, clamp((q - 0.75) / 0.25)) : C.teal, (0.95 - 0.25 * q) * Math.min(1, u * 6) * (1 - hit)); g.lineWidth = mix(11, 24, l) * U;
+            g.beginPath(); g.arc(ax, ay, r, dir - open, dir + open); g.stroke();
+        }
+        // --- the caller
+        const named = on(t, T.louder - 0.6, 0.5), beat = loud * (1 - spent) * Math.sin(t * 17) * 0.035;
+        icon(s.from, ax, ay, as * (1 + 0.16 * loud * (1 - spent) + beat), col(col(C.dim, C.teal, 0.35 + 0.65 * named), C.slate, spent), { glow: 36 * named * (1 - spent), a: 1 - 0.3 * spent, rot: 0.1 * spent });
+        // --- the one called: it lights up when it hears, and fills
+        const heard = calls.some(([b]) => b + 1.15 < deaf && t > b + 1.1 && t < b + 1.6) ? 1 : 0;
+        const size = bs * (1 + 0.1 * fat) * (1 + 0.012 * Math.sin(t * 2.4));
+        icon(s.to, bx, by, size, col(col(C.slate, C.teal, 0.28 * heard), C.coral, 0.75 * fat), { glow: 36 * fat });
+        for (let i = 0; i < 22; i++) { const u = clamp(fat * 1.25 * 22 - i); if (u > 0) { const a = rnd(i) * 7, d = Math.sqrt(rnd(i + 50)); icon('drop', bx - size * 0.08 + Math.cos(a) * d * size * 0.25, by - size * 0.03 + Math.sin(a) * d * size * 0.17, 66 * U * u, C.gold, { glow: 14 }); } }
+        g.restore();
+    };
+};
+
 // MAP: from the wide world to the place — places: [{ name, lat, lon, t }], route: true draws the way between them
 KIND.map = (s) => {
     const arcs = WORLD.arcs.map((a) => { let x = 0, y = 0; return a.map(([p, q]) => { x += p; y += q; return [x * WORLD.transform.scale[0] + WORLD.transform.translate[0], y * WORLD.transform.scale[1] + WORLD.transform.translate[1]]; }); });
