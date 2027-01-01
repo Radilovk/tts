@@ -120,11 +120,13 @@ export async function shorts(dir, { log = console.log } = {}) {
         if (piece) rmSync(piece.work, { recursive: true, force: true });
         if (r.status) { log(`Short ${n}: ${String(r.stderr).slice(0, 300)}`); continue; }
         if (standalone) {
-            // its own texts: the video's descriptions (sources, the AI note) in every language, "#Shorts" in the title
+            // its own texts: the video's descriptions (sources, the AI note) in every language; "#Shorts" among the hashtags, never in the
+            // title: YouTube knows a Short by its shape and length, and the words took the title's place
             for (const d of readdirSync(dir).filter((x) => /^description(-[a-zA-Z-]+)?\.txt$/.test(x))) {
                 const t = readFileSync(join(dir, d), 'utf8').split('\n');
-                if (!/#Shorts/i.test(t[0])) t[0] = `${t[0]} #Shorts`;
-                writeFileSync(join(f, d), t.join('\n'));
+                t[0] = t[0].replace(/\s*#Shorts\b/i, '');
+                const body = t.join('\n').trimEnd();
+                writeFileSync(join(f, d), /#Shorts/i.test(body) ? body : `${body}${/^#\S+(\s+#\S+)*$/.test(body.split('\n').at(-1)) ? ' ' : '\n\n'}#Shorts`);
             }
             for (const c of readdirSync(dir).filter((x) => /^captions-[a-z]{2}\.srt$/.test(x))) writeFileSync(join(f, c), window(readSrt(join(dir, c)), a, z));
             for (const x of ['tags.txt', 'credits.txt']) if (existsSync(join(dir, x))) writeFileSync(join(f, x === 'credits.txt' ? 'comment.txt' : x), readFileSync(join(dir, x)));
@@ -138,7 +140,7 @@ export async function shorts(dir, { log = console.log } = {}) {
         // pictures whose licence asks for their author's name (CC BY): named under the Short they are in
         const shown = piece ? plan.shots.filter((x) => x.end > sh.start + 0.05 && x.start < sh.end - 0.05).map((x) => x.assets?.[0]).filter((x) => /^CC BY/i.test(x?.license || '')) : [];
         const pics = [...new Map(shown.map((x) => [x.page, `• ${x.author} (${x.license}): ${x.page}`])).values()].join('\n');
-        const text = (l, title, line, tags) => [`${title} #Shorts`, line, `${label(l).film}: https://youtu.be/{{VIDEO}}`, creditOf(themes), pics, hashtags(l, tags || (l === main ? P.hashtags?.main : l === 'bg' ? P.hashtags?.bg : P.i18n?.[l]?.hashtags), '#Shorts')].filter(Boolean).join('\n\n') + '\n';
+        const text = (l, title, line, tags) => [title, line, `${label(l).film}: https://youtu.be/{{VIDEO}}`, creditOf(themes), pics, hashtags(l, tags || (l === main ? P.hashtags?.main : l === 'bg' ? P.hashtags?.bg : P.i18n?.[l]?.hashtags), '#Shorts')].filter(Boolean).join('\n\n') + '\n';
         writeFileSync(join(f, 'description.txt'), text(main, sh.title?.main || sh.hook?.main || plan.title, sh.line?.main || '', sh.tags?.main));
         if (main !== 'bg' && (sh.title?.bg || sh.hook?.bg)) writeFileSync(join(f, 'description-bg.txt'), text('bg', sh.title?.bg || sh.hook?.bg, sh.line?.bg || '', sh.tags?.bg));
         for (const [l, x] of Object.entries(P.i18n || {})) if (x.shorts?.[k]) writeFileSync(join(f, `description-${l}.txt`), text(l, x.shorts[k].title, x.shorts[k].line, x.shorts[k].tags));
