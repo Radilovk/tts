@@ -10,9 +10,9 @@
 0:00 1. అసలు డిటాక్స్ ఏం చేస్తుంది?
 1:06 2. మళ్లీ తిరిగొచ్చిన విషం
 2:49 3. ఫ్రూట్ షుగర్ నిజంగా సురక్షితమేనా?
-6:18 4. యాంటీఆక్సిడెంట్లు వికటిస్తే...
-7:57 5. బాడీ అసలైన క్లీనప్ స్విచ్
-10:47 6. మూడో రోజు తేలికగా ఎందుకు అనిపిస్తుంది?
+6:34 4. యాంటీఆక్సిడెంట్లు వికటిస్తే...
+8:12 5. బాడీ అసలైన క్లీనప్ స్విచ్
+11:03 6. మూడో రోజు తేలికగా ఎందుకు అనిపిస్తుంది?
 
 శాస్త్రీయ ఆధారాలు:
 • Nuclear receptor control of enterohepatic circ… https://doi.org/10.1002/cphy.c120007
@@ -21,6 +21,9 @@
 • Processing apples to puree or juice speeds gas… https://doi.org/10.1093/jn/nxaa191
 • Fructose- and sucrose- but not glucose-sweeten… https://doi.org/10.1016/j.jhep.2021.02.027
 • Fructose-sweetened drinks decrease insulin sen… https://doi.org/10.1172/JCI37385
+• Lean people with a fatty liver — Lu et al. (2020), J Gastroenterol Hepatol https://doi.org/10.1111/jgh.15156
+• Insulin translates unfavourable lifestyle into obesity — Kolb et al. (2018), BMC Medicine https://doi.org/10.1186/s12916-018-1225-1
+• Weight loss in adults with type 2 diabetes — Maula et al. (2020), Diabetic Medicine https://doi.org/10.1111/dme.14193
 • Fructose and hepatic insulin resistance — Softic et al. (2020) https://doi.org/10.1080/10408363.2019.1711360
 • The names of added sugar — University of Calif… https://sugarscience.ucsf.edu/hidden-in-plain-sight/
 • Evolutionary history and metabolic insights of… https://doi.org/10.1073/pnas.1320393111

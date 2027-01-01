@@ -10,9 +10,9 @@
 0:00 ماذا يفعل الديتوكس بجسمك حقاً؟
 1:06 السموم التي عادت من جديد
 2:49 هل سكر الفاكهة بريء حقاً؟
-6:18 عندما تنقلب مضادات الأكسدة ضدك
-7:57 زر التنظيف الحقيقي داخل جسمك
-10:47 لماذا تشعر بالخفة في اليوم الثالث؟
+6:34 عندما تنقلب مضادات الأكسدة ضدك
+8:12 زر التنظيف الحقيقي داخل جسمك
+11:03 لماذا تشعر بالخفة في اليوم الثالث؟
 
 المصادر العلمية:
 • Nuclear receptor control of enterohepatic circulation (2012), Comprehensive Physiology https://doi.org/10.1002/cphy.c120007
@@ -21,6 +21,9 @@
 • Processing apples to puree or juice speeds gastric emptying — Krishnasamy et al. (2020), The Journal of Nutri… https://doi.org/10.1093/jn/nxaa191
 • Fructose- and sucrose- but not glucose-sweetened beverages promote hepatic de novo lipogenesis — Geidl-Flueck… https://doi.org/10.1016/j.jhep.2021.02.027
 • Fructose-sweetened drinks decrease insulin sensitivity — Stanhope et al. (2009), J Clin Invest https://doi.org/10.1172/JCI37385
+• Lean people with a fatty liver — Lu et al. (2020), J Gastroenterol Hepatol https://doi.org/10.1111/jgh.15156
+• Insulin translates unfavourable lifestyle into obesity — Kolb et al. (2018), BMC Medicine https://doi.org/10.1186/s12916-018-1225-1
+• Weight loss in adults with type 2 diabetes — Maula et al. (2020), Diabetic Medicine https://doi.org/10.1111/dme.14193
 • Fructose and hepatic insulin resistance — Softic et al. (2020) https://doi.org/10.1080/10408363.2019.1711360
 • The names of added sugar — University of California, San Francisco https://sugarscience.ucsf.edu/hidden-in-plain-sight/
 • Evolutionary history and metabolic insights of ancient mammalian uricases — Kratzer et al. (2014), PNAS https://doi.org/10.1073/pnas.1320393111
